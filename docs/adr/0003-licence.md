@@ -1,6 +1,6 @@
 # 0003: MIT licence
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -8,7 +8,7 @@ The repository may become public. The sister projects use the MIT licence.
 
 ## Decision
 
-Proposed: MIT, as in the [LICENSE](../../LICENSE) file.
+MIT, as in the [LICENSE](../../LICENSE) file.
 
 ## Other options
 

@@ -1,6 +1,6 @@
 # 0002: Logo and colours
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -9,14 +9,17 @@ agentrol needs a logo that belongs to them and can still be told apart. Their ti
 
 ## Decision
 
-Proposed: a ring (the coordinator) connected to three equal blocks (evenly used plans), on a
-plum tile with an apricot accent. The details are in the [brand guide](../brand.md).
+A ring (the coordinator) connected to three blocks (the plans), on a plum tile with an apricot
+accent. The apricot part of each block shows how much of that plan is left. The details are in the [brand guide](../brand.md).
 
 ## Other options
 
 - **Six segments in a ring, one lit:** strong, but looks like a loading symbol.
 - **One line that splits into three:** clear, but looks like a "share" symbol.
 - **Three tanks with a reserve line:** explains the reserve, but is unreadable when small.
+- **Blocks that all have the same small cap:** the calmest version, but it shows no difference
+  between the plans.
+- **Blocks at different heights:** easy to read, but looks like a growth chart.
 - **Colours:** forest green with coral, or umber with sage green.
 
 Every option costs only design time. Switching later means replacing the files in

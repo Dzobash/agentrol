@@ -11,8 +11,9 @@ How to use the agentrol logo, colours, and type. All files are in
 ## 1. The idea
 
 The mark shows **one coordinator and the plans it works with**. The ring is the
-coordinator that hands out the work. The three blocks are subscriptions. They are all
-the same size, because the point of agentrol is to use every plan evenly.
+coordinator that hands out the work. The three blocks are subscriptions. The orange part
+of each block is what is still left. Plans are never at the same level, so the coordinator
+gives the next task to the plan with the most left.
 
 It shares the rounded tile, the 100-unit grid, the 4.5 stroke, and the Space Grotesk
 wordmark with its sister projects, and the accent ring with Apptrol and mustertrol. The
@@ -45,9 +46,12 @@ Drawn on a **100 × 100 unit** grid:
 | Element | Geometry |
 |---|---|
 | Tile | Inset 4 on all sides (92 × 92), corner radius 22 |
-| Ring | Centre (50, 27), radius 8.5, stroke 5, Apricot |
-| Lines | Stroke 4.5; stem at x = 50 from y = 38; crossbar at y = 47 from x = 27 to 73, corner radius 4.5 |
-| Blocks | 16 × 25, radius 3.5, top at y = 57, centres at x = 27, 50, and 73 |
+| Ring | Centre (50, 23.5), radius 8.5, stroke 5, Apricot |
+| Lines | Stroke 4.5; stem at x = 50 from y = 34; crossbar at y = 42 from x = 27 to 73, corner radius 4.5 |
+| Blocks | 16 × 33, radius 3, top at y = 50, centres at x = 27, 50, and 73, Cream |
+| Part that is left | The top 7, 14, and 21 units of the blocks, from left to right, Apricot |
+
+In the one-colour marks, a gap of 3 units separates the two parts of a block.
 
 The logo follows the proportions of the sister projects: next to the 100-high mark the
 name is set at 94.33 px, the first letter starts 33 units after the tile, and the baseline
@@ -59,7 +63,7 @@ is at y = 72.92. The whole logo is 494.96 × 100.
 |---|---|---|
 | **Plum** | `#4A2545` | Tile, brand background |
 | **Cream** | `#EFE4CE` | Blocks, wordmark on dark |
-| **Apricot** | `#F0A04B` | The ring: the single accent |
+| **Apricot** | `#F0A04B` | The ring and the part that is left: the single accent |
 | **Line** | `#A2918F` | Connecting lines (Cream at about 53% over Plum) |
 | **Ink** | `#2A2A2E` | Wordmark and text on light |
 | **Paper** | `#FBF7EF` | Light background |
@@ -86,7 +90,7 @@ is at y = 72.92. The whole logo is 494.96 × 100.
 - Show the full logo at least 24 px high. Below that, use the mark alone.
 - On photos and busy or mid-tone backgrounds, use a one-colour mark.
 - Don't recolour, stretch, or rotate the mark, and don't add gradients, shadows, or outlines.
-- Don't change the number or size of the blocks. They must stay equal.
+- Don't change the number or size of the blocks, or their three levels.
 
 ## 7. Making other sizes
 

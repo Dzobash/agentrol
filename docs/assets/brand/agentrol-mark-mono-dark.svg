@@ -3,11 +3,14 @@
   <defs>
     <mask id="a" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
       <rect width="100" height="100" fill="#fff"/>
-      <path d="M50 38V47M27 58V51.5A4.5 4.5 0 0 1 31.5 47H68.5A4.5 4.5 0 0 1 73 51.5V58M50 47V58" fill="none" stroke="#000" stroke-width="4.5"/>
-      <circle cx="50" cy="27" r="8.5" fill="none" stroke="#000" stroke-width="5"/>
-      <rect x="19" y="57" width="16" height="25" rx="3.5" fill="#000"/>
-      <rect x="42" y="57" width="16" height="25" rx="3.5" fill="#000"/>
-      <rect x="65" y="57" width="16" height="25" rx="3.5" fill="#000"/>
+      <path d="M50 34V42M27 51V46.5A4.5 4.5 0 0 1 31.5 42H68.5A4.5 4.5 0 0 1 73 46.5V51M50 42V51" fill="none" stroke="#000" stroke-width="4.5"/>
+      <circle cx="50" cy="23.5" r="8.5" fill="none" stroke="#000" stroke-width="5"/>
+      <rect x="19" y="50" width="16" height="33" rx="3" fill="#000"/>
+      <rect x="42" y="50" width="16" height="33" rx="3" fill="#000"/>
+      <rect x="65" y="50" width="16" height="33" rx="3" fill="#000"/>
+      <rect x="18" y="55.5" width="18" height="3" fill="#fff"/>
+      <rect x="41" y="62.5" width="18" height="3" fill="#fff"/>
+      <rect x="64" y="69.5" width="18" height="3" fill="#fff"/>
     </mask>
   </defs>
   <rect x="4" y="4" width="92" height="92" rx="22" fill="#2A2A2E" mask="url(#a)"/>

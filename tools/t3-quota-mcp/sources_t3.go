@@ -152,12 +152,56 @@ func boolDefault(v any, def bool) bool {
 	return truthy(v)
 }
 
+type t3Meta struct {
+	epoch       float64
+	installed   bool
+	enabled     bool
+	unavail     string
+	resetCredit *ResetCredits
+}
+
+// t3MetaBeats reports whether cand should replace cur as a provider's T3 cache
+// metadata. Newer epoch wins; on equal epoch, ties break on data values rather
+// than file order (non-empty unavailable reason, smaller reset-credit count,
+// later expiry, then installed/enabled).
+func t3MetaBeats(cand, cur t3Meta) bool {
+	if cand.epoch != cur.epoch {
+		return cand.epoch > cur.epoch
+	}
+	if (cand.unavail != "") != (cur.unavail != "") {
+		return cand.unavail != ""
+	}
+	if cand.unavail != cur.unavail {
+		return cand.unavail < cur.unavail
+	}
+	if (cand.resetCredit != nil) != (cur.resetCredit != nil) {
+		return cand.resetCredit != nil
+	}
+	if cand.resetCredit != nil && cur.resetCredit != nil {
+		if cand.resetCredit.AvailableCount != cur.resetCredit.AvailableCount {
+			return cand.resetCredit.AvailableCount < cur.resetCredit.AvailableCount
+		}
+		ca, caOK := parseTimestamp(derefStr(cand.resetCredit.NextExpiresAt))
+		ua, uaOK := parseTimestamp(derefStr(cur.resetCredit.NextExpiresAt))
+		if caOK != uaOK {
+			return caOK
+		}
+		if caOK && ca != ua {
+			return ca > ua
+		}
+	}
+	if cand.installed != cur.installed {
+		return cand.installed
+	}
+	return cand.enabled && !cur.enabled
+}
+
 func readT3ProviderCaches(t3Home string, now float64) map[string]t3CacheEntry {
 	type t3Accum struct {
-		entry     t3CacheEntry
-		obs       []observation
-		hasMeta   bool
-		metaEpoch float64
+		entry   t3CacheEntry
+		obs     []observation
+		hasMeta bool
+		meta    t3Meta
 	}
 	accum := map[string]*t3Accum{}
 	var providerOrder []string
@@ -275,14 +319,21 @@ func readT3ProviderCaches(t3Home string, now float64) map[string]t3CacheEntry {
 			ep := obs
 			a.obs = append(a.obs, observed(windows, &ep, "t3_cache"))
 		}
-		// The newest file with usageLimits decides metadata (unavailable, reset credits).
-		if !a.hasMeta || obs > a.metaEpoch {
+		// The newest file with usageLimits decides metadata; equal times break deterministically.
+		cand := t3Meta{
+			epoch:       obs,
+			installed:   boolDefault(raw.Installed, true),
+			enabled:     boolDefault(raw.Enabled, true),
+			unavail:     unavailReason,
+			resetCredit: resetCredits,
+		}
+		if !a.hasMeta || t3MetaBeats(cand, a.meta) {
 			a.hasMeta = true
-			a.metaEpoch = obs
-			a.entry.Installed = boolDefault(raw.Installed, true)
-			a.entry.Enabled = boolDefault(raw.Enabled, true)
-			a.entry.UnavailableReason = unavailReason
-			a.entry.ResetCredits = resetCredits
+			a.meta = cand
+			a.entry.Installed = cand.installed
+			a.entry.Enabled = cand.enabled
+			a.entry.UnavailableReason = cand.unavail
+			a.entry.ResetCredits = cand.resetCredit
 		}
 	}
 
@@ -298,7 +349,7 @@ func readT3ProviderCaches(t3Home string, now float64) map[string]t3CacheEntry {
 		if len(windows) > 0 {
 			a.entry.ObservedEpoch = winObs
 		} else if a.entry.UnavailableReason != "" && a.hasMeta {
-			ep := a.metaEpoch
+			ep := a.meta.epoch
 			a.entry.ObservedEpoch = &ep
 		} else {
 			a.entry.ObservedEpoch = nil

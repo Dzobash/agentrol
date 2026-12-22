@@ -10,12 +10,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// probeFailure logs raw diagnostics to stderr and returns a fixed, path-free
+// message suitable for notes that may reach an AI model.
+func probeFailure(fixed string, detail any) string {
+	fmt.Fprintf(os.Stderr, "t3-quota-mcp: %s: %v\n", fixed, detail)
+	return fixed
+}
 
 // runCLI runs a command with a hard timeout. WaitDelay makes sure we return
 // even if the child leaves grandchildren holding the stdout pipe open.
@@ -138,7 +146,7 @@ func readMuseUsage(bin string, now float64) ([]Window, string) {
 	}
 	// Never use numbers from a failed run: a missing window would count as full.
 	if err != nil {
-		return nil, fmt.Sprintf("muse usage failed: %v", err)
+		return nil, probeFailure("muse usage probe failed", err)
 	}
 	if windows := parseMuseUsage(string(out), now); len(windows) > 0 {
 		return windows, ""
@@ -160,7 +168,7 @@ func probeAntigravityCLI(now float64) ([]Window, string) {
 		case errors.As(err, &exitErr):
 			return nil, fmt.Sprintf("agy usage exited %d", exitErr.ExitCode())
 		default:
-			return nil, fmt.Sprintf("agy usage probe failed: %v", err)
+			return nil, probeFailure("agy usage probe failed", err)
 		}
 	}
 	var payloadAny any
@@ -237,7 +245,7 @@ func probeCodexAppServer(now float64) ([]Window, string) {
 	}
 	var execErr *exec.Error
 	if errors.As(err, &execErr) {
-		return nil, fmt.Sprintf("codex app-server failed: %v", err)
+		return nil, probeFailure("codex app-server probe failed", err)
 	}
 	// A non-zero exit after answering is fine; parse whatever was written.
 
@@ -258,7 +266,7 @@ func probeCodexAppServer(now float64) ([]Window, string) {
 			if em, ok := asMap(e); ok && truthy(em["message"]) {
 				errMsg = toStr(em["message"])
 			}
-			return nil, "codex account/rateLimits/read: " + errMsg
+			return nil, probeFailure("codex account/rateLimits/read failed", errMsg)
 		}
 		res, _ := asMap(firstTruthy(msg, "result"))
 		if res == nil {

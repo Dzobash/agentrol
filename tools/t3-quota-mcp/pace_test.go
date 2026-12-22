@@ -1201,3 +1201,267 @@ func TestMCPCacheErrorHidesPath(t *testing.T) {
 		t.Errorf("expected detailed path error on stderr, got %q", stderr.String())
 	}
 }
+
+func TestWindowBeatsTieOrder(t *testing.T) {
+	w := func(id, label string, rem float64, resets string) Window {
+		r := pyFloat(rem)
+		out := Window{ID: id, Label: label, RemainingPercent: &r}
+		if resets != "" {
+			out.ResetsAt = &resets
+		}
+		return out
+	}
+	early := epochToISO(testNow + 3600)
+	late := epochToISO(testNow + 7200)
+
+	cases := []struct {
+		name              string
+		winA, winB        Window
+		epochA, epochB    float64
+		wantID, wantLabel string
+		wantRem           pyFloat
+		wantResets        string
+	}{
+		{"newer epoch beats lower remaining", w("secondary", "A", 80, early), w("secondary", "B", 5, late), testNow + 10, testNow, "secondary", "A", 80, early},
+		{"equal epoch picks lower remaining", w("secondary", "A", 80, late), w("secondary", "B", 5, early), testNow, testNow, "secondary", "B", 5, early},
+		{"equal time and remaining picks later reset", w("secondary", "A", 40, early), w("secondary", "B", 40, late), testNow, testNow, "secondary", "B", 40, late},
+		{"equal time and remaining known reset beats nil", w("secondary", "A", 40, ""), w("secondary", "B", 40, early), testNow, testNow, "secondary", "B", 40, early},
+		{"equal everything else picks smaller id", w("secondary", "Z", 40, early), w("weekly", "A", 40, early), testNow, testNow, "secondary", "Z", 40, early},
+		{"equal id picks smaller label", w("secondary", "Beta", 40, early), w("secondary", "Alpha", 40, early), testNow, testNow, "secondary", "Alpha", 40, early},
+	}
+
+	for _, tc := range cases {
+		for _, order := range []struct {
+			name string
+			obs  []observation
+		}{
+			{"A then B", []observation{observed([]Window{tc.winA}, ptr(tc.epochA), "t3_cache"), observed([]Window{tc.winB}, ptr(tc.epochB), "t3_cache")}},
+			{"B then A", []observation{observed([]Window{tc.winB}, ptr(tc.epochB), "t3_cache"), observed([]Window{tc.winA}, ptr(tc.epochA), "t3_cache")}},
+		} {
+			t.Run(tc.name+"/"+order.name, func(t *testing.T) {
+				wins, _, _ := newestPerWindow(obsOrEmpty(order.obs)...)
+				if len(wins) != 1 {
+					t.Fatalf("got %d windows: %+v", len(wins), wins)
+				}
+				got := wins[0]
+				gotReset := ""
+				if got.ResetsAt != nil {
+					gotReset = *got.ResetsAt
+				}
+				if got.ID != tc.wantID || got.Label != tc.wantLabel || *got.RemainingPercent != tc.wantRem || gotReset != tc.wantResets {
+					t.Errorf("got %+v, want id=%s label=%s rem=%v reset=%s", got, tc.wantID, tc.wantLabel, tc.wantRem, tc.wantResets)
+				}
+			})
+		}
+	}
+
+	// Equal-epoch observations from different sources also return a deterministic source.
+	obs1 := observed([]Window{w("secondary", "W", 50, early)}, ptr(testNow), "t3_cache")
+	obs2 := observed([]Window{w("secondary", "W", 50, early)}, ptr(testNow), "harness_logs")
+	_, _, s1 := newestPerWindow(obs1, obs2)
+	_, _, s2 := newestPerWindow(obs2, obs1)
+	if s1 != s2 {
+		t.Errorf("equal-epoch source depends on order: %q vs %q", s1, s2)
+	}
+}
+
+func obsOrEmpty(in []observation) []observation { return in }
+
+func TestCodexLocalLogsEqualTimeTies(t *testing.T) {
+	t.Run("lower remaining wins in both file orders", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, first, second string
+			firstUsed, secUsed  int
+		}{
+			{"high then low", "01-high", "02-low", 20, 95},
+			{"low then high", "01-low", "02-high", 95, 20},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newFixture(t)
+				dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+				writeCodexRollout(t, dir, tc.first, testNow-60, []string{
+					codexLimitLine(testNow-60, map[string]any{"secondary": map[string]any{"used_percent": tc.firstUsed}}, nil),
+				})
+				writeCodexRollout(t, dir, tc.second, testNow-60, []string{
+					codexLimitLine(testNow-60, map[string]any{"secondary": map[string]any{"used_percent": tc.secUsed}}, nil),
+				})
+				got := readCodexLocalLogs(f.home, testNow)
+				if len(got.Windows) != 1 || *got.Windows[0].RemainingPercent != 5 {
+					t.Errorf("got %+v, want 5%% remaining", got.Windows)
+				}
+			})
+		}
+	})
+
+	t.Run("later reset wins in both file orders", func(t *testing.T) {
+		early := epochToISO(testNow + 3600)
+		late := epochToISO(testNow + 7200)
+		for _, tc := range []struct {
+			name, first, second  string
+			firstReset, secReset string
+		}{
+			{"early then late", "01-early", "02-late", early, late},
+			{"late then early", "01-late", "02-early", late, early},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newFixture(t)
+				dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+				writeCodexRollout(t, dir, tc.first, testNow-60, []string{
+					codexLimitLine(testNow-60, map[string]any{"secondary": map[string]any{"used_percent": 50, "resets_at": tc.firstReset}}, nil),
+				})
+				writeCodexRollout(t, dir, tc.second, testNow-60, []string{
+					codexLimitLine(testNow-60, map[string]any{"secondary": map[string]any{"used_percent": 50, "resets_at": tc.secReset}}, nil),
+				})
+				got := readCodexLocalLogs(f.home, testNow)
+				if len(got.Windows) != 1 || got.Windows[0].ResetsAt == nil || *got.Windows[0].ResetsAt != late {
+					t.Errorf("got %+v, want resets_at=%s", got.Windows, late)
+				}
+			})
+		}
+	})
+}
+
+func TestT3CacheEqualTimeMetaOrderIndependent(t *testing.T) {
+	writePair := func(t *testing.T, f *fixture, a, b map[string]any) t3CacheEntry {
+		t.Helper()
+		writeJSON(t, filepath.Join(f.t3Home, "caches", "01-a.json"), a)
+		writeJSON(t, filepath.Join(f.t3Home, "caches", "02-b.json"), b)
+		return readT3ProviderCaches(f.t3Home, testNow)["codex"]
+	}
+	early := epochToISO(testNow + 3600)
+	late := epochToISO(testNow + 7200)
+	base := func(id string, ul map[string]any) map[string]any {
+		ul["checkedAt"] = epochToISO(testNow)
+		return map[string]any{"instanceId": id, "driver": "codex", "usageLimits": ul}
+	}
+
+	// Non-empty unavailable beats empty regardless of file order.
+	u1 := base("codex-1", map[string]any{"unavailable": map[string]any{"reason": "reason-a"}})
+	u2 := base("codex-2", map[string]any{"resetCredits": map[string]any{"availableCount": 3}})
+	for _, tc := range []struct {
+		name string
+		a, b map[string]any
+	}{{"unavail first", u1, u2}, {"unavail second", u2, u1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := writePair(t, newFixture(t), tc.a, tc.b)
+			if e.UnavailableReason != "reason-a" || e.ResetCredits != nil {
+				t.Errorf("got reason=%q credits=%+v, want reason-a/nil", e.UnavailableReason, e.ResetCredits)
+			}
+		})
+	}
+
+	// Smaller reset-credit count wins regardless of file order.
+	c1 := base("codex-1", map[string]any{"resetCredits": map[string]any{"availableCount": 3}})
+	c2 := base("codex-2", map[string]any{"resetCredits": map[string]any{"availableCount": 1}})
+	for _, tc := range []struct {
+		name string
+		a, b map[string]any
+	}{{"high first", c1, c2}, {"low first", c2, c1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := writePair(t, newFixture(t), tc.a, tc.b)
+			if e.ResetCredits == nil || e.ResetCredits.AvailableCount != 1 {
+				t.Errorf("got credits=%+v, want count 1", e.ResetCredits)
+			}
+		})
+	}
+
+	// Equal count breaks on later expiry regardless of file order.
+	e1 := base("codex-1", map[string]any{"resetCredits": map[string]any{"availableCount": 2, "nextExpiresAt": early}})
+	e2 := base("codex-2", map[string]any{"resetCredits": map[string]any{"availableCount": 2, "nextExpiresAt": late}})
+	for _, tc := range []struct {
+		name string
+		a, b map[string]any
+	}{{"early first", e1, e2}, {"late first", e2, e1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := writePair(t, newFixture(t), tc.a, tc.b)
+			if e.ResetCredits == nil || e.ResetCredits.NextExpiresAt == nil || *e.ResetCredits.NextExpiresAt != late {
+				t.Errorf("got credits=%+v, want expiry %s", e.ResetCredits, late)
+			}
+		})
+	}
+}
+
+func TestMCPToolsRedactSourceAndProbeErrors(t *testing.T) {
+	if testBinary == "" {
+		t.Fatal("test binary failed to build (see TestMain output)")
+	}
+	f := newFixture(t)
+	secretDir := filepath.Join(f.root, "synthetic-secret-path")
+	binDir := filepath.Join(f.root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Missing interpreters cause fork/exec *os.PathError containing secretDir.
+	if err := os.WriteFile(filepath.Join(binDir, "muse"), []byte("#!"+secretDir+"/no-muse\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "agy"), []byte("#!"+secretDir+"/no-agy\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	codexScript := "#!/bin/sh\nread a; read b; read c\necho '{\"id\":2,\"error\":{\"message\":\"boom at " + secretDir + "/codex.db\"}}'\n"
+	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte(codexScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+":/usr/bin:/bin")
+
+	// T3 cache unavailable reasons containing synthetic paths.
+	writeJSON(t, filepath.Join(f.t3Home, "caches", "opencode.json"), map[string]any{
+		"instanceId": "opencode",
+		"usageLimits": map[string]any{
+			"checkedAt":   epochToISO(testNow),
+			"windows":     []any{},
+			"unavailable": map[string]any{"reason": "failed reading " + secretDir + "/opencode.json"},
+		},
+	})
+	writeJSON(t, filepath.Join(f.t3Home, "caches", "cursor.json"), map[string]any{
+		"instanceId": "cursor",
+		"usageLimits": map[string]any{
+			"checkedAt":   epochToISO(testNow),
+			"windows":     []any{},
+			"unavailable": map[string]any{"reason": "BYOK leaked " + secretDir + "/cursor.json"},
+		},
+	})
+
+	reqs := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_provider_quotas","arguments":{"providers":["muse","antigravity","codex","opencode","cursor"],"allow_live_cli_probe":true}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recommend_available_providers","arguments":{"providers":["muse","antigravity","codex","opencode","cursor"],"allow_live_cli_probe":true}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_dispatch_eligibility","arguments":{"providers":["muse","antigravity","codex","opencode","cursor"],"allow_live_cli_probe":true}}}`,
+		"Content-Length: " + secretDir + "\r\n\r\n",
+		"[1,2]",
+	}
+	var stderr strings.Builder
+	cmd := exec.Command(testBinary, "--mcp")
+	cmd.Stdin = strings.NewReader(strings.Join(reqs, "\n") + "\n")
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("mcp failed: %v (stderr=%s)", err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("got %d responses: %s", len(lines), out)
+	}
+	for i, line := range lines {
+		for _, secret := range []string{f.root, "synthetic-secret-path", "no-muse", "no-agy", "codex.db", "opencode.json", "cursor.json", "boom at"} {
+			if strings.Contains(line, secret) {
+				t.Errorf("response %d leaked %q: %s", i, secret, line)
+			}
+		}
+	}
+	for _, want := range []string{
+		"muse usage probe failed",
+		"agy usage probe failed",
+		"codex account/rateLimits/read failed",
+		t3UnavailableFixed,
+		t3UnavailableBYOK,
+	} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("get_provider_quotas missing fixed message %q: %s", want, lines[0])
+		}
+	}
+	for _, diag := range []string{"synthetic-secret-path", "codex.db", "opencode.json", "cursor.json"} {
+		if !strings.Contains(stderr.String(), diag) {
+			t.Errorf("expected diagnostic %q on stderr, got %q", diag, stderr.String())
+		}
+	}
+}

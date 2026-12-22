@@ -176,13 +176,17 @@ the framing each request used.
 
 The results are cached for 60s in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`.
 Snapshots written by an older version are refreshed first.
-Each limit comes from the newest reading that has it: independent windows of the same kind (such as Cursor's
+Each limit comes from the newest reading that has it; on equal timestamps, the lower remaining %,
+then later reset time (known beats unknown), then id/label order wins (across Codex logs, T3 caches,
+earlier readings, and live probes). Independent windows of the same kind (such as Cursor's
 `Overall` and `Cursor Models`) stay separate by id, while matching single-limit ids across sources
 (`5h`/`five_hour`/`primary`/`session` and `weekly`/`seven_day`/`secondary`, or pool ids like `3p-5h`/`claude-gpt-5h`)
 replace each other. A known limit
 stays in use when its source stops answering, until newer data arrives or the window starts over (windows without a
 reset time or duration expire after 5 hours for session windows, otherwise one week). A known
 lockout stays in force until its end, or until T3 Code's database can be read and no longer lists it.
+Error, probe, and unavailable-reason messages returned to MCP/CLI callers use fixed path-free text;
+raw diagnostics go to stderr only.
 
 Environment overrides: `T3_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `OPENCODE_DATA`, `VIBE_HOME`.
 

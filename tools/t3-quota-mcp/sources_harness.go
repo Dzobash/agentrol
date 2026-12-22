@@ -311,12 +311,12 @@ func readCodexLocalLogs(home string, now float64) codexLocal {
 					}
 					pending[s] = false
 					remaining--
-					if !best[s].found || ep > best[s].epoch {
-						mins := spec.mins
-						w := normalizeWindow(spec.key, spec.label,
-							win["used_percent"], nil, win["resets_at"], &mins, now)
-						wEp := ep
-						w.ObservedEpoch = &wEp
+					mins := spec.mins
+					w := normalizeWindow(spec.key, spec.label,
+						win["used_percent"], nil, win["resets_at"], &mins, now)
+					wEp := ep
+					w.ObservedEpoch = &wEp
+					if !best[s].found || windowBeats(w, ep, best[s].window, best[s].epoch) {
 						best[s] = codexBest{window: w, epoch: ep, found: true}
 					}
 				}

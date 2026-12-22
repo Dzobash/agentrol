@@ -148,7 +148,8 @@ func readMCPMessage(r *bufio.Reader) (json.RawMessage, string, error) {
 		if bytes.HasPrefix(bytes.ToLower(stripped), []byte("content-length:")) {
 			n, convErr := strconv.Atoi(strings.TrimSpace(string(stripped[len("content-length:"):])))
 			if convErr != nil || n < 0 {
-				return nil, framingHeader, errParse{fmt.Errorf("invalid Content-Length header: %q", stripped)}
+				fmt.Fprintf(os.Stderr, "t3-quota-mcp: invalid Content-Length header: %q\n", stripped)
+				return nil, framingHeader, errParse{errors.New("invalid Content-Length header")}
 			}
 			// Skip any further headers up to the blank separator line.
 			for {
@@ -227,7 +228,8 @@ func toolText(id any, v any, isError bool) obj {
 func toolTextFmt(id any, v any, isError, compact bool) obj {
 	text, err := marshalOutput(v, compact)
 	if err != nil {
-		text, isError = []byte(err.Error()), true
+		fmt.Fprintf(os.Stderr, "t3-quota-mcp: encode output: %v\n", err)
+		text, isError = []byte(`{"error":"failed to encode response"}`), true
 	}
 	return rpcResult(id, obj{
 		{"content", []any{obj{{"type", "text"}, {"text", string(text)}}}},
@@ -246,14 +248,16 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 	if err := decodeLoose(body, &req); err != nil {
 		// Valid JSON that is not an object (e.g. a batch array). Python
 		// crashed here; we answer with Invalid Request and keep serving.
-		return rpcError(nil, -32600, "Invalid Request: "+err.Error())
+		fmt.Fprintf(os.Stderr, "t3-quota-mcp: invalid request: %v\n", err)
+		return rpcError(nil, -32600, "Invalid Request")
 	}
 	if req.ID == nil {
 		return nil // notification
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			resp = toolText(req.ID, obj{{"error", fmt.Sprint(r)}}, true)
+			fmt.Fprintf(os.Stderr, "t3-quota-mcp: panic: %v\n", r)
+			resp = toolText(req.ID, obj{{"error", "internal server error"}}, true)
 		}
 	}()
 

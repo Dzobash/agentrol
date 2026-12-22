@@ -236,12 +236,40 @@ func windowMergeKey(w Window) string {
 	return "id:" + id
 }
 
-// newestPerWindow takes each limit (by windowMergeKey) from the newest
-// observation that has it. On equal timestamps, the reading with the lowest
-// remaining percentage wins so the result does not depend on input order.
-// A newer reading missing another window therefore does not hide a limit that
-// is already known. The returned time and source are those of the newest
-// observation.
+// windowBeats reports whether cand should replace cur as the reading for the
+// same window. Order: newer epoch, lower remaining %, later reset time (known
+// beats unknown), then lexicographically smaller ID and Label.
+func windowBeats(cand Window, candEpoch float64, cur Window, curEpoch float64) bool {
+	if candEpoch != curEpoch {
+		return candEpoch > curEpoch
+	}
+	switch {
+	case cand.RemainingPercent != nil && cur.RemainingPercent == nil:
+		return true
+	case cand.RemainingPercent == nil && cur.RemainingPercent != nil:
+		return false
+	case cand.RemainingPercent != nil && cur.RemainingPercent != nil && *cand.RemainingPercent != *cur.RemainingPercent:
+		return *cand.RemainingPercent < *cur.RemainingPercent
+	}
+	cr, crOK := parseTimestamp(derefStr(cand.ResetsAt))
+	ur, urOK := parseTimestamp(derefStr(cur.ResetsAt))
+	if crOK != urOK {
+		return crOK
+	}
+	if crOK && cr != ur {
+		return cr > ur
+	}
+	if cand.ID != cur.ID {
+		return cand.ID < cur.ID
+	}
+	return cand.Label < cur.Label
+}
+
+// newestPerWindow takes each limit (by windowMergeKey) from the best
+// observation that has it according to windowBeats. A newer reading missing
+// another window therefore does not hide a limit that is already known. The
+// returned time and source are those of the newest observation (breaking equal
+// epoch ties by source name for order independence).
 func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 	var obs []observation
 	for _, o := range all {
@@ -252,7 +280,12 @@ func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 	if len(obs) == 0 {
 		return []Window{}, nil, "unavailable"
 	}
-	sort.SliceStable(obs, func(i, j int) bool { return obs[i].epoch > obs[j].epoch })
+	sort.SliceStable(obs, func(i, j int) bool {
+		if obs[i].epoch != obs[j].epoch {
+			return obs[i].epoch > obs[j].epoch
+		}
+		return obs[i].source < obs[j].source
+	})
 	type winPick struct {
 		idx   int
 		obs   int
@@ -270,11 +303,12 @@ func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 			}
 			key := windowMergeKey(w)
 			if prev, ok := picks[key]; ok && prev.obs != i {
-				if o.epoch == prev.epoch && *w.RemainingPercent < *windows[prev.idx].RemainingPercent {
+				if windowBeats(w, o.epoch, windows[prev.idx], prev.epoch) {
 					if o.epoch > 0 {
 						ep := o.epoch
 						w.ObservedEpoch = &ep
 					}
+					picks[key] = winPick{idx: prev.idx, obs: prev.obs, epoch: o.epoch}
 					windows[prev.idx] = w
 				}
 				continue
@@ -319,6 +353,21 @@ func derefStr(p *string) any {
 		return nil
 	}
 	return *p
+}
+
+const (
+	t3UnavailableFixed = "T3 Code cache reports limits unavailable"
+	t3UnavailableBYOK  = "BYOK provider does not expose subscription windows"
+)
+
+// safeUnavailableNote logs the raw cache reason to stderr and returns a fixed
+// message so raw paths or vendor text never reach the AI model.
+func safeUnavailableNote(reason string) string {
+	fmt.Fprintf(os.Stderr, "t3-quota-mcp: T3 cache unavailable reason: %s\n", reason)
+	if strings.Contains(strings.ToLower(reason), "byok") {
+		return t3UnavailableFixed + ": " + t3UnavailableBYOK
+	}
+	return t3UnavailableFixed
 }
 
 // collectQuotas gathers snapshots for the requested providers, reusing the
@@ -449,7 +498,7 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 		// Candidate quota windows, from every source that has some.
 		notes := []string{}
 		if t3c.UnavailableReason != "" && len(t3c.Windows) == 0 {
-			notes = append(notes, "T3 Code cache reports limits unavailable: "+t3c.UnavailableReason)
+			notes = append(notes, safeUnavailableNote(t3c.UnavailableReason))
 		}
 		candidates := observedWindows(t3c.Windows, t3c.ObservedEpoch, "t3_cache")
 		if provider == "codex" && codexLog != nil {

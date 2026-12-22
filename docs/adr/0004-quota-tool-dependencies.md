@@ -1,6 +1,6 @@
 # 0004: Quota tool SQLite dependency
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -37,7 +37,7 @@ Sources checked on 2026-12-22:
 
 ## Decision
 
-Proposed: keep `modernc.org/sqlite v1.64.0` as the single direct dependency of `tools/t3-quota-mcp`, pinned and verified with `go.sum`, and do not change the version here.
+Keep `modernc.org/sqlite v1.64.0` as the single direct dependency of `tools/t3-quota-mcp`, pinned and verified with `go.sum`, and do not change the version here.
 
 ## Other options
 

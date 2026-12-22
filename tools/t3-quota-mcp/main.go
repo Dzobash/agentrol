@@ -4,7 +4,7 @@
 // It runs ONLY on demand (no daemon, no cron, no polling loop):
 //
 //	CLI mode:       t3-quota-mcp [--provider all] [--no-live-probe] [--compact]
-//	MCP stdio mode: t3-quota-mcp --mcp
+//	MCP stdio mode: t3-quota-mcp --mcp [--no-live-probe]
 //
 // Safety & privacy invariants:
 //  1. Never reads, parses, logs, or transmits auth/credential/secret files
@@ -66,7 +66,7 @@ func run(argv []string) int {
 
 	if *mcp {
 		out := bufio.NewWriter(os.Stdout)
-		if err := serveMCPStdio(os.Stdin, out); err != nil {
+		if err := serveMCPStdioWithProbe(os.Stdin, out, !*noLiveProbe); err != nil {
 			fmt.Fprintf(os.Stderr, "t3-quota-mcp: %v\n", err)
 			return 1
 		}

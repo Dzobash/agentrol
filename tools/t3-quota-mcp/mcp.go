@@ -232,9 +232,13 @@ func toolTextFmt(id any, v any, isError, compact bool) obj {
 	})
 }
 
-// handleMCPRequest dispatches one request. A nil return means "no response"
-// (JSON-RPC notification).
-func handleMCPRequest(body json.RawMessage) (resp obj) {
+// handleMCPRequest dispatches one request with live CLI probes allowed when
+// requested by the caller. A nil return means "no response" (notification).
+func handleMCPRequest(body json.RawMessage) obj {
+	return handleMCPRequestWithProbe(body, true)
+}
+
+func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp obj) {
 	var req rpcRequest
 	if err := decodeLoose(body, &req); err != nil {
 		// Valid JSON that is not an object (e.g. a batch array). Python
@@ -293,9 +297,9 @@ func handleMCPRequest(body json.RawMessage) (resp obj) {
 				providers = append(providers, s)
 			}
 		}
-		allowProbe := true
+		allowProbe := allowLiveProbe
 		if v, ok := args["allow_live_cli_probe"]; ok {
-			allowProbe = truthy(v)
+			allowProbe = allowLiveProbe && truthy(v)
 		}
 
 		switch name {
@@ -354,6 +358,10 @@ func pyStr(v any) string {
 }
 
 func serveMCPStdio(in io.Reader, out io.Writer) error {
+	return serveMCPStdioWithProbe(in, out, true)
+}
+
+func serveMCPStdioWithProbe(in io.Reader, out io.Writer, allowLiveProbe bool) error {
 	r := bufio.NewReaderSize(in, 64*1024)
 	for {
 		body, framing, err := readMCPMessage(r)
@@ -373,7 +381,7 @@ func serveMCPStdio(in io.Reader, out io.Writer) error {
 			}
 			continue
 		}
-		if resp := handleMCPRequest(body); resp != nil {
+		if resp := handleMCPRequestWithProbe(body, allowLiveProbe); resp != nil {
 			if werr := writeMCPMessage(out, resp, framing); werr != nil {
 				return werr
 			}

@@ -77,7 +77,7 @@ The binary is self-contained, so you can copy it to any machine with the same OS
 | `--session-min N` | `15` | `--dispatch`: new tasks need more than N % left in the 5-hour session window |
 | `--weekly-min N` | `10` | `--dispatch`: new tasks need more than N % left in the weekly window |
 | `--detail` | off | `--dispatch`: include per-target windows |
-| `--no-live-probe` | off | Strictly offline: never runs `agy`/`codex`/`muse` |
+| `--no-live-probe` | off | Strictly offline (CLI and `--mcp`): never runs `agy`/`codex`/`muse`, even if a request asks for it |
 | `--compact` | off | Single-line JSON |
 | `--mcp` | off | Run the MCP stdio server |
 | `--version` | – | Print the version |
@@ -165,17 +165,21 @@ the framing each request used.
    decoded. The `auth` block is never materialized, and `acp-auth-*.json` files are never opened.
 2. **T3 Code state DB**, `~/.t3/userdata/statev2.sqlite`. Opened read-only. Gives 5-hour turn token
    usage and active `usage_limit` lockouts.
-3. **Harness logs**: Codex `~/.codex/sessions/**/rollout-*.jsonl` (also rate limits), Claude
+3. **Harness logs**: Codex `~/.codex/sessions/**/rollout-*.jsonl` (also rate limits, tracked per window across files by searching backwards with a time limit), Claude
    `~/.claude/projects/*/*.jsonl` (deduplicated by message id), OpenCode `opencode.db`
    (`session_v2`, read-only), and Mistral Vibe `~/.vibe/logs/**/meta.json`.
-4. **Live CLI probes**, only when the windows are missing or more than 15 minutes stale: `agy usage --json`,
+4. **Live CLI probes**, only when no windows are known or any kept window is more than 15 minutes stale: `agy usage --json`,
    `codex app-server` (`account/rateLimits/read`) and `muse usage`. There is a 5-second timeout, at least 5 minutes between probes, and a
    15-minute backoff after an error.
 
 The results are cached for 60s in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`.
 Snapshots written by an older version are refreshed first.
-Each kind of window (session or weekly, per pool) comes from the newest reading that has it. A known limit
-stays in use when its source stops answering, until newer data arrives or the window starts over. A known
+Each limit comes from the newest reading that has it: independent windows of the same kind (such as Cursor's
+`Overall` and `Cursor Models`) stay separate by id, while matching single-limit ids across sources
+(`5h`/`five_hour`/`primary`/`session` and `weekly`/`seven_day`/`secondary`, or pool ids like `3p-5h`/`claude-gpt-5h`)
+replace each other. A known limit
+stays in use when its source stops answering, until newer data arrives or the window starts over (windows without a
+reset time or duration expire after 5 hours for session windows, otherwise one week). A known
 lockout stays in force until its end, or until T3 Code's database can be read and no longer lists it.
 
 Environment overrides: `T3_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `OPENCODE_DATA`, `VIBE_HOME`.

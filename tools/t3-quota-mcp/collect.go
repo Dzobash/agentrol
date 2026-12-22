@@ -112,7 +112,8 @@ func finalizeSnapshot(s Snapshot, now float64) Snapshot {
 }
 
 // agedOut reports whether a window without a reset time was observed so long ago
-// that it must have started over. The default length is one week.
+// that it must have started over. The default length is 5 hours for session
+// windows and one week otherwise.
 func agedOut(w Window, observed, now float64) bool {
 	if w.ResetsAt != nil || observed <= 0 {
 		return false
@@ -120,6 +121,8 @@ func agedOut(w Window, observed, now float64) bool {
 	length := 7 * 86400.0
 	if d := w.WindowDurationMins; d != nil && *d > 0 {
 		length = float64(*d) * 60
+	} else if windowKind(w) == "session" {
+		length = Window5hSec
 	}
 	return now-observed >= length
 }
@@ -139,12 +142,40 @@ func observed(windows []Window, epoch *float64, source string) observation {
 	return o
 }
 
+// groupByEpoch splits windows into observations by each window's own
+// ObservedEpoch (falling back to base when unset).
+func groupByEpoch(windows []Window, base float64, source string) []observation {
+	var out []observation
+	byEpoch := map[float64]int{}
+	for _, w := range windows {
+		ep := base
+		if w.ObservedEpoch != nil {
+			ep = *w.ObservedEpoch
+		}
+		i, ok := byEpoch[ep]
+		if !ok {
+			i = len(out)
+			byEpoch[ep] = i
+			out = append(out, observation{epoch: ep, source: source})
+		}
+		out[i].windows = append(out[i].windows, w)
+	}
+	return out
+}
+
+func observedWindows(windows []Window, fallback *float64, source string) []observation {
+	base := 0.0
+	if fallback != nil {
+		base = *fallback
+	}
+	return groupByEpoch(windows, base, source)
+}
+
 // earlierObservations splits a cached snapshot by the time each window was
 // observed, leaving out windows that have started over.
 func earlierObservations(prev Snapshot, now float64) []observation {
 	base, _ := parseTimestamp(derefStr(prev.ObservedAt))
-	var out []observation
-	byEpoch := map[float64]int{}
+	kept := make([]Window, 0, len(prev.Windows))
 	for _, w := range prev.Windows {
 		ep := base
 		if w.ObservedEpoch != nil {
@@ -153,21 +184,41 @@ func earlierObservations(prev Snapshot, now float64) []observation {
 		if w.RemainingPercent == nil || w.resetPassed(now) || agedOut(w, ep, now) {
 			continue
 		}
-		i, ok := byEpoch[ep]
-		if !ok {
-			i = len(out)
-			byEpoch[ep] = i
-			out = append(out, observation{epoch: ep, source: prev.Source})
-		}
-		out[i].windows = append(out[i].windows, w)
+		kept = append(kept, w)
 	}
-	return out
+	return groupByEpoch(kept, base, prev.Source)
 }
 
-// newestPerWindow takes each kind of window (session or weekly, per pool) from
-// the newest observation that has it. A newer reading without a weekly window
-// therefore does not hide a weekly limit that is already known. The returned
-// time and source are those of the newest observation.
+// windowMergeKey identifies the limit a window measures so that independent
+// windows of the same kind (such as Cursor's "Overall" and "Cursor Models") do
+// not overwrite each other, while synonymous single-limit ids from different
+// sources (such as 5h/five_hour/primary or weekly/seven_day/secondary) do.
+func windowMergeKey(w Window) string {
+	pool := windowPool(w)
+	kind := windowKind(w)
+	if pool != "" {
+		return pool + "/" + kind
+	}
+	id := strings.ToLower(strings.TrimSpace(w.ID))
+	switch kind {
+	case "session":
+		switch id {
+		case "5h", "five_hour", "primary", "session":
+			return "/session"
+		}
+	case "weekly":
+		switch id {
+		case "weekly", "seven_day", "secondary":
+			return "/weekly"
+		}
+	}
+	return "id:" + id
+}
+
+// newestPerWindow takes each limit (by windowMergeKey) from the newest
+// observation that has it. A newer reading missing another window therefore
+// does not hide a limit that is already known. The returned time and source
+// are those of the newest observation.
 func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 	var obs []observation
 	for _, o := range all {
@@ -189,7 +240,7 @@ func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 				}
 				continue
 			}
-			key := windowPool(w) + "/" + windowKind(w)
+			key := windowMergeKey(w)
 			if first, ok := from[key]; ok && first != i {
 				continue
 			}
@@ -206,6 +257,26 @@ func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 	}
 	ep := obs[0].epoch
 	return windows, &ep, obs[0].source
+}
+
+// needsLiveProbe reports whether no windows are known or any kept window has
+// no observation time or is older than StaleThresholdSec.
+func needsLiveProbe(windows []Window, obs *float64, now float64) bool {
+	if len(windows) == 0 {
+		return true
+	}
+	for _, w := range windows {
+		ep := 0.0
+		if w.ObservedEpoch != nil {
+			ep = *w.ObservedEpoch
+		} else if obs != nil {
+			ep = *obs
+		}
+		if ep <= 0 || now-ep > StaleThresholdSec {
+			return true
+		}
+	}
+	return false
 }
 
 func derefStr(p *string) any {
@@ -347,7 +418,7 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 		}
 		candidates := []observation{observed(t3c.Windows, t3c.ObservedEpoch, "t3_cache")}
 		if provider == "codex" && codexLog != nil {
-			candidates = append(candidates, observed(codexLog.Windows, codexLog.LimitsEpoch, "harness_logs"))
+			candidates = append(candidates, observedWindows(codexLog.Windows, codexLog.LimitsEpoch, "harness_logs")...)
 		}
 		// Earlier readings stay in use until newer ones arrive. Without this, a known
 		// limit was forgotten as soon as its source stopped answering.
@@ -355,8 +426,8 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 		candidates = append(candidates, earlierObservations(prev, now)...)
 		windows, obs, source := newestPerWindow(candidates...)
 
-		// Live CLI refresh ONLY if windows are missing or >15m stale.
-		missingOrStale := len(windows) == 0 || obs == nil || now-*obs > StaleThresholdSec
+		// Live CLI refresh ONLY if windows are missing or any kept window is >15m stale.
+		missingOrStale := needsLiveProbe(windows, obs, now)
 		if allowLiveProbe && missingOrStale && (provider == "antigravity" || provider == "codex" || provider == "muse") {
 			backoffUntil := state.Backoffs[provider]
 			lastProbe := state.ProbeTimes[provider]

@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -51,8 +55,174 @@ type codexLocal struct {
 	Tokens5h    TokenCounters
 }
 
+type codexLimitSpec struct {
+	key, label string
+	mins       int64
+}
+
+var codexLimitSpecs = []codexLimitSpec{
+	{"primary", "5h rolling", 300},
+	{"secondary", "weekly", 10080},
+}
+
+const codexChunkSize = 64 * 1024
+
+var (
+	codexLimitsFileTimeout  = 500 * time.Millisecond
+	codexLimitsTotalTimeout = 2 * time.Second
+	codexScanClock          = time.Now
+	codexRateLimitsKey      = []byte(`"rate_limits"`)
+	codexTotalUsageKey      = []byte(`"total_token_usage"`)
+)
+
+// readLinesBackward streams complete lines from path from end to start,
+// stripping trailing '\r' and dropping the empty element created by a final '\n'.
+// Iteration stops when yield returns false or when deadline is exceeded.
+func readLinesBackward(path string, chunkSize int, deadline time.Time, yield func(line []byte) bool) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	pos := st.Size()
+	if pos == 0 {
+		return nil
+	}
+	buf := make([]byte, chunkSize)
+	var carryParts [][]byte // reverse order (later bytes first) to keep long lines O(L)
+	carryLen := 0
+	firstChunk := true
+
+	buildLine := func(prefix []byte) []byte {
+		if carryLen == 0 {
+			return bytes.TrimRight(prefix, "\r")
+		}
+		line := make([]byte, len(prefix)+carryLen)
+		n := copy(line, prefix)
+		for i := len(carryParts) - 1; i >= 0; i-- {
+			n += copy(line[n:], carryParts[i])
+		}
+		carryParts = nil
+		carryLen = 0
+		return bytes.TrimRight(line, "\r")
+	}
+
+	for pos > 0 {
+		if !deadline.IsZero() && codexScanClock().After(deadline) {
+			return nil
+		}
+		n := int64(chunkSize)
+		if pos < n {
+			n = pos
+		}
+		pos -= n
+		if _, err := f.ReadAt(buf[:n], pos); err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		end := int(n)
+		for {
+			idx := bytes.LastIndexByte(buf[:end], '\n')
+			if idx < 0 {
+				break
+			}
+			line := buildLine(buf[idx+1 : end])
+			end = idx
+			if firstChunk && len(line) == 0 {
+				firstChunk = false
+				continue
+			}
+			firstChunk = false
+			if !yield(line) {
+				return nil
+			}
+		}
+		if end > 0 {
+			part := make([]byte, end)
+			copy(part, buf[:end])
+			carryParts = append(carryParts, part)
+			carryLen += end
+		}
+	}
+	if carryLen > 0 && (deadline.IsZero() || !codexScanClock().After(deadline)) {
+		line := buildLine(nil)
+		if !(firstChunk && len(line) == 0) {
+			yield(line)
+		}
+	}
+	return nil
+}
+
+// countCodexFileTokens streams a Codex rollout file forward and sums per-turn
+// deltas of total_token_usage within the 5h cutoff.
+func countCodexFileTokens(path string, mtime, cutoff float64, counters *TokenCounters) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, codexChunkSize)
+	var prev *[4]int64
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(line) > 0 && bytes.Contains(line, codexTotalUsageKey) {
+			line = bytes.TrimRight(line, "\r\n")
+			if evt, ok := decodeObject(line); ok {
+				if payload, ok := asMap(evt["payload"]); ok && strOrEmpty(payload["type"]) == "token_count" {
+					if info, ok := asMap(payload["info"]); ok {
+						if tot, ok := asMap(info["total_token_usage"]); ok {
+							cur := [4]int64{
+								toInt(tot["input_tokens"]),
+								toInt(tot["cached_input_tokens"]),
+								toInt(tot["output_tokens"]),
+								toInt(tot["reasoning_output_tokens"]),
+							}
+							if prev == nil || *prev != cur {
+								var delta [4]int64
+								anyPos := false
+								for i := range cur {
+									base := int64(0)
+									if prev != nil {
+										base = prev[i]
+									}
+									delta[i] = max(0, cur[i]-base)
+									anyPos = anyPos || delta[i] > 0
+								}
+								c := cur
+								prev = &c
+
+								ep := mtime
+								if t, ok := parseTimestamp(evt["timestamp"]); ok {
+									ep = t
+								}
+								if ep >= cutoff && anyPos {
+									counters.InputTokens += delta[0]
+									counters.CachedInputTokens += delta[1]
+									counters.OutputTokens += delta[2]
+									counters.ReasoningTokens += delta[3]
+									counters.Turns++
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
 // readCodexLocalLogs reads the newest Codex rollout-*.jsonl files for
-// rate_limits and sums 5h local token usage.
+// rate_limits (tracking each window separately across events and files) and
+// sums 5h local token usage.
 func readCodexLocalLogs(home string, now float64) codexLocal {
 	result := codexLocal{Windows: []Window{}}
 	sessionsDir := filepath.Join(home, ".codex", "sessions")
@@ -74,118 +244,100 @@ func readCodexLocalLogs(home string, now float64) codexLocal {
 	}
 	sort.SliceStable(files, func(i, j int) bool { return files[i].mtime > files[j].mtime })
 
-	for idx, f := range files {
-		// Limits: every file that can still hold a newer reading, by the time it was
-		// recorded. A file can be modified later and still hold older limits, but a
-		// file last modified before the best reading cannot hold a newer one. Files
-		// older than the weekly window no longer matter.
-		// Tokens: every file modified within 5h.
-		readLimits := (result.LimitsEpoch == nil || f.mtime > *result.LimitsEpoch) &&
-			(idx < 3 || f.mtime >= now-7*86400)
-		if !readLimits && f.mtime < cutoff {
-			break // files are sorted by time, so no later file qualifies
-		}
-		lines, err := readLines(f.path)
-		if err != nil {
-			continue
-		}
+	type codexBest struct {
+		window Window
+		epoch  float64
+		found  bool
+	}
+	best := make([]codexBest, len(codexLimitSpecs))
+	totalDeadline := codexScanClock().Add(codexLimitsTotalTimeout)
 
-		// 1. Newest rate_limits.
-		if readLimits {
-			start := max(0, len(lines)-250)
-			for i := len(lines) - 1; i >= start; i-- {
-				evt, ok := decodeObject(lines[i])
-				if !ok {
-					continue
-				}
-				payload, ok := asMap(evt["payload"])
-				if !ok || strOrEmpty(payload["type"]) != "token_count" {
-					continue
-				}
-				rl, ok := asMap(payload["rate_limits"])
-				if !ok {
-					continue
-				}
-				var wins []Window
-				for _, spec := range []struct {
-					key, label string
-					mins       int64
-				}{{"primary", "5h rolling", 300}, {"secondary", "weekly", 10080}} {
-					win, ok := asMap(rl[spec.key])
-					if ok && win["used_percent"] != nil {
-						mins := spec.mins
-						wins = append(wins, normalizeWindow(spec.key, spec.label,
-							win["used_percent"], nil, win["resets_at"], &mins, now))
-					}
-				}
-				if len(wins) > 0 {
-					ep := f.mtime
-					if t, ok := parseTimestamp(evt["timestamp"]); ok {
-						ep = t
-					}
-					if result.LimitsEpoch == nil || ep > *result.LimitsEpoch {
-						result.Windows = wins
-						result.LimitsEpoch = &ep
-					}
-					break
+	for idx, f := range files {
+		// Limits: track each window independently. A file modified before a
+		// window's best reading cannot hold a newer one for that window, and
+		// files older than the weekly window no longer matter (beyond the 3
+		// newest files). The search stops only once no remaining file can hold
+		// a newer reading for any still-open window (or the time limit expires).
+		// Tokens: every file modified within 5h.
+		inLimitRange := idx < 3 || f.mtime >= now-7*86400
+		pending := make([]bool, len(codexLimitSpecs))
+		remaining := 0
+		if inLimitRange && !codexScanClock().After(totalDeadline) {
+			for s := range codexLimitSpecs {
+				if !best[s].found || f.mtime >= best[s].epoch {
+					pending[s] = true
+					remaining++
 				}
 			}
 		}
+		needTokens := f.mtime >= cutoff
+		if remaining == 0 && !needTokens {
+			break // files are sorted by time, so no later file qualifies
+		}
 
-		// 2. Sum per-turn deltas of total_token_usage within the 5h cutoff.
-		if f.mtime >= cutoff {
-			var prev *[4]int64
-			for _, line := range lines {
+		// 1. Newest rate_limits per open window, searching backwards with a time limit.
+		if remaining > 0 {
+			fileDeadline := codexScanClock().Add(codexLimitsFileTimeout)
+			if totalDeadline.Before(fileDeadline) {
+				fileDeadline = totalDeadline
+			}
+			_ = readLinesBackward(f.path, codexChunkSize, fileDeadline, func(line []byte) bool {
+				if !bytes.Contains(line, codexRateLimitsKey) {
+					return true
+				}
 				evt, ok := decodeObject(line)
 				if !ok {
-					continue
+					return true
 				}
 				payload, ok := asMap(evt["payload"])
 				if !ok || strOrEmpty(payload["type"]) != "token_count" {
-					continue
+					return true
 				}
-				info, ok := asMap(payload["info"])
+				rl, ok := asMap(payload["rate_limits"])
 				if !ok {
-					continue
+					return true
 				}
-				tot, ok := asMap(info["total_token_usage"])
-				if !ok {
-					continue
-				}
-				cur := [4]int64{
-					toInt(tot["input_tokens"]),
-					toInt(tot["cached_input_tokens"]),
-					toInt(tot["output_tokens"]),
-					toInt(tot["reasoning_output_tokens"]),
-				}
-				if prev != nil && *prev == cur {
-					continue
-				}
-				var delta [4]int64
-				anyPos := false
-				for i := range cur {
-					base := int64(0)
-					if prev != nil {
-						base = prev[i]
-					}
-					delta[i] = max(0, cur[i]-base)
-					anyPos = anyPos || delta[i] > 0
-				}
-				c := cur
-				prev = &c
-
 				ep := f.mtime
 				if t, ok := parseTimestamp(evt["timestamp"]); ok {
 					ep = t
 				}
-				if ep >= cutoff && anyPos {
-					result.Tokens5h.InputTokens += delta[0]
-					result.Tokens5h.CachedInputTokens += delta[1]
-					result.Tokens5h.OutputTokens += delta[2]
-					result.Tokens5h.ReasoningTokens += delta[3]
-					result.Tokens5h.Turns++
+				for s, spec := range codexLimitSpecs {
+					if !pending[s] {
+						continue
+					}
+					win, ok := asMap(rl[spec.key])
+					if !ok || win["used_percent"] == nil {
+						continue
+					}
+					pending[s] = false
+					remaining--
+					if !best[s].found || ep > best[s].epoch {
+						mins := spec.mins
+						w := normalizeWindow(spec.key, spec.label,
+							win["used_percent"], nil, win["resets_at"], &mins, now)
+						wEp := ep
+						w.ObservedEpoch = &wEp
+						best[s] = codexBest{window: w, epoch: ep, found: true}
+					}
 				}
-			}
+				return remaining > 0
+			})
+		}
+
+		// 2. Sum per-turn deltas of total_token_usage within the 5h cutoff.
+		if needTokens {
+			_ = countCodexFileTokens(f.path, f.mtime, cutoff, &result.Tokens5h)
+		}
+	}
+
+	for s := range codexLimitSpecs {
+		if !best[s].found {
+			continue
+		}
+		result.Windows = append(result.Windows, best[s].window)
+		ep := best[s].epoch
+		if result.LimitsEpoch == nil || ep > *result.LimitsEpoch {
+			result.LimitsEpoch = &ep
 		}
 	}
 	return result

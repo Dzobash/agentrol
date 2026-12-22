@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -110,21 +112,24 @@ func TestUsedUpWindowFreesAfterReset(t *testing.T) {
 	f := newFixture(t)
 	fakeCLI(t, f, "muse", "echo 'Window: 100% used, resets in 2m'; echo 'Weekly: 50% used, resets in 5d'\n")
 	status := ""
+	stale := false
 	gate := func(now float64) DispatchTarget {
 		r, err := collectQuotas([]string{"muse"}, true, &now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		status = snap(t, r, "muse").Status
+		s := snap(t, r, "muse")
+		status, stale = s.Status, s.Stale
 		return target(t, buildDispatchReport(r, defaultSessionMin, defaultWeeklyMin, true), "muse")
 	}
 	if g := gate(testNow); g.CanStart || status != "exhausted" {
 		t.Errorf("must be blocked while used up: %+v", g)
 	}
 	fakeCLI(t, f, "muse", "echo 'No usage data (server_sent_no_usage)'\n")
-	for _, after := range []float64{180, 400, 1000} { // before and after the next live check
-		if g := gate(testNow + after); !g.CanStart || g.WeeklyPercent == nil || *g.WeeklyPercent != 50 || status != "ok" {
-			t.Errorf("at +%vs: want startable with the weekly value kept: %+v", after, g)
+	for _, after := range []float64{180, 400, 900, 1000} { // before, at, and after StaleThresholdSec
+		if g := gate(testNow + after); !g.CanStart || g.WeeklyPercent == nil || *g.WeeklyPercent != 50 || status != "ok" || stale != (after > StaleThresholdSec) {
+			t.Errorf("at +%vs: want startable with weekly=50 status=ok stale=%v, got status=%s stale=%v target=%+v",
+				after, after > StaleThresholdSec, status, stale, g)
 		}
 	}
 }
@@ -450,5 +455,423 @@ kill $job 2>/dev/null
 	w, msg := probeCodexAppServer(testNow)
 	if msg != "" || len(w) != 1 || *w[0].UsedPercent != 7 {
 		t.Errorf("windows=%+v msg=%q", w, msg)
+	}
+}
+
+func writeCodexRollout(t *testing.T, dir, name string, mtime float64, lines []string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "rollout-"+name+".jsonl")
+	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	touchAt(t, p, mtime)
+	return p
+}
+
+func codexLimitLine(ts float64, rl map[string]any, tokens map[string]any) string {
+	p := map[string]any{"type": "token_count", "rate_limits": rl}
+	if tokens != nil {
+		p["info"] = map[string]any{"total_token_usage": tokens}
+	}
+	b, _ := json.Marshal(map[string]any{"timestamp": epochToISO(ts), "payload": p})
+	return string(b)
+}
+
+func TestCodexTracksWindowsSeparately(t *testing.T) {
+	t.Run("across files with tokens and epoch propagation", func(t *testing.T) {
+		f := newFixture(t)
+		dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+		writeCodexRollout(t, dir, "a", testNow-10, []string{
+			codexLimitLine(testNow-20, map[string]any{"primary": map[string]any{"used_percent": 30}},
+				map[string]any{"input_tokens": 100, "output_tokens": 10}),
+		})
+		writeCodexRollout(t, dir, "b", testNow-200, []string{
+			codexLimitLine(testNow-210, map[string]any{"primary": map[string]any{"used_percent": 50}}, nil),
+		})
+		writeCodexRollout(t, dir, "c", testNow-400, []string{
+			codexLimitLine(testNow-410, map[string]any{"primary": map[string]any{"used_percent": 80}}, nil),
+		})
+		writeCodexRollout(t, dir, "d", testNow-600, []string{
+			codexLimitLine(testNow-610, map[string]any{
+				"primary":   map[string]any{"used_percent": 99},
+				"secondary": map[string]any{"used_percent": 93},
+			}, nil),
+		})
+
+		got := readCodexLocalLogs(f.home, testNow)
+		if len(got.Windows) != 2 {
+			t.Fatalf("windows = %+v, want primary and secondary", got.Windows)
+		}
+		if got.Windows[0].ID != "primary" || *got.Windows[0].UsedPercent != 30 ||
+			got.Windows[0].ObservedEpoch == nil || *got.Windows[0].ObservedEpoch != testNow-20 {
+			t.Errorf("primary = %+v", got.Windows[0])
+		}
+		if got.Windows[1].ID != "secondary" || *got.Windows[1].UsedPercent != 93 ||
+			got.Windows[1].ObservedEpoch == nil || *got.Windows[1].ObservedEpoch != testNow-610 {
+			t.Errorf("secondary = %+v", got.Windows[1])
+		}
+		if got.LimitsEpoch == nil || *got.LimitsEpoch != testNow-20 {
+			t.Errorf("LimitsEpoch = %v, want %v", ptrStr(got.LimitsEpoch), testNow-20)
+		}
+		if got.Tokens5h.InputTokens != 100 || got.Tokens5h.OutputTokens != 10 || got.Tokens5h.Turns != 1 {
+			t.Errorf("Tokens5h = %+v", got.Tokens5h)
+		}
+
+		// A T3 cache weekly reading newer than testNow-610 (but older than testNow-20)
+		// must beat Codex's older weekly reading instead of losing to primary's epoch.
+		writeJSON(t, filepath.Join(f.t3Home, "caches", "codex.json"), map[string]any{
+			"instanceId": "codex",
+			"usageLimits": map[string]any{
+				"checkedAt": epochToISO(testNow - 500),
+				"windows":   []any{map[string]any{"id": "secondary", "usedPercent": 55, "windowDurationMins": 10080}},
+			},
+		})
+		s := snap(t, collect(t, []string{"codex"}, testNow), "codex")
+		if len(s.Windows) != 2 {
+			t.Fatalf("merged windows = %+v", s.Windows)
+		}
+		var secUsed pyFloat
+		for _, w := range s.Windows {
+			if w.ID == "secondary" && w.UsedPercent != nil {
+				secUsed = *w.UsedPercent
+			}
+		}
+		if secUsed != 55 {
+			t.Errorf("secondary used = %v, want 55 from newer T3 cache: %+v", secUsed, s.Windows)
+		}
+	})
+
+	t.Run("same file splits newer primary and older secondary", func(t *testing.T) {
+		f := newFixture(t)
+		dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+		writeCodexRollout(t, dir, "split", testNow-10, []string{
+			codexLimitLine(testNow-200, map[string]any{"secondary": map[string]any{"used_percent": 94}}, nil),
+			codexLimitLine(testNow-50, map[string]any{"primary": map[string]any{"used_percent": 25}}, nil),
+		})
+		got := readCodexLocalLogs(f.home, testNow)
+		if len(got.Windows) != 2 || *got.Windows[0].UsedPercent != 25 || *got.Windows[1].UsedPercent != 94 {
+			t.Fatalf("windows = %+v", got.Windows)
+		}
+		if *got.Windows[0].ObservedEpoch != testNow-50 || *got.Windows[1].ObservedEpoch != testNow-200 {
+			t.Errorf("epochs = %v, %v", *got.Windows[0].ObservedEpoch, *got.Windows[1].ObservedEpoch)
+		}
+	})
+
+	t.Run("keeps 7-day bound after newest 3 files", func(t *testing.T) {
+		f := newFixture(t)
+		dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+		for _, tc := range []struct {
+			name string
+			age  float64
+		}{{"n1", 10}, {"n2", 20}, {"n3", 30}} {
+			writeCodexRollout(t, dir, tc.name, testNow-tc.age, []string{
+				codexLimitLine(testNow-tc.age, map[string]any{"primary": map[string]any{"used_percent": 15}}, nil),
+			})
+		}
+		writeCodexRollout(t, dir, "old", testNow-8*86400, []string{
+			codexLimitLine(testNow-8*86400, map[string]any{"secondary": map[string]any{"used_percent": 95}}, nil),
+		})
+		got := readCodexLocalLogs(f.home, testNow)
+		if len(got.Windows) != 1 || got.Windows[0].ID != "primary" {
+			t.Errorf("8-day-old 4th file must be skipped by 7-day bound: %+v", got.Windows)
+		}
+	})
+}
+
+func TestCodexBackwardSearchPast250LinesAndTimeLimit(t *testing.T) {
+	t.Run("finds reading past 250 lines including long line", func(t *testing.T) {
+		f := newFixture(t)
+		dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+		lines := []string{
+			codexLimitLine(testNow-1200, map[string]any{"secondary": map[string]any{"used_percent": 91}}, nil),
+			`{"type":"tool_output","text":"` + strings.Repeat("z", 100*1024) + `"}`,
+		}
+		pad := `{"type":"tool_output","text":"` + strings.Repeat("x", 2000) + `"}`
+		for i := 0; i < 400; i++ {
+			lines = append(lines, pad)
+		}
+		lines = append(lines, codexLimitLine(testNow-100, map[string]any{"primary": map[string]any{"used_percent": 20}}, nil))
+		writeCodexRollout(t, dir, "large", testNow-60, lines)
+
+		start := time.Now()
+		got := readCodexLocalLogs(f.home, testNow)
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("backward scan of ~900KB took %v", d)
+		}
+		if len(got.Windows) != 2 || *got.Windows[0].UsedPercent != 20 || *got.Windows[1].UsedPercent != 91 {
+			t.Fatalf("windows = %+v, want primary=20 secondary=91", got.Windows)
+		}
+	})
+
+	t.Run("readLinesBackward handles small chunks and CRLF", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "lines.txt")
+		if err := os.WriteFile(p, []byte("first\r\nsecond-longer\n\r\nthird"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		err := readLinesBackward(p, 5, time.Time{}, func(line []byte) bool {
+			got = append(got, string(line))
+			return true
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"third", "", "second-longer", "first"}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("stops when time limit expires", func(t *testing.T) {
+		f := newFixture(t)
+		dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+		lines := []string{
+			codexLimitLine(testNow-1200, map[string]any{"secondary": map[string]any{"used_percent": 95}}, nil),
+		}
+		pad := `{"type":"tool_output","text":"` + strings.Repeat("y", 1000) + `"}`
+		for i := 0; i < 500; i++ {
+			lines = append(lines, pad)
+		}
+		lines = append(lines, codexLimitLine(testNow-100, map[string]any{"primary": map[string]any{"used_percent": 20}}, nil))
+		writeCodexRollout(t, dir, "slow", testNow-60, lines)
+
+		origClock := codexScanClock
+		origFileTimeout := codexLimitsFileTimeout
+		defer func() {
+			codexScanClock = origClock
+			codexLimitsFileTimeout = origFileTimeout
+		}()
+		base := time.Unix(1_800_000_000, 0)
+		calls := 0
+		codexLimitsFileTimeout = 50 * time.Millisecond
+		codexScanClock = func() time.Time {
+			calls++
+			// Advance past file timeout after the initial deadline checks and 1 chunk.
+			if calls > 4 {
+				return base.Add(100 * time.Millisecond)
+			}
+			return base
+		}
+
+		got := readCodexLocalLogs(f.home, testNow)
+		if len(got.Windows) != 1 || got.Windows[0].ID != "primary" {
+			t.Errorf("expected scan to stop at time limit before finding secondary: %+v", got.Windows)
+		}
+	})
+}
+
+func TestAgedOutInfersSessionWithoutDuration(t *testing.T) {
+	sessionWin := Window{ID: "five_hour", RemainingPercent: ptr(pyFloat(0))}
+	weeklyWin := Window{ID: "seven_day", RemainingPercent: ptr(pyFloat(0))}
+	if agedOut(sessionWin, testNow, testNow+5*3600-10) {
+		t.Error("five_hour window without duration must not age out before 5h")
+	}
+	if !agedOut(sessionWin, testNow, testNow+5*3600) {
+		t.Error("five_hour window without duration must age out at 5h")
+	}
+	if agedOut(weeklyWin, testNow, testNow+5*3600) {
+		t.Error("seven_day window without duration must not age out at 5h")
+	}
+	if !agedOut(weeklyWin, testNow, testNow+7*86400) {
+		t.Error("seven_day window without duration must age out at 7d")
+	}
+
+	f := newFixture(t)
+	museCache(t, f, testNow, map[string]any{"id": "five_hour", "usedPercent": 100})
+	if g := museGate(t, testNow+5*3600-10); g.CanStart {
+		t.Errorf("must stay blocked before 5h: %+v", g)
+	}
+	if g := museGate(t, testNow+5*3600); !g.CanStart {
+		t.Errorf("must age out at 5h: %+v", g)
+	}
+}
+
+func TestNewestPerWindowCursorAndAliases(t *testing.T) {
+	t.Run("cursor keeps independent weekly windows", func(t *testing.T) {
+		f := newFixture(t)
+		cursorWin := func(id, label string, used int) map[string]any {
+			return map[string]any{
+				"id": id, "label": label, "usedPercent": used,
+				"windowDurationMins": 10080, "resetsAt": int64(testNow + 86400),
+			}
+		}
+		writeJSON(t, filepath.Join(f.t3Home, "caches", "cursor.json"), map[string]any{
+			"instanceId": "cursor",
+			"usageLimits": map[string]any{
+				"checkedAt": epochToISO(testNow),
+				"windows": []any{
+					cursorWin("totalPercentUsed", "Overall", 20),
+					cursorWin("cursorModels", "Cursor Models", 95),
+				},
+			},
+		})
+		if g := target(t, buildDispatchReport(collect(t, []string{"cursor"}, testNow), defaultSessionMin, defaultWeeklyMin, true), "cursor"); g.CanStart {
+			t.Fatalf("cursor models at 5%% must block: %+v", g)
+		}
+		writeJSON(t, filepath.Join(f.t3Home, "caches", "cursor.json"), map[string]any{
+			"instanceId": "cursor",
+			"usageLimits": map[string]any{
+				"checkedAt": epochToISO(testNow + 100),
+				"windows":   []any{cursorWin("totalPercentUsed", "Overall", 30)},
+			},
+		})
+		r := collect(t, []string{"cursor"}, testNow+100)
+		s := snap(t, r, "cursor")
+		if len(s.Windows) != 2 {
+			t.Fatalf("cursor lost an independent weekly window: %+v", s.Windows)
+		}
+		if g := target(t, buildDispatchReport(r, defaultSessionMin, defaultWeeklyMin, true), "cursor"); g.CanStart || *g.WeeklyPercent != 5 {
+			t.Errorf("cursor models limit must stay enforced: %+v", g)
+		}
+
+		// Even generic primary/secondary labels used for weekly windows stay distinct.
+		merged, _, _ := newestPerWindow(
+			observed([]Window{win("primary", "Overall", 70, 10080, future2)}, ptr(testNow+100), "t3_cache"),
+			observed([]Window{
+				win("primary", "Overall", 80, 10080, future2),
+				win("secondary", "Cursor Models", 5, 10080, future2),
+			}, ptr(testNow), "t3_cache"),
+		)
+		if len(merged) != 2 {
+			t.Errorf("weekly primary and secondary must not overwrite each other: %+v", merged)
+		}
+	})
+
+	t.Run("synonymous ids replace each other", func(t *testing.T) {
+		cases := []struct {
+			olderID, newerID string
+			mins             int64
+		}{
+			{"5h", "primary", 300},
+			{"five_hour", "primary", 300},
+			{"five_hour", "5h", 300},
+			{"primary", "5h", 300},
+			{"weekly", "secondary", 10080},
+			{"seven_day", "secondary", 10080},
+			{"seven_day", "weekly", 10080},
+			{"secondary", "weekly", 10080},
+			{"3p-5h", "claude-gpt-5h", 300},
+		}
+		for _, tc := range cases {
+			merged, _, _ := newestPerWindow(
+				observed([]Window{win(tc.newerID, tc.newerID, 80, tc.mins, future2)}, ptr(testNow+60), "vendor_cli"),
+				observed([]Window{win(tc.olderID, tc.olderID, 5, tc.mins, future2)}, ptr(testNow), "t3_cache"),
+			)
+			if len(merged) != 1 || merged[0].ID != tc.newerID || *merged[0].RemainingPercent != 80 {
+				t.Errorf("%s -> %s: got %+v, want single %s at 80%%", tc.olderID, tc.newerID, merged, tc.newerID)
+			}
+		}
+	})
+}
+
+func TestMCPNoLiveProbeFlagBlocksVendorCLI(t *testing.T) {
+	if testBinary == "" {
+		t.Fatal("test binary failed to build (see TestMain output)")
+	}
+	f := newFixture(t)
+	marker := filepath.Join(f.root, "cli-ran")
+	for _, cli := range []string{"muse", "codex", "agy"} {
+		fakeCLI(t, f, cli, "echo "+cli+" >> '"+marker+"'\necho 'Window: 10% used, resets in 4h'\n")
+	}
+	reqs := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_provider_quotas","arguments":{"providers":["muse","codex","antigravity"],"allow_live_cli_probe":true}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recommend_available_providers","arguments":{"providers":["muse","codex","antigravity"],"allow_live_cli_probe":true}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_dispatch_eligibility","arguments":{"providers":["muse","codex","antigravity"],"allow_live_cli_probe":true}}}`,
+	}
+	cmd := exec.Command(testBinary, "--mcp", "--no-live-probe")
+	cmd.Stdin = strings.NewReader(strings.Join(reqs, "\n") + "\n")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("mcp --no-live-probe failed: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("got %d responses: %s", len(lines), out)
+	}
+	for i, line := range lines {
+		var resp map[string]any
+		if err := json.Unmarshal([]byte(line), &resp); err != nil {
+			t.Fatalf("response %d bad JSON: %v", i, err)
+		}
+		if resp["result"].(map[string]any)["isError"] != false {
+			t.Errorf("response %d isError: %s", i, line)
+		}
+	}
+	if data, err := os.ReadFile(marker); err == nil {
+		t.Fatalf("vendor CLI ran despite --mcp --no-live-probe: %s", data)
+	}
+}
+
+func TestFreshSessionStillProbesStaleWeekly(t *testing.T) {
+	f := newFixture(t)
+	runsFile := filepath.Join(f.root, "muse-runs")
+	fakeCLI(t, f, "muse", "echo run >> '"+runsFile+"'\necho 'Weekly: 20% used, resets in 5d'\n")
+	countRuns := func() int {
+		data, err := os.ReadFile(runsFile)
+		if err != nil {
+			return 0
+		}
+		return strings.Count(string(data), "run\n")
+	}
+
+	// Seed a weekly reading that will be >15m stale by testNow.
+	weeklyObs := testNow - StaleThresholdSec - 10
+	museCache(t, f, weeklyObs, map[string]any{
+		"id": "weekly", "usedPercent": 95, "windowDurationMins": 10080, "resetsAt": int64(testNow + 5*86400),
+	})
+	collect(t, []string{"muse"}, weeklyObs)
+
+	// Add a fresh session reading only; weekly stays stale.
+	museCache(t, f, testNow-30, map[string]any{
+		"id": "5h", "usedPercent": 10, "windowDurationMins": 300, "resetsAt": int64(testNow + 3600),
+	})
+	now := testNow
+	r, err := collectQuotas([]string{"muse"}, true, &now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countRuns(); n != 1 {
+		t.Fatalf("expected 1 live probe for stale weekly window despite fresh session, got %d", n)
+	}
+	g := target(t, buildDispatchReport(r, defaultSessionMin, defaultWeeklyMin, true), "muse")
+	if !g.CanStart || g.WeeklyPercent == nil || *g.WeeklyPercent != 80 || g.SessionPercent == nil || *g.SessionPercent != 90 {
+		t.Errorf("expected fresh weekly=80 and session=90: %+v", g)
+	}
+
+	// Now have the probe return only a session reading while weekly becomes stale again;
+	// MinLiveProbeTTLSec (300s) must still throttle back-to-back probes.
+	fakeCLI(t, f, "muse", "echo run >> '"+runsFile+"'\necho 'Window: 15% used, resets in 4h'\n")
+	museCache(t, f, testNow+100, map[string]any{
+		"id": "weekly", "usedPercent": 40, "windowDurationMins": 10080, "resetsAt": int64(testNow + 5*86400),
+	})
+	// Force a fresh weekly reading at testNow+100, then jump past StaleThresholdSec.
+	t1 := testNow + 100
+	collect(t, []string{"muse"}, t1)
+	museCache(t, f, t1+StaleThresholdSec+5, map[string]any{
+		"id": "5h", "usedPercent": 12, "windowDurationMins": 300, "resetsAt": int64(t1 + 4*3600),
+	})
+	t2 := t1 + StaleThresholdSec + 10
+	if _, err := collectQuotas([]string{"muse"}, true, &t2); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRuns(); n != 2 {
+		t.Fatalf("expected 2nd probe once weekly is stale again, got %d", n)
+	}
+	t3 := t2 + LocalCacheTTLSec + 1 // < MinLiveProbeTTLSec (300s) after t2
+	if _, err := collectQuotas([]string{"muse"}, true, &t3); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRuns(); n != 2 {
+		t.Errorf("expected probe to stay throttled within MinLiveProbeTTLSec, got %d runs", n)
+	}
+	t4 := t2 + MinLiveProbeTTLSec + 1
+	if _, err := collectQuotas([]string{"muse"}, true, &t4); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRuns(); n != 3 {
+		t.Errorf("expected probe to run again after MinLiveProbeTTLSec, got %d runs", n)
 	}
 }

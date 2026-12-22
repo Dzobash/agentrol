@@ -237,9 +237,11 @@ func windowMergeKey(w Window) string {
 }
 
 // newestPerWindow takes each limit (by windowMergeKey) from the newest
-// observation that has it. A newer reading missing another window therefore
-// does not hide a limit that is already known. The returned time and source
-// are those of the newest observation.
+// observation that has it. On equal timestamps, the reading with the lowest
+// remaining percentage wins so the result does not depend on input order.
+// A newer reading missing another window therefore does not hide a limit that
+// is already known. The returned time and source are those of the newest
+// observation.
 func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 	var obs []observation
 	for _, o := range all {
@@ -251,7 +253,12 @@ func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 		return []Window{}, nil, "unavailable"
 	}
 	sort.SliceStable(obs, func(i, j int) bool { return obs[i].epoch > obs[j].epoch })
-	from := map[string]int{}
+	type winPick struct {
+		idx   int
+		obs   int
+		epoch float64
+	}
+	picks := map[string]winPick{}
 	var windows []Window
 	for i, o := range obs {
 		for _, w := range o.windows {
@@ -262,14 +269,21 @@ func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 				continue
 			}
 			key := windowMergeKey(w)
-			if first, ok := from[key]; ok && first != i {
+			if prev, ok := picks[key]; ok && prev.obs != i {
+				if o.epoch == prev.epoch && *w.RemainingPercent < *windows[prev.idx].RemainingPercent {
+					if o.epoch > 0 {
+						ep := o.epoch
+						w.ObservedEpoch = &ep
+					}
+					windows[prev.idx] = w
+				}
 				continue
 			}
-			from[key] = i
 			if o.epoch > 0 {
 				ep := o.epoch
 				w.ObservedEpoch = &ep
 			}
+			picks[key] = winPick{idx: len(windows), obs: i, epoch: o.epoch}
 			windows = append(windows, w)
 		}
 	}

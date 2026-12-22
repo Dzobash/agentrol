@@ -11,9 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 )
+
+const mcpCollectError = "quota cache unavailable; check server stderr for details"
 
 const (
 	framingLine   = "line"
@@ -306,7 +309,8 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 		case "get_provider_quotas":
 			report, err := collectQuotas(providers, allowProbe, nil)
 			if err != nil {
-				return toolText(req.ID, obj{{"error", err.Error()}}, true)
+				fmt.Fprintf(os.Stderr, "t3-quota-mcp: %v\n", err)
+				return toolText(req.ID, obj{{"error", mcpCollectError}}, true)
 			}
 			return toolText(req.ID, report, false)
 		case "recommend_available_providers":
@@ -320,7 +324,8 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 			}
 			report, err := collectQuotas(providers, allowProbe, nil)
 			if err != nil {
-				return toolText(req.ID, obj{{"error", err.Error()}}, true)
+				fmt.Fprintf(os.Stderr, "t3-quota-mcp: %v\n", err)
+				return toolText(req.ID, obj{{"error", mcpCollectError}}, true)
 			}
 			return toolText(req.ID, buildRoutingRecommendation(report, minRem), false)
 		case "check_dispatch_eligibility":
@@ -339,7 +344,8 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 			}
 			report, err := collectQuotas(providers, allowProbe, nil)
 			if err != nil {
-				return toolText(req.ID, obj{{"error", err.Error()}}, true)
+				fmt.Fprintf(os.Stderr, "t3-quota-mcp: %v\n", err)
+				return toolText(req.ID, obj{{"error", mcpCollectError}}, true)
 			}
 			// Compact: this tool is meant to be called every few minutes.
 			return toolTextFmt(req.ID, buildDispatchReport(report, sessionMin, weeklyMin, truthy(args["detail"])), false, true)

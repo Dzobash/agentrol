@@ -1063,3 +1063,141 @@ func TestFinalizeSnapshotMarksStalePerKeptWindow(t *testing.T) {
 		t.Errorf("aged-out window should not make snapshot stale: len=%d stale=%v staleness=%v", len(fa.Windows), fa.Stale, ptrStr(fa.StalenessSeconds))
 	}
 }
+
+func TestT3SQLiteCustomInstanceFallsBackToDefaultProvider(t *testing.T) {
+	f := newFixture(t)
+	lockEnd := epochToISO(testNow + 600)
+	db := execSQL(t, filepath.Join(f.t3Home, "userdata", "statev2.sqlite"),
+		`CREATE TABLE orchestration_v2_projection_provider_threads (
+			provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, provider TEXT, driver TEXT, provider_instance_id TEXT)`,
+		`CREATE TABLE orchestration_v2_projection_provider_turns (
+			provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT,
+			started_at TEXT, completed_at TEXT, payload_json TEXT)`,
+		`CREATE TABLE orchestration_v2_projection_threads (
+			thread_id TEXT PRIMARY KEY, default_provider TEXT, provider_instance_id TEXT, payload_json TEXT)`,
+	)
+	lockPayload, _ := json.Marshal(map[string]any{"lastErrorClass": "usage_limit", "usageLimitResetAt": lockEnd})
+	if _, err := db.Exec(`INSERT INTO orchestration_v2_projection_threads VALUES ('th-1', 'codex', 'codex-a', ?)`, string(lockPayload)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO orchestration_v2_projection_provider_threads VALUES ('pth-1', 'th-1', 'codex', 'codex', 'codex-a')`); err != nil {
+		t.Fatal(err)
+	}
+	turnPayload, _ := json.Marshal(map[string]any{"turnTokenUsage": map[string]any{"inputTokens": 123, "outputTokens": 45}})
+	if _, err := db.Exec(`INSERT INTO orchestration_v2_projection_provider_turns VALUES ('turn-1', 'th-1', 'pth-1', ?, ?, ?)`,
+		epochToISO(testNow-120), epochToISO(testNow-100), string(turnPayload)); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	r := collect(t, []string{"codex"}, testNow)
+	s := snap(t, r, "codex")
+	if s.LocalUsage5h.InputTokens != 123 || s.LocalUsage5h.OutputTokens != 45 || s.LocalUsage5h.Turns != 1 {
+		t.Errorf("custom instance token fallback failed: %+v", s.LocalUsage5h)
+	}
+	g := target(t, buildDispatchReport(r, defaultSessionMin, defaultWeeklyMin, true), "codex")
+	if g.CanStart || g.EligibleAgainAt == nil || *g.EligibleAgainAt != lockEnd {
+		t.Errorf("custom instance lockout was skipped: %+v", g)
+	}
+}
+
+func TestNewestPerWindowEqualTimeKeepsLowestRemaining(t *testing.T) {
+	obsHigh := observed([]Window{win("secondary", "Weekly", 80, 10080, future2)}, ptr(testNow), "t3_cache")
+	obsLow := observed([]Window{win("secondary", "Weekly", 5, 10080, future2)}, ptr(testNow), "t3_cache")
+	for _, tc := range []struct {
+		name string
+		obs  []observation
+	}{
+		{"high then low", []observation{obsHigh, obsLow}},
+		{"low then high", []observation{obsLow, obsHigh}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wins, _, _ := newestPerWindow(tc.obs...)
+			if len(wins) != 1 || wins[0].RemainingPercent == nil || *wins[0].RemainingPercent != 5 {
+				t.Errorf("got %+v, want single window at 5%% remaining", wins)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, firstFile, secondFile string
+		firstUsed, secondUsed       int
+	}{
+		{"t3 cache high then low", "01-high.json", "02-low.json", 20, 95},
+		{"t3 cache low then high", "01-low.json", "02-high.json", 95, 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			writeJSON(t, filepath.Join(f.t3Home, "caches", tc.firstFile), map[string]any{
+				"instanceId": "codex-1", "driver": "codex",
+				"usageLimits": map[string]any{
+					"checkedAt": epochToISO(testNow),
+					"windows":   []any{map[string]any{"id": "secondary", "usedPercent": tc.firstUsed, "windowDurationMins": 10080}},
+				},
+			})
+			writeJSON(t, filepath.Join(f.t3Home, "caches", tc.secondFile), map[string]any{
+				"instanceId": "codex-2", "driver": "codex",
+				"usageLimits": map[string]any{
+					"checkedAt": epochToISO(testNow),
+					"windows":   []any{map[string]any{"id": "secondary", "usedPercent": tc.secondUsed, "windowDurationMins": 10080}},
+				},
+			})
+			wins := readT3ProviderCaches(f.t3Home, testNow)["codex"].Windows
+			if len(wins) != 1 || wins[0].RemainingPercent == nil || *wins[0].RemainingPercent != 5 {
+				t.Errorf("got %+v, want single window at 5%% remaining", wins)
+			}
+		})
+	}
+}
+
+func TestMCPCacheErrorHidesPath(t *testing.T) {
+	if testBinary == "" {
+		t.Fatal("test binary failed to build (see TestMain output)")
+	}
+	f := newFixture(t)
+	badCache := filepath.Join(f.root, "not-a-dir")
+	if err := os.WriteFile(badCache, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", badCache)
+
+	reqs := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_provider_quotas","arguments":{"allow_live_cli_probe":false}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recommend_available_providers","arguments":{"allow_live_cli_probe":false}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_dispatch_eligibility","arguments":{"allow_live_cli_probe":false}}}`,
+	}
+	var stderr strings.Builder
+	cmd := exec.Command(testBinary, "--mcp", "--no-live-probe")
+	cmd.Stdin = strings.NewReader(strings.Join(reqs, "\n") + "\n")
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("mcp exited with error: %v (stderr=%s)", err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("got %d responses: %s", len(lines), out)
+	}
+	for i, line := range lines {
+		var resp map[string]any
+		if err := json.Unmarshal([]byte(line), &resp); err != nil {
+			t.Fatalf("response %d bad JSON: %v", i, err)
+		}
+		res := resp["result"].(map[string]any)
+		text := res["content"].([]any)[0].(map[string]any)["text"].(string)
+		if res["isError"] != true {
+			t.Errorf("response %d isError = %v, want true", i, res["isError"])
+		}
+		if !strings.Contains(text, mcpCollectError) {
+			t.Errorf("response %d missing fixed error message: %s", i, text)
+		}
+		for _, secret := range []string{f.root, "not-a-dir", "t3-quota-mcp"} {
+			if strings.Contains(line, secret) {
+				t.Errorf("response %d leaked %q: %s", i, secret, line)
+			}
+		}
+	}
+	if !strings.Contains(stderr.String(), "not-a-dir") {
+		t.Errorf("expected detailed path error on stderr, got %q", stderr.String())
+	}
+}

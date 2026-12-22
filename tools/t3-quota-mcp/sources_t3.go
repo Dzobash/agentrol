@@ -356,6 +356,16 @@ func readT3SQLiteUsage5h(t3Home string, now float64) (t3SQLiteEntries, bool) {
 	return results, readT3Lockouts(db, tables, results, now)
 }
 
+// firstProvider returns the first value that maps to a known canonical provider.
+func firstProvider(vals ...any) string {
+	for _, v := range vals {
+		if p := normalizeProviderName(strOrEmpty(v)); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
 func readT3Turns(db *sql.DB, tables map[string]bool, results t3SQLiteEntries, now float64) {
 	cutoff := now - Window5hSec
 	cutoffISO := epochToISO(cutoff)
@@ -371,7 +381,9 @@ func readT3Turns(db *sql.DB, tables map[string]bool, results t3SQLiteEntries, no
 		if tables[pthreadsTbl] && turnCols["provider_thread_id"] {
 			rows, err = db.Query(`
 				SELECT
-					COALESCE(th.provider_instance_id, th.driver, th.provider) AS provider_hint,
+					th.provider_instance_id,
+					th.driver,
+					th.provider,
 					t.started_at,
 					t.completed_at,
 					t.payload_json
@@ -388,7 +400,7 @@ func readT3Turns(db *sql.DB, tables map[string]bool, results t3SQLiteEntries, no
 				return "NULL"
 			}
 			rows, err = db.Query(fmt.Sprintf(`
-				SELECT %s AS provider_hint, %s AS started_at, %s AS completed_at, payload_json
+				SELECT %s, NULL, NULL, %s AS started_at, %s AS completed_at, payload_json
 				FROM orchestration_v2_projection_provider_turns
 				WHERE payload_json IS NOT NULL`,
 				col("provider"), col("started_at"), col("completed_at")))
@@ -397,8 +409,8 @@ func readT3Turns(db *sql.DB, tables map[string]bool, results t3SQLiteEntries, no
 			return
 		}
 		for rows.Next() {
-			var hint, started, completed, payloadRaw any
-			if err := rows.Scan(&hint, &started, &completed, &payloadRaw); err != nil {
+			var inst, drv, prov, started, completed, payloadRaw any
+			if err := rows.Scan(&inst, &drv, &prov, &started, &completed, &payloadRaw); err != nil {
 				continue
 			}
 			var payloadAny any
@@ -418,13 +430,7 @@ func readT3Turns(db *sql.DB, tables map[string]bool, results t3SQLiteEntries, no
 			if nr, ok := asMap(payload["nativeTurnRef"]); ok {
 				nativeDriver = strOrEmpty(nr["driver"])
 			}
-			provider := normalizeProviderName(strOrEmpty(hint))
-			if provider == "" {
-				provider = normalizeProviderName(nativeDriver)
-			}
-			if provider == "" {
-				provider = normalizeProviderName(strOrEmpty(payload["provider"]))
-			}
+			provider := firstProvider(inst, drv, prov, nativeDriver, payload["provider"])
 			if provider == "" {
 				continue
 			}
@@ -463,22 +469,22 @@ func readT3Lockouts(db *sql.DB, tables map[string]bool, results t3SQLiteEntries,
 	if err != nil {
 		return false
 	}
-	provCol := "default_provider"
+	instCol := "NULL"
 	if thCols["provider_instance_id"] {
-		provCol = "COALESCE(provider_instance_id, default_provider)"
+		instCol = "provider_instance_id"
 	}
 	rows, err := db.Query(fmt.Sprintf(
-		"SELECT %s AS p, payload_json FROM %s WHERE payload_json IS NOT NULL", provCol, threadsTbl))
+		"SELECT %s, default_provider, payload_json FROM %s WHERE payload_json IS NOT NULL", instCol, threadsTbl))
 	if err != nil {
 		return false
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var p, payloadRaw any
-		if err := rows.Scan(&p, &payloadRaw); err != nil {
+		var inst, def, payloadRaw any
+		if err := rows.Scan(&inst, &def, &payloadRaw); err != nil {
 			continue
 		}
-		provider := normalizeProviderName(strOrEmpty(p))
+		provider := firstProvider(inst, def)
 		if provider == "" {
 			continue
 		}

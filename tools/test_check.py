@@ -564,6 +564,7 @@ class PatternsTest(unittest.TestCase):
             f"{priv}.80",
             f"{doc}.443 > {doc}.51000",
             f"{doc}.80 < {doc}.53",
+            f"{priv}." + "0" * 5000 + "80",
         ]
         for line in allowed:
             self.assertNotIn("IP address", check.check_private(line), line)
@@ -597,6 +598,35 @@ class PatternsTest(unittest.TestCase):
             self.assertEqual(check.check_private(good), [], good)
         for bad in ("al" + "ice@" + "2x.com", "al" + "ice@" + "2x-dark.com", "al" + "ice@" + "12x.png", "al" + "ice@" + "2x.png.test", "al" + "ice@" + "2y.png"):
             self.assertIn("email address", check.check_private(bad), bad)
+
+    def test_home_folder_path_styles(self):
+        priv = "er" + "in"
+        styles = [
+            ("/home/{name}", "you"),
+            ("/Users/{name}", "user"),
+            ("C:\\Users\\{name}", "Public"),
+            ("d:\\users\\{name}", "Default"),
+            ("Z:\\UsErS\\{name}", "public"),
+            ("C:\\\\Users\\\\{name}", "default"),
+            ("c:\\\\users\\\\{name}", "runner"),
+            ("\\/home\\/{name}", "root"),
+            ("\\/Users\\/{name}", "you"),
+            ("C:/Users/{name}", "Public"),
+            ("d:/users/{name}", "Default"),
+            ("/mnt/c/Users/{name}", "you"),
+            ("/mnt/d/users/{name}", "Public"),
+            ("%2Fhome%2F{name}", "user"),
+            ("%2fhome%2f{name}", "runner"),
+            ("%2FUsers%2F{name}", "root"),
+            ("C:%5CUsers%5C{name}", "Default"),
+        ]
+        for template, safe_name in styles:
+            self.assertIn("home folder of a real user", check.check_private(template.format(name=priv)), template)
+            self.assertNotIn("home folder of a real user", check.check_private(template.format(name=safe_name)), template)
+            self.assertNotIn("home folder of a real user", check.check_private(template.format(name="<name>")), template)
+            self.assertNotIn("home folder of a real user", check.check_private(template.format(name="$USER")), template)
+        # Keep lowercase REST paths free of false alarms.
+        self.assertNotIn("home folder of a real user", check.check_private("GET /users/profile"))
 
     def test_aws_placeholder_is_not_a_token(self):
         self.assertNotIn("key or token", check.check_private("AWS_AKIA_ACCESS_KEY_README"))

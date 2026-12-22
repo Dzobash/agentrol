@@ -19,6 +19,12 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE_USERS = {"you", "user", "runner", "root"}
+SAFE_HOME_USERS = SAFE_USERS | {"public", "default"}
+FWD = r"(?:\\/|/|%2[fF])"
+WIN_SEP = r"(?:\\/|\\\\|\\|/|%2[fF]|%5[cC])"
+HOME_PATH = re.compile(
+    rf"(?:{FWD}(?:home|Users){FWD}|(?i:(?:[A-Za-z]:|{FWD}mnt{FWD}[A-Za-z]){WIN_SEP}users{WIN_SEP}))([A-Za-z0-9._-]+)"
+)
 SAFE_EMAIL = re.compile(
     r"^(noreply@.+|git@(github\.com|gitlab\.com|codeberg\.org)|.+@(.+\.)?(example\.(com|org|net)|users\.noreply\.github\.com))$"
 )
@@ -86,8 +92,8 @@ def parse_ipv6(value: str) -> tuple[ipaddress.IPv6Address, int] | None:
 def check_private(text: str) -> list[str]:
     """Return the kinds of private data found. Never include the values themselves."""
     errors = []
-    for user in re.findall(r"(?:/home/|/Users/)([A-Za-z0-9._-]+)", text):
-        if user not in SAFE_USERS:
+    for user in HOME_PATH.findall(text):
+        if user.lower() not in SAFE_HOME_USERS:
             errors.append("home folder of a real user")
     for mail in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text):
         if not (SAFE_EMAIL.match(mail) or IMAGE_SCALE.search(mail)):
@@ -106,7 +112,8 @@ def check_private(text: str) -> list[str]:
         if len(parts) == 5:
             end = match.end()
             trace = text[max(0, start - 3):start] in (" > ", " < ") or text[end:end + 3] in (" > ", " < ")
-            port_like = len(parts[4].lstrip("0")) > 3 or int(parts[4]) > 255
+            port_part = parts[4].lstrip("0") or "0"
+            port_like = len(port_part) > 3 or int(port_part) > 255
             if port_like or trace:
                 parts = parts[:4]
         if len(parts) != 4:

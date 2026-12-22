@@ -22,15 +22,16 @@ SAFE_USERS = {"you", "user", "runner", "root"}
 SAFE_EMAIL = re.compile(
     r"^(noreply@.+|git@(github\.com|gitlab\.com|codeberg\.org)|.+@(.+\.)?(example\.(com|org|net)|users\.noreply\.github\.com))$"
 )
+IMAGE_SCALE = re.compile(r"@\dx\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp|tiff?)$", re.I)
 DOC_NETS = [ipaddress.ip_network(n) for n in ("0.0.0.0/32", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "127.0.0.0/8")]
 DOC6_NET = ipaddress.ip_network("2001:db8::/32")
 SAFE6 = (ipaddress.IPv6Address("::"), ipaddress.IPv6Address("::1"))
 # Assigned prefixes where even a two-group address (link-local, ULA, global, multicast) is real.
 REAL_SHORT6 = [ipaddress.ip_network(n) for n in ("2000::/3", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8")]
-IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)")
+IPV4 = re.compile(r"(?<![A-Za-z0-9])(?<!\d\.)(?:\d{1,3}\.){3}\d{1,3}(?![A-Za-z0-9]|\.\d)")
 IPV6_TOKEN = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f:]+(?![0-9A-Za-z])")
 PNG_CHUNKS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"pHYs", b"sRGB", b"gAMA"}
-KEYS = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|sk-|xox[bp]-|AKIA)[A-Za-z0-9_-]{16,}")
+KEYS = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|sk-|xox[bp]-|AKIA)[A-Za-z0-9_-]{16,}")
 SUBJECT = re.compile(r"^(feat|fix|docs|test|refactor|ci|chore|build|perf|revert)(\([^)]+\))?!?: .+")
 GIT_SUBJECT = re.compile(r"^(?:Merge|Revert|fixup!|squash!) ")
 
@@ -85,7 +86,7 @@ def check_private(text: str) -> list[str]:
         if user not in SAFE_USERS:
             errors.append("home folder of a real user")
     for mail in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text):
-        if not SAFE_EMAIL.match(mail):
+        if not (SAFE_EMAIL.match(mail) or IMAGE_SCALE.search(mail)):
             errors.append("email address")
     for value in IPV4.findall(text):
         try:
@@ -109,7 +110,7 @@ def check_private(text: str) -> list[str]:
         errors.append("key or token")
     # The names of this computer and its user, without storing them anywhere.
     for name, what in ((getpass.getuser(), "your user name"), (socket.gethostname(), "this computer's name")):
-        if len(name) > 3 and name not in SAFE_USERS and re.search(rf"\b{re.escape(name)}\b", text, re.I):
+        if len(name) > 3 and name not in SAFE_USERS and re.search(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])", text, re.I):
             errors.append(what)
     return errors
 
@@ -388,6 +389,7 @@ def check_pre_push() -> tuple[list[str], str]:
     for line in sys.stdin:
         parts = line.split()
         if len(parts) != 4:
+            errors.append("pre-push input line must have exactly four fields")
             continue
         _, local_sha, remote_ref, remote_sha = parts
         if set(local_sha) == {"0"}:
@@ -397,6 +399,7 @@ def check_pre_push() -> tuple[list[str], str]:
             target_sha, target_kind, tag_errors = peel_and_check_tag(local_sha, seen_tags)
             errors += tag_errors
             if target_kind != "commit":
+                errors.append(f"ref {local_sha[:10]} does not point to a commit")
                 continue
             if set(remote_sha) == {"0"}:
                 commits = git("rev-list", target_sha).split()

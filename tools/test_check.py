@@ -29,7 +29,10 @@ TEMP_MAKEFILE = "check: check-docs\n\ncheck-docs:\n\tpython3 tools/check.py\n"
 
 def clean_env(extra=None):
     # Hooks set GIT_DIR, GIT_INDEX_FILE, etc.; strip them so temporary repos never touch the real repo.
+    # Also isolate from the user's global and system Git config (e.g. commit signing).
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["GIT_CONFIG_SYSTEM"] = os.devnull
     if extra:
         env.update(extra)
     return env
@@ -117,6 +120,22 @@ class IsolationTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(snapshot(), before)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+    def test_global_gitconfig_does_not_affect_temp_repos(self):
+        base = Path(tempfile.mkdtemp(prefix="checkcfg-"))
+        try:
+            (base / ".gitconfig").write_text("[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent/gpg\n")
+            env = clean_env({"HOME": str(base)})
+            result = subprocess.run(
+                [sys.executable, "-m", "unittest", "test_check.StagedTest.test_a_clean_staged_commit_passes"],
+                cwd=Path(__file__).resolve().parent,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         finally:
             shutil.rmtree(base, ignore_errors=True)
 
@@ -275,8 +294,27 @@ class PushTest(RepoTest):
         self.assertNotEqual(push_tag.returncode, 0)
         out_tag = self.output(push_tag)
         self.assertIn("destination ref: email address", out_tag)
+        self.assertIn("does not point to a commit", out_tag)
         self.assertNotIn("now" + "here.test", out_tag)
         self.assertNotIn(bad_tag, out_tag)
+
+        # Even a cleanly named tag pointing to a blob must be refused.
+        self.assertEqual(git(self.repo, "tag", "blob-tag", blob_sha).returncode, 0)
+        blob_push = git(self.repo, "push", "origin", "blob-tag")
+        self.assertNotEqual(blob_push.returncode, 0)
+        self.assertIn("does not point to a commit", self.output(blob_push))
+
+        # A pre-push stdin line without exactly four fields must be refused.
+        bad_line = subprocess.run(
+            [sys.executable, "tools/check.py", "--pre-push"],
+            input="only two\n",
+            cwd=self.repo,
+            env=clean_env(),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bad_line.returncode, 1)
+        self.assertIn("exactly four fields", bad_line.stdout)
 
         # Simulate the bad ref already existing on origin; deleting it must succeed.
         git(self.repo, "push", "origin", bad_branch, hooks=False)
@@ -468,13 +506,32 @@ class PatternsTest(unittest.TestCase):
             "192.168." + "1.9",
             "192.168." + "1.9.",
             "host-192.168." + "1.9.log",
+            "host_192.168." + "1.9.log",
+            "host.192.168." + "1.9.log",
+            "192.168." + "1.9_notes",
             "10.0." + "0.1.txt",
         ]
         for value in flagged:
             self.assertIn("IP address", check.check_private("see " + value + " end"), value)
-        allowed = ["0.0.0.0", "192.0.2.1", "192.0.2.1.", "192.0.2.1.log", "1.2.3", "v1.2.3", "1.2.3.4.5", "192.168." + "1.9.10"]
+        allowed = [
+            "0.0.0.0",
+            "192.0.2.1",
+            "192.0.2.1.",
+            "192.0.2.1.log",
+            "1.2.3",
+            "v1.2.3",
+            "v1.2.3.4",
+            "1.2.3.4.5",
+            "192.168." + "1.9.10",
+        ]
         for value in allowed:
             self.assertNotIn("IP address", check.check_private("see " + value + " end"), value)
+
+    def test_image_scale_names_are_allowed(self):
+        for good in ("icon@2x.png", "logo@3x.webp", "hero@1x.jpg", "mark@2x.SVG"):
+            self.assertEqual(check.check_private(good), [], good)
+        for bad in ("al" + "ice@" + "2x.com", "al" + "ice@" + "12x.png", "al" + "ice@" + "2x.png.test", "al" + "ice@" + "2y.png"):
+            self.assertIn("email address", check.check_private(bad), bad)
 
     def test_git_ssh_addresses_and_safe_account_names(self):
         for host in ("github.com", "gitlab.com", "codeberg.org", "example.com", "sub.example.org"):
@@ -491,8 +548,11 @@ class PatternsTest(unittest.TestCase):
         with mock.patch.object(check.getpass, "getuser", return_value=user):
             with mock.patch.object(check.socket, "gethostname", return_value=host):
                 found = check.check_private(f"run by {user} on {host}")
+                found_underscore = check.check_private(f"dir_{user}_data host_{host}_bak")
         self.assertIn("your user name", found)
         self.assertIn("this computer's name", found)
+        self.assertIn("your user name", found_underscore)
+        self.assertIn("this computer's name", found_underscore)
 
     def test_bad_svg_and_bad_png_are_refused_without_raw_bytes(self):
         svg_errors = check.check_stored("logo.svg", "100644", b"<svg><script>alert(1)</script></svg>")
@@ -553,6 +613,8 @@ class PatternsTest(unittest.TestCase):
 
     def test_github_pat_tokens(self):
         self.assertIn("key or token", check.check_private("run with github_pat_" + "A" * 40))
+        self.assertIn("key or token", check.check_private("run with TOKEN_github_pat_" + "A" * 40))
+        self.assertIn("key or token", check.check_private("run with my_ghp_" + "B" * 36))
         self.assertIn("key or token", check.check_private("run with ghp_" + "B" * 36))
         self.assertNotIn("key or token", check.check_private("github_pat_" + "short" + " is not a token"))
 

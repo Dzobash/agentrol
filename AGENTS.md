@@ -261,7 +261,7 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
 - **Verification & test commands (allowed in [Section 1](#1-boundaries)):**
   - Gate: `make check`
   - Extra non-live targets: `make check-docs`, `make check-tool`
-  - Required CI checks: none yet. There is no hosted repository.
+  - Required CI checks: none yet. The hosted repository is private and has no CI.
 - **Live-setup / hardware targets (require live-setup lock in [Section 5](#5-set-up--delegation)):** none. The tests of the quota tool use made-up data. Running the tool itself reads the owner's real usage data, so never copy its output into a commit, issue, or PR.
 - **Off-limits reference paths (never read, edit, or stage unless named in chat):** `design/` *(if present)*
-- **Active temporary gates:** `None.`
+- **Active temporary gates:** The repository stays private until [the known gaps](docs/known-gaps.md) are closed or accepted by the owner and a new full review says `APPROVE`.

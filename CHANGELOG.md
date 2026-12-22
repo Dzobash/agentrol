@@ -13,4 +13,5 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - The quota tool `t3-quota-mcp`, with weekly pace, Muse usage, and limits that are
   remembered when a source stops answering.
 - Logo, colours, and brand guide.
-- `make check`, and Git hooks that run it.
+- `make check`, and Git hooks that look for private data in every commit and push.
+- A list of [known gaps](docs/known-gaps.md).

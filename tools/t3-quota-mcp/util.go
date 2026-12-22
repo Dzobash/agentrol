@@ -7,6 +7,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -19,6 +21,24 @@ func decodeLoose(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	return dec.Decode(v)
+}
+
+// decodeLooseStrict decodes a single JSON value with UseNumber and rejects any
+// trailing non-whitespace tokens.
+func decodeLooseStrict(data []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return errors.New("trailing data after JSON value")
+		}
+		return err
+	}
+	return nil
 }
 
 // truthy reports Python truthiness for a decoded JSON value.

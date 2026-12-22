@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -309,11 +310,20 @@ func readCodexLocalLogs(home string, now float64) codexLocal {
 					if !ok || win["used_percent"] == nil {
 						continue
 					}
-					pending[s] = false
-					remaining--
+					if _, isBool := win["used_percent"].(bool); isBool {
+						continue
+					}
+					if f, ok := toFloat(win["used_percent"]); !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+						continue
+					}
 					mins := spec.mins
 					w := normalizeWindow(spec.key, spec.label,
 						win["used_percent"], nil, win["resets_at"], &mins, now)
+					if w.RemainingPercent == nil {
+						continue
+					}
+					pending[s] = false
+					remaining--
 					wEp := ep
 					w.ObservedEpoch = &wEp
 					if !best[s].found || windowBeats(w, ep, best[s].window, best[s].epoch) {

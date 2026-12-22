@@ -174,7 +174,10 @@ the framing each request used.
    `codex app-server` (`account/rateLimits/read`) and `muse usage`. There is a 5-second timeout, at least 5 minutes between probes, and a
    15-minute backoff after an error.
 
-The results are cached for 60s in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`.
+The results are cached for 60s in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`
+(written via temp file and rename; if writing fails, a warning goes to stderr and the in-memory result is still returned).
+An unreadable existing cache returns an error without overwriting it; a corrupt cache is moved aside to
+`snapshots_v1.json.corrupt` (replacing any older backup) and returns an error once so the next call starts fresh.
 Snapshots written by an older cache format are refreshed first (dropping old notes while keeping known limits and lockouts).
 Each limit comes from the newest reading that has it; on equal timestamps, the lower remaining %,
 then later reset time (known beats unknown), then id/label order wins (across Codex logs, T3 caches,
@@ -185,8 +188,8 @@ replace each other. A known limit
 stays in use when its source stops answering, until newer data arrives or the window starts over (windows without a
 reset time or duration expire after 5 hours for session windows, otherwise one week). A reading replaced by a newer
 one never comes back even after the newer reading resets or ages out. A known
-lockout stays in force until its end, or until T3 Code's database is read completely (no thread scan, JSON, or
-lockout-time errors) and no longer lists it.
+lockout stays in force until its end, or until T3 Code's database is read completely (no thread scan, NULL, JSON,
+trailing-data, or lockout-time errors) and no longer lists it.
 Error, probe, and unavailable-reason messages returned to MCP/CLI callers use fixed path-free text;
 raw diagnostics go to stderr only.
 

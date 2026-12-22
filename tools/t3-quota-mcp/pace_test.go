@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1438,9 +1441,20 @@ func TestMCPToolsRedactSourceAndProbeErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mcp failed: %v (stderr=%s)", err, stderr.String())
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	r := bufio.NewReader(bytes.NewReader(out))
+	var lines []string
+	for {
+		body, _, rerr := readMCPMessage(r)
+		if errors.Is(rerr, io.EOF) {
+			break
+		}
+		if rerr != nil {
+			t.Fatalf("readMCPMessage failed: %v", rerr)
+		}
+		lines = append(lines, string(body))
+	}
 	if len(lines) != 5 {
-		t.Fatalf("got %d responses: %s", len(lines), out)
+		t.Fatalf("got %d responses: %q", len(lines), out)
 	}
 	for i, line := range lines {
 		for _, secret := range []string{f.root, "synthetic-secret-path", "no-muse", "no-agy", "codex.db", "opencode.json", "cursor.json", "boom at"} {
@@ -1627,5 +1641,185 @@ func TestT3LockoutSurvivesSingleBrokenRow(t *testing.T) {
 				t.Errorf("complete read with normal thread must clear lockout: %+v", g)
 			}
 		})
+	}
+}
+
+func TestT3LockoutNullAndTrailingJSON(t *testing.T) {
+	writeDB := func(t *testing.T, dbPath string, rows ...any) {
+		t.Helper()
+		os.Remove(dbPath)
+		db := execSQL(t, dbPath, `CREATE TABLE orchestration_v2_projection_threads (
+			thread_id TEXT PRIMARY KEY, default_provider TEXT, provider_instance_id TEXT, payload_json TEXT)`)
+		for i, p := range rows {
+			if _, err := db.Exec(`INSERT INTO orchestration_v2_projection_threads VALUES (?, 'muse', NULL, ?)`, itoa(i), p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db.Close()
+	}
+
+	t.Run("SQL NULL payload keeps active lockout until end without hiding new lockouts", func(t *testing.T) {
+		f := newFixture(t)
+		dbPath := filepath.Join(f.t3Home, "userdata", "statev2.sqlite")
+		end := testNow + 1000
+		lockJSON, _ := json.Marshal(map[string]any{"lastErrorClass": "usage_limit", "usageLimitResetAt": epochToISO(end)})
+		writeDB(t, dbPath, string(lockJSON))
+		if g := museGate(t, testNow); g.CanStart {
+			t.Fatal("initial lockout must block")
+		}
+		writeDB(t, dbPath, nil, `{"lastErrorClass":"other"}`)
+		if g := museGate(t, testNow+100); g.CanStart {
+			t.Errorf("NULL payload must not clear active lockout early: %+v", g)
+		}
+		// A new lockout on another row is still read alongside the NULL row.
+		end2 := testNow + 2000
+		lock2, _ := json.Marshal(map[string]any{"lastErrorClass": "usage_limit", "usageLimitResetAt": epochToISO(end2)})
+		writeDB(t, dbPath, nil, string(lock2))
+		if g := museGate(t, end+1); g.CanStart || g.EligibleAgainAt == nil || *g.EligibleAgainAt != epochToISO(end2) {
+			t.Errorf("new lockout alongside NULL row must block until %s: %+v", epochToISO(end2), g)
+		}
+		// After all known lockouts expire, a persistent NULL row must not keep blocking.
+		if g := museGate(t, end2+1); !g.CanStart {
+			t.Errorf("expired lockout must not be held past end by NULL row: %+v", g)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		payload string
+	}{
+		{"trailing garbage", `{"lastErrorClass":"other"} garbage`},
+		{"trailing object", `{"lastErrorClass":"other"} {}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			dbPath := filepath.Join(f.t3Home, "userdata", "statev2.sqlite")
+			end := testNow + 1000
+			lockJSON, _ := json.Marshal(map[string]any{"lastErrorClass": "usage_limit", "usageLimitResetAt": epochToISO(end)})
+			writeDB(t, dbPath, string(lockJSON))
+			if g := museGate(t, testNow); g.CanStart {
+				t.Fatal("initial lockout must block")
+			}
+			writeDB(t, dbPath, tc.payload)
+			if g := museGate(t, testNow+100); g.CanStart {
+				t.Errorf("%s: known lockout was dropped: %+v", tc.name, g)
+			}
+			if g := museGate(t, end+1); !g.CanStart {
+				t.Errorf("%s: lockout lasted past its known end time: %+v", tc.name, g)
+			}
+		})
+	}
+}
+
+func TestCacheFileErrorHandling(t *testing.T) {
+	t.Run("unreadable existing cache returns error and is not overwritten", func(t *testing.T) {
+		f := newFixture(t)
+		cacheDir := filepath.Join(f.xdgCache, "t3-quota-mcp")
+		cpath := filepath.Join(cacheDir, "snapshots_v1.json")
+		sentinel := filepath.Join(cpath, "keep")
+		if err := os.MkdirAll(cpath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(sentinel, []byte("keep"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		now := testNow
+		if _, err := collectQuotas([]string{"muse"}, false, &now); err == nil {
+			t.Fatal("expected error for unreadable cache file")
+		}
+		if data, err := os.ReadFile(sentinel); err != nil || string(data) != "keep" {
+			t.Fatalf("unreadable cache entry was modified: err=%v data=%q", err, data)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, content string
+	}{
+		{"broken JSON", "{broken"},
+		{"null JSON", "null"},
+	} {
+		t.Run("corrupt cache moved to backup once/"+tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			cacheDir := filepath.Join(f.xdgCache, "t3-quota-mcp")
+			if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cpath := filepath.Join(cacheDir, "snapshots_v1.json")
+			backup := cpath + ".corrupt"
+			if err := os.WriteFile(backup, []byte("old-backup"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cpath, []byte(tc.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			now := testNow
+			if _, err := collectQuotas([]string{"muse"}, false, &now); err == nil {
+				t.Fatalf("expected error on corrupt cache %q", tc.content)
+			}
+			if data, err := os.ReadFile(backup); err != nil || string(data) != tc.content {
+				t.Fatalf("backup = %q err=%v, want %q", data, err, tc.content)
+			}
+			if _, err := os.Stat(cpath); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("corrupt cache should have been moved aside, stat err=%v", err)
+			}
+			// Next call starts fresh and writes a valid cache file.
+			if _, err := collectQuotas([]string{"muse"}, false, &now); err != nil {
+				t.Fatalf("next call after backup should succeed: %v", err)
+			}
+			var state cacheState
+			data, err := os.ReadFile(cpath)
+			if err != nil || json.Unmarshal(data, &state) != nil {
+				t.Fatalf("fresh cache invalid: err=%v data=%q", err, data)
+			}
+			tmps, _ := filepath.Glob(filepath.Join(cacheDir, ".snapshots-*.tmp"))
+			if len(tmps) != 0 {
+				t.Errorf("leftover temp files: %v", tmps)
+			}
+		})
+	}
+}
+
+func TestCodexNonNumericUsedPercentAndLiveRefresh(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+	writeCodexRollout(t, dir, "badpct", testNow-50, []string{
+		codexLimitLine(testNow-300, map[string]any{"secondary": map[string]any{"used_percent": 91}}, nil),
+		codexLimitLine(testNow-100, map[string]any{"secondary": map[string]any{"used_percent": "N/A"}}, nil),
+		codexLimitLine(testNow-80, map[string]any{"secondary": map[string]any{"used_percent": true}}, nil),
+		codexLimitLine(testNow-60, map[string]any{"secondary": map[string]any{"used_percent": "NaN"}}, nil),
+	})
+	got := readCodexLocalLogs(f.home, testNow)
+	if len(got.Windows) != 1 || got.Windows[0].UsedPercent == nil || *got.Windows[0].UsedPercent != 91 {
+		t.Fatalf("bad used_percent stopped search before valid reading: %+v", got.Windows)
+	}
+	if !needsLiveProbe([]Window{{ID: "primary", ObservedEpoch: ptr(testNow)}}, ptr(testNow), testNow) {
+		t.Error("window without usable percentage must trigger live refresh")
+	}
+	if needsLiveProbe([]Window{{ID: "primary", RemainingPercent: ptr(pyFloat(80)), ObservedEpoch: ptr(testNow)}}, ptr(testNow), testNow) {
+		t.Error("fresh window with usable percentage must not trigger live refresh")
+	}
+}
+
+func TestMCPParseErrorMirrorsFraming(t *testing.T) {
+	in := "Content-Length: 5\r\n\r\n{oops" +
+		"Content-Length: bad\r\n\r\n" +
+		"{oops\n"
+	var out bytes.Buffer
+	if err := serveMCPStdio(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(bytes.NewReader(out.Bytes()))
+	wantFramings := []string{framingHeader, framingHeader, framingLine}
+	for i, want := range wantFramings {
+		body, mode, err := readMCPMessage(r)
+		if err != nil {
+			t.Fatalf("resp %d read error: %v (raw=%q)", i, err, out.String())
+		}
+		if mode != want {
+			t.Errorf("resp %d framing = %q, want %q (body=%s)", i, mode, want, body)
+		}
+		if !bytes.Contains(body, []byte(`-32700`)) {
+			t.Errorf("resp %d missing -32700: %s", i, body)
+		}
 	}
 }

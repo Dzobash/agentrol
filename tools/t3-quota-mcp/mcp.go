@@ -386,7 +386,7 @@ func serveMCPStdioWithProbe(in io.Reader, out io.Writer, allowLiveProbe bool) er
 			err = errParse{errors.New("invalid JSON")}
 		}
 		if err != nil {
-			if werr := writeMCPMessage(out, rpcError(nil, -32700, "Parse error: "+err.Error()), framingLine); werr != nil {
+			if werr := writeMCPMessage(out, rpcError(nil, -32700, "Parse error: "+err.Error()), framing); werr != nil {
 				return werr
 			}
 			continue

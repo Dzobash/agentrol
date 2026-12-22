@@ -528,8 +528,12 @@ func readT3Lockouts(db *sql.DB, tables map[string]bool, results t3SQLiteEntries,
 	if thCols["provider_instance_id"] {
 		instCol = "provider_instance_id"
 	}
+	// Include NULL payload_json rows: the schema allows NULL and we cannot verify
+	// that T3 Code never clears a locked-out thread's payload to NULL. If a NULL
+	// row appears during an active lockout, the lockout stays only until its known
+	// end time (and new lockouts on other rows are still read).
 	rows, err := db.Query(fmt.Sprintf(
-		"SELECT %s, default_provider, payload_json FROM %s WHERE payload_json IS NOT NULL", instCol, threadsTbl))
+		"SELECT %s, default_provider, payload_json FROM %s", instCol, threadsTbl))
 	if err != nil {
 		return false
 	}
@@ -541,8 +545,12 @@ func readT3Lockouts(db *sql.DB, tables map[string]bool, results t3SQLiteEntries,
 			complete = false
 			continue
 		}
+		if payloadRaw == nil {
+			complete = false
+			continue
+		}
 		var payloadAny any
-		if err := decodeLoose([]byte(strOrEmpty(payloadRaw)), &payloadAny); err != nil {
+		if err := decodeLooseStrict([]byte(strOrEmpty(payloadRaw)), &payloadAny); err != nil {
 			complete = false
 			continue
 		}

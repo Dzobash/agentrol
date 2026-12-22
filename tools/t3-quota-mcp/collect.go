@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -327,12 +329,15 @@ func newestPerWindow(all ...observation) ([]Window, *float64, string) {
 }
 
 // needsLiveProbe reports whether no windows are known or any kept window has
-// no observation time or is older than StaleThresholdSec.
+// no usable percentage, no observation time, or is older than StaleThresholdSec.
 func needsLiveProbe(windows []Window, obs *float64, now float64) bool {
 	if len(windows) == 0 {
 		return true
 	}
 	for _, w := range windows {
+		if w.RemainingPercent == nil {
+			return true
+		}
 		ep := 0.0
 		if w.ObservedEpoch != nil {
 			ep = *w.ObservedEpoch
@@ -401,9 +406,27 @@ func collectQuotas(providers []string, allowLiveProbe bool, nowOverride *float64
 	defer unlock()
 
 	state := cacheState{}
-	if data, err := os.ReadFile(cpath); err == nil {
-		if json.Unmarshal(data, &state) != nil {
-			state = cacheState{}
+	data, err := os.ReadFile(cpath)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		// Missing cache file is normal; start fresh.
+	case err != nil:
+		return nil, fmt.Errorf("cache read: %w", err)
+	default:
+		trimmed := bytes.TrimSpace(data)
+		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+			err = errors.New("empty or null cache")
+		} else {
+			err = json.Unmarshal(data, &state)
+		}
+		if err != nil {
+			// Move the broken cache aside (replacing any older backup) so the
+			// next call can start fresh instead of failing forever.
+			backup := cpath + ".corrupt"
+			if rerr := os.Rename(cpath, backup); rerr != nil {
+				return nil, fmt.Errorf("cache backup: %w", rerr)
+			}
+			return nil, fmt.Errorf("cache corrupt (moved to %s): %w", backup, err)
 		}
 	}
 	if state.Snapshots == nil {

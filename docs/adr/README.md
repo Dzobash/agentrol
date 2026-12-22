@@ -1,0 +1,11 @@
+# Decisions
+
+One decision per file: context, decision, other options, and consequences. An accepted
+decision is not rewritten. A new one replaces it. *Proposed* means the owner has not
+decided yet. New decisions start from the [template](template.md).
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-name-and-scope.md) | Name and scope | Accepted |
+| [0002](0002-visual-identity.md) | Logo and colours | Proposed |
+| [0003](0003-licence.md) | MIT licence | Proposed |

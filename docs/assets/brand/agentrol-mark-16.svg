@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" role="img" aria-label="agentrol">
+  <title>agentrol</title>
+  <rect width="16" height="16" rx="3.5" fill="#4A2545" shape-rendering="geometricPrecision"/>
+  <path d="M7 5h1v2H7zM3 7h9v1H3zM3 8h1v1H3zM7 8h1v1H7zM11 8h1v1h-1z" fill="#A2918F"/>
+  <path d="M6 2h3v3H6zM7 3v1h1V3z" fill="#F0A04B" fill-rule="evenodd"/>
+  <path d="M2 9h3v4H2zM6 9h3v4H6zM10 9h3v4h-3z" fill="#EFE4CE"/>
+</svg>

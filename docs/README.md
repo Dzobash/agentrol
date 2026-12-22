@@ -1,0 +1,10 @@
+# Documentation
+
+| You want to | Read |
+|---|---|
+| Work with the coordinator | [HOW-TO](../HOW-TO.md) |
+| Know the rules agents follow | [AGENTS.md](../AGENTS.md) |
+| See or change which model does what | [Model routing](../.agents/routing.md) |
+| Build and connect the quota tool | [t3-quota-mcp](../tools/t3-quota-mcp/README.md) |
+| Know why something was decided | [Decisions](adr/README.md) |
+| Use the logo and colours | [Brand guide](brand.md) |

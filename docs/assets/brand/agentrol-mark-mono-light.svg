@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="agentrol">
+  <title>agentrol</title>
+  <defs>
+    <mask id="a" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="#fff"/>
+      <path d="M50 38V47M27 58V51.5A4.5 4.5 0 0 1 31.5 47H68.5A4.5 4.5 0 0 1 73 51.5V58M50 47V58" fill="none" stroke="#000" stroke-width="4.5"/>
+      <circle cx="50" cy="27" r="8.5" fill="none" stroke="#000" stroke-width="5"/>
+      <rect x="19" y="57" width="16" height="25" rx="3.5" fill="#000"/>
+      <rect x="42" y="57" width="16" height="25" rx="3.5" fill="#000"/>
+      <rect x="65" y="57" width="16" height="25" rx="3.5" fill="#000"/>
+    </mask>
+  </defs>
+  <rect x="4" y="4" width="92" height="92" rx="22" fill="#FBF7EF" mask="url(#a)"/>
+</svg>

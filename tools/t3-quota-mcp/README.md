@@ -1,0 +1,201 @@
+# t3-quota-mcp
+
+On-demand quota & usage inspector for the agent harnesses used by T3 Code
+(Claude, Codex, Antigravity, Grok, OpenCode, Mistral Vibe, Cursor, Muse).
+The [routing rules](../../.agents/routing.md) use it to decide where a new task may start.
+
+It runs **only on demand**: there is no daemon, no cron job and no polling loop. It has two modes:
+
+| Mode | What it does |
+|---|---|
+| CLI | Prints a JSON snapshot (or a routing recommendation) and exits |
+| MCP (`--mcp`) | JSON-RPC 2.0 MCP server over stdio, with tools `get_provider_quotas`, `recommend_available_providers` and `check_dispatch_eligibility` |
+
+---
+
+## Requirements
+
+| Need | Version | Why |
+|---|---|---|
+| Linux or macOS | any recent | `flock` file locking. Windows builds and runs too, but only locks within one process |
+| Go toolchain | **≥ 1.26** | Needed only to run from source or to compile. A compiled binary needs nothing |
+| Internet (one time) | – | `go` downloads the dependencies into the module cache on the first build |
+| `agy` / `codex` / `muse` CLIs | optional | Used for the live quota probes. Without them the tool falls back to local data |
+
+There is **no CGO, no C compiler and no system SQLite**. The only third-party dependency is
+[`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), a pure-Go SQLite. That's
+what makes static binaries and cross-compiling a one-liner.
+
+To install Go, follow the [official instructions](https://go.dev/doc/install).
+
+---
+
+## Option A: run it as a script (no build step)
+
+```bash
+./t3-quota-mcp.sh                         # all providers, pretty JSON
+./t3-quota-mcp.sh --provider claude
+./t3-quota-mcp.sh --recommend --min-remaining 20
+./t3-quota-mcp.sh --no-live-probe --compact
+./t3-quota-mcp.sh --mcp                   # MCP stdio server
+
+# or plain Go, from this directory:
+go run . --recommend
+make run ARGS="--provider codex"
+```
+
+The launcher uses `bin/t3-quota-mcp` if it exists and is newer than the sources. Otherwise it
+runs `go run`. **The first `go run` takes about 30–60s** while the SQLite driver compiles into Go's build
+cache. After that, each start takes about 0.3s.
+
+## Option B: compile a binary
+
+```bash
+make build                 # → ./bin/t3-quota-mcp (static, about 7 MB, stripped)
+./bin/t3-quota-mcp --help
+
+make install               # → $(go env GOPATH)/bin/t3-quota-mcp
+make release               # → ./dist/ for linux/darwin (amd64, arm64) and windows/amd64
+
+# without make:
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/t3-quota-mcp .
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o t3-quota-mcp-mac .
+```
+
+The binary is self-contained, so you can copy it to any machine with the same OS and architecture.
+
+---
+
+## Flags
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--provider X` | `all` | `all`, `antigravity`, `claude`, `codex`, `grok`, `mistral-vibe`, `opencode`, `cursor`, `muse` |
+| `--recommend` | off | Output a ranked routing recommendation instead of full snapshots |
+| `--min-remaining N` | `15` | Threshold, in remaining %, for `--recommend` |
+| `--dispatch` | off | Output the dispatch gate: which providers may start a NEW task (see below) |
+| `--session-min N` | `15` | `--dispatch`: new tasks need more than N % left in the 5-hour session window |
+| `--weekly-min N` | `10` | `--dispatch`: new tasks need more than N % left in the weekly window |
+| `--detail` | off | `--dispatch`: include per-target windows |
+| `--no-live-probe` | off | Strictly offline: never runs `agy`/`codex`/`muse` |
+| `--compact` | off | Single-line JSON |
+| `--mcp` | off | Run the MCP stdio server |
+| `--version` | – | Print the version |
+
+Both `-flag` and `--flag` work.
+
+## Dispatch gate (`check_dispatch_eligibility` / `--dispatch`)
+
+Answers one question for an orchestrating agent: **may this provider start a NEW task right now?**
+It never says anything about running tasks. A task started above the threshold is always allowed to finish.
+
+| Rule | Behaviour |
+|---|---|
+| 5-hour session window (`window_duration_mins` 300) | new task only if **more than 15%** is left |
+| Weekly window (`window_duration_mins` 10080) | new task only if **more than 10%** is left |
+| Both windows | both must pass; a provider without a session window (Grok, Cursor) is checked on weekly only |
+| Window missing | counts as full (the pool hasn't been used since its reset) |
+| Window reset time already passed | counts as full (the window has started over) |
+| Antigravity | gated per pool: `antigravity:gemini` and `antigravity:claude-gpt` |
+| No quota data at all (Mistral Vibe, OpenCode) | allowed, listed under `can_start_unknown_quota` (Antigravity: once per pool) |
+| T3 Code usage-limit lockout | whole provider blocked until the lockout ends |
+
+The numbers are trusted as shown, without a margin for old data. `stale_data` lists providers whose
+snapshot is more than 15 minutes old.
+
+Compact output (the MCP tool returns it on a single line):
+
+```json
+{"generated_at":"...","thresholds":{"session_min_remaining_percent":15.0,"weekly_min_remaining_percent":10.0},
+ "can_start":["codex","grok","cursor","antigravity:claude-gpt","claude"],
+ "can_start_unknown_quota":["mistral-vibe","opencode"],
+ "weekly_pace":[{"target":"claude","pace":38.0},{"target":"codex","pace":19.9}],
+ "blocked":[{"target":"antigravity:gemini","reason":"weekly 8% <= 10% (Weekly)","eligible_again_at":"2026-12-20T21:07:34Z"}],
+ "stale_data":["grok"]}
+```
+
+`can_start` is sorted best headroom first. `eligible_again_at` is the latest reset among the blocking
+windows and any T3 Code lockout, or `null` if one of them has no known end. `detail: true` (CLI `--detail`) adds
+per-target windows and the rule text.
+
+The MCP server also sends these rules as `instructions` in its `initialize` reply, so clients that
+support it show them to every agent that has the tools.
+
+### Weekly pace
+
+`weekly_pace` lists the targets that can start, best first. The number is **weekly % left minus % of
+the week left**:
+
+| Pace | Meaning | Example |
+|---|---|---|
+| `+38` | quota will go unused: prefer this plan | 62% left, 24% of the week left |
+| `0` | on track to run out exactly at the reset | 50% left, 50% of the week left |
+| `-20` | will run out before the reset: spare this plan | 30% left, 50% of the week left |
+
+Pace is advice and never blocks a target. Targets without a known weekly reset have no entry.
+
+Try it: `./t3-quota-mcp.sh --dispatch` or `./t3-quota-mcp.sh --dispatch --detail --provider antigravity`.
+
+## Registering as an MCP server
+
+Point your MCP client at the binary, or at the script launcher:
+
+```json
+{
+  "mcpServers": {
+    "t3-agent-quotas": {
+      "command": "/absolute/path/to/t3_quota_mcp/bin/t3-quota-mcp",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+Use the **compiled binary** for MCP. If you point the client at the launcher, the first slow `go run`
+compile can exceed the client's startup timeout.
+
+The server accepts both newline-delimited JSON and `Content-Length` framing, and replies in
+the framing each request used.
+
+---
+
+## Where data comes from
+
+1. **T3 Code caches**, `~/.t3/caches/*.json`. Only `usageLimits` and `installed`/`enabled` are
+   decoded. The `auth` block is never materialized, and `acp-auth-*.json` files are never opened.
+2. **T3 Code state DB**, `~/.t3/userdata/statev2.sqlite`. Opened read-only. Gives 5-hour turn token
+   usage and active `usage_limit` lockouts.
+3. **Harness logs**: Codex `~/.codex/sessions/**/rollout-*.jsonl` (also rate limits), Claude
+   `~/.claude/projects/*/*.jsonl` (deduplicated by message id), OpenCode `opencode.db`
+   (`session_v2`, read-only), and Mistral Vibe `~/.vibe/logs/**/meta.json`.
+4. **Live CLI probes**, only when the windows are missing or more than 15 minutes stale: `agy usage --json`,
+   `codex app-server` (`account/rateLimits/read`) and `muse usage`. There is a 5-second timeout, at least 5 minutes between probes, and a
+   15-minute backoff after an error.
+
+The results are cached for 60s in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`.
+Snapshots written by an older version are refreshed first.
+Each kind of window (session or weekly, per pool) comes from the newest reading that has it. A known limit
+stays in use when its source stops answering, until newer data arrives or the window starts over. A known
+lockout stays in force until its end, or until T3 Code's database can be read and no longer lists it.
+
+Environment overrides: `T3_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `OPENCODE_DATA`, `VIBE_HOME`.
+
+## Development
+
+```bash
+make test      # go test (includes an end-to-end MCP subprocess test)
+make vet       # go vet + gofmt check
+make all       # vet + test + build
+```
+
+| File | Contents |
+|---|---|
+| `main.go` | CLI flags and entry point |
+| `collect.go` | Snapshot assembly, cache, status, recommendation |
+| `dispatch.go` | Dispatch gate (`check_dispatch_eligibility`) |
+| `sources_t3.go` | T3 caches and `statev2.sqlite`, read-only SQLite helper |
+| `sources_harness.go` | Codex, Claude, OpenCode and Vibe local logs |
+| `probes.go` | `agy` / `codex` one-shot probes |
+| `mcp.go` | MCP stdio transport and tool handlers |
+| `model.go`, `util.go` | Types, JSON and timestamp helpers |
+| `lock_unix.go`, `lock_other.go` | `flock` and the non-Unix fallback |

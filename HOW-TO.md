@@ -1,0 +1,139 @@
+# How to work with the coordinator
+
+A short guide for you, the owner. The rules for agents are in [AGENTS.md](AGENTS.md) and [.agents/routing.md](.agents/routing.md).
+
+## The idea
+
+```text
+You
+ └─ Coordinator     a normal T3 thread that you start and talk to
+     ├─ Task lead A   sub-agent: builds, gets a review, fixes, reports once
+     │   └─ Reviewer    sub-agent: checks the work, different AI maker
+     └─ Task lead B   sub-agent, runs at the same time on another plan
+```
+
+You talk to **one** thread. It plans and hands out the work. Each task lead reports back once, when its task is finished, so the main thread stays small and uses less quota.
+
+## Start a working session
+
+1. **Pick the plan for the coordinator.** Only Claude, Codex, and Google can do this job. Ask any open thread:
+
+   > Check the quota tool. Which of Claude, Codex and Gemini is not blocked and has the highest weekly pace?
+
+2. **Start a new thread** on that plan, with effort `medium`:
+
+   | Plan | Coordinator model |
+   |---|---|
+   | Claude | Claude Opus 5.6 |
+   | Codex | GPT-6.3 Astra |
+   | Google (Antigravity) | Gemini 4 Neon |
+
+   Mistral, Grok, and Muse do the smaller jobs. They cannot be coordinators.
+
+3. **Say what you want.** You don't need to name models. The coordinator picks them.
+
+**Reading the pace number:** it compares the quota left with the time left in the week. It is not the same as "most quota left". `+38` means quota will be wasted, so use this plan more. `0` is on track. `-20` means it runs out before the reset, so spare it.
+
+## Example prompts
+
+**One feature or bug**
+
+> You are the coordinator. Fix issue #123. Give me a short plan with the task lead, reviewer, and plan for each part, then wait for my OK.
+
+**Several tasks at once**
+
+> You are the coordinator. Do issues #123, #130 and #131 in parallel, one task lead each, spread over different plans. Show me the plan first. Tell me when each one is done, and ask before pushing.
+
+**Research, no code changes**
+
+> You are the coordinator. Send two helpers on different plans to find out why startup is slow. Read-only. Compare their answers and give me one recommendation.
+
+**While you are away**
+
+> full-auto: do issues #123 and #130. Stop before any push and give me a summary.
+
+**A small question.** Ask directly in any thread. No coordinator needed:
+
+> In config.go, what happens when the file is missing?
+
+**A tiny fix.** The coordinator makes it itself, without a task lead. It still gets one review before a push:
+
+> Fix the typo in the README and get it reviewed.
+
+**Check what is running**
+
+> Status: one line per task. What is done, what is running, and what do you need from me?
+
+**Approve**
+
+> Plan OK, go. / Push #123 and open the draft PR.
+
+## How reviews work
+
+1. The first review always reads the whole change.
+2. After a fix, the reviewer normally reads only the fix and what it affects. This saves quota.
+3. If a risky change needed a fix, such as security, permissions, or agent rules, it gets another full review before it is approved.
+
+## Sub-agent or separate thread?
+
+| | Sub-agent | Separate thread |
+|---|---|---|
+| Who starts it | The coordinator, or a task lead for its reviewer | You, or the coordinator when you ask |
+| Who follows it | The agent that started it. T3 wakes it at the end | You |
+| Best for | Almost all tasks and reviews | One long task you want to steer yourself |
+| Your chat stays | In one place | Split over several threads |
+
+**Use sub-agents by default.** You can still open one from its link to see what it is doing. For a separate thread, say:
+
+> Start a separate thread for the settings redesign on Gemini Neon, in its own worktree. I will steer it myself.
+
+You can also keep **one coordinator per project**, each on a different plan. Avoid two coordinators in the same project, because they would edit the same files.
+
+## T3 delegation settings
+
+The coordinator sets these. You only need them if you want something different.
+
+| Setting | Meaning | Normal choice |
+|---|---|---|
+| `isolation: worktree` | The agent gets its own copy of the code | Task leads |
+| `isolation: shared` | The agent uses the copy of whoever started it | Reviewers, builders and helpers |
+| `mode: async` | Runs in the background, and T3 wakes the parent | Always |
+| model and effort | Which model, and how hard it thinks | From the routing table |
+
+To override, just say it: "Use Astra high as the reviewer for this one."
+
+## When a plan runs low
+
+Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week. If another plan reaches it, the coordinator simply uses the remaining plans. If the **coordinator's own plan** reaches it:
+
+- Work that already started may finish, even below 15%. Nothing is cut off.
+- The coordinator starts no **new** tasks. It writes a handoff file and gives you a prompt for a new thread on another plan, like this:
+
+> You are the coordinator. Continue from `.tmp/handoffs/coordinator-2026-12-22-1430.md`. Check the quota tool first.
+
+The rest is yours for small questions. If a thread ignores the limit, write: "Coordinator stop now."
+
+**Start a fresh thread** after each milestone, or when the context meter passes about 150,000 tokens. Every reply rereads the whole thread, so long threads are expensive.
+
+## If all plans are empty
+
+If Ollama and this model are already installed, you can ask small questions in a terminal. It is free and runs only on your computer:
+
+```bash
+ollama run gemma4:e4b
+```
+
+Don't use it for code. In a small test its code was wrong while its own tests passed. Agents never use local models on their own. For other local jobs, such as creating audio, you can use Lemonade.
+
+## One-time setup
+
+- [ ] **Muse:** open `muse`, type `/settings`, and turn **Contributor mode** off. Otherwise Meta may train on your code. Then tell the coordinator it is off.
+- [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
+
+## Use these files in another project
+
+This repository is the master copy. For each project:
+
+1. Copy `.agents/routing.md` unchanged.
+2. Copy `AGENTS.md`, and rewrite only **Section 9** for that project.
+3. Make later changes here first, then copy them out again.

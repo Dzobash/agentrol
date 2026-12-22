@@ -18,18 +18,21 @@ import sys
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
-SAFE_USERS = {"you", "user"}
-SAFE_EMAIL = re.compile(r"^(noreply@.+|.+@(.+\.)?(example\.(com|org|net)|users\.noreply\.github\.com))$")
-DOC_NETS = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "127.0.0.0/8")]
+SAFE_USERS = {"you", "user", "runner", "root"}
+SAFE_EMAIL = re.compile(
+    r"^(noreply@.+|git@(github\.com|gitlab\.com|codeberg\.org)|.+@(.+\.)?(example\.(com|org|net)|users\.noreply\.github\.com))$"
+)
+DOC_NETS = [ipaddress.ip_network(n) for n in ("0.0.0.0/32", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "127.0.0.0/8")]
 DOC6_NET = ipaddress.ip_network("2001:db8::/32")
 SAFE6 = (ipaddress.IPv6Address("::"), ipaddress.IPv6Address("::1"))
 # Assigned prefixes where even a two-group address (link-local, ULA, global, multicast) is real.
 REAL_SHORT6 = [ipaddress.ip_network(n) for n in ("2000::/3", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8")]
-IPV6_TOKEN = re.compile(r"(?<![0-9A-Za-z_])[0-9A-Fa-f:]+(?![0-9A-Za-z_])")
+IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)")
+IPV6_TOKEN = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f:]+(?![0-9A-Za-z])")
 PNG_CHUNKS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"pHYs", b"sRGB", b"gAMA"}
 KEYS = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|sk-|xox[bp]-|AKIA)[A-Za-z0-9_-]{16,}")
 SUBJECT = re.compile(r"^(feat|fix|docs|test|refactor|ci|chore|build|perf|revert)(\([^)]+\))?!?: .+")
-GIT_SUBJECT = re.compile(r"^(?:Merge|Revert) ")
+GIT_SUBJECT = re.compile(r"^(?:Merge|Revert|fixup!|squash!) ")
 
 
 def git(*args: str, text: bool = True, input_data: bytes | str | None = None):
@@ -37,6 +40,25 @@ def git(*args: str, text: bool = True, input_data: bytes | str | None = None):
         input_data = input_data.encode()
     run = subprocess.run(["git", *args], cwd=ROOT, input=input_data, capture_output=True, check=True)
     return run.stdout.decode("utf-8", "replace") if text else run.stdout
+
+
+def read_blobs(shas: list[str]) -> dict[str, bytes]:
+    """Read multiple Git blobs in a single cat-file --batch call."""
+    unique = list(dict.fromkeys(shas))
+    if not unique:
+        return {}
+    raw = git("cat-file", "--batch", text=False, input_data="\n".join(unique) + "\n")
+    blobs, pos = {}, 0
+    for sha in unique:
+        end = raw.index(b"\n", pos)
+        header = raw[pos:end].decode("ascii", "replace").split()
+        pos = end + 1
+        if len(header) < 3 or header[1] != "blob":
+            raise ValueError(f"missing blob {sha[:10]}")
+        size = int(header[2])
+        blobs[sha] = raw[pos:pos + size]
+        pos += size + 1
+    return blobs
 
 
 def parse_ipv6(value: str) -> tuple[ipaddress.IPv6Address, int] | None:
@@ -65,7 +87,7 @@ def check_private(text: str) -> list[str]:
     for mail in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text):
         if not SAFE_EMAIL.match(mail):
             errors.append("email address")
-    for value in re.findall(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])", text):
+    for value in IPV4.findall(text):
         try:
             address = ipaddress.ip_address(value)
         except ValueError:
@@ -105,6 +127,61 @@ def anchors(text: str) -> set[str]:
     return found
 
 
+def has_outside_symlink(path: Path) -> bool:
+    """Return True if path or any parent inside ROOT is a symlink leading outside ROOT."""
+    cur = ROOT
+    for part in path.relative_to(ROOT).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            try:
+                link = Path(os.readlink(cur))
+                target = link if link.is_absolute() else cur.parent / link
+                resolved = target.resolve()
+            except (OSError, RuntimeError):
+                return True
+            if not resolved.is_relative_to(ROOT):
+                return True
+            cur = resolved
+        elif not cur.exists():
+            break
+    return False
+
+
+def link_target(start: Path, target: str) -> tuple[Path | None, str | None]:
+    """Resolve a Markdown link target without crossing a symlink outside ROOT."""
+    if os.path.isabs(target):
+        return None, "broken link"
+    try:
+        cur = start.resolve()
+    except (OSError, RuntimeError):
+        return None, "broken link"
+    for part in PurePosixPath(target).parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            cur = cur.parent
+            if not cur.is_relative_to(ROOT):
+                return None, "broken link"
+            continue
+        cur = cur / part
+        if cur.is_symlink():
+            try:
+                link = Path(os.readlink(cur))
+                resolved = (link if link.is_absolute() else cur.parent / link).resolve()
+            except (OSError, RuntimeError):
+                return None, "symlink outside the repository"
+            if not resolved.is_relative_to(ROOT):
+                return None, "symlink outside the repository"
+            cur = resolved
+    try:
+        final = cur.resolve()
+    except (OSError, RuntimeError):
+        return None, "broken link"
+    if not final.is_relative_to(ROOT):
+        return None, "broken link"
+    return final, None
+
+
 def check_links(path: Path, text: str) -> list[str]:
     errors = []
     body = re.sub(r"^ *(```|~~~).*?^ *\1", "", text, flags=re.M | re.S)
@@ -113,11 +190,23 @@ def check_links(path: Path, text: str) -> list[str]:
         if re.match(r"[a-z]+:", link):
             continue
         target, _, anchor = link.partition("#")
-        dest = (path.parent / target).resolve() if target else path
-        if not dest.exists() or not dest.is_relative_to(ROOT):
+        if target:
+            dest, err = link_target(path.parent, target)
+            if err:
+                errors.append(err)
+                continue
+        else:
+            dest = path
+        if not dest.exists():
             errors.append("broken link")
-        elif anchor and dest.is_file() and dest.suffix == ".md" and anchor not in anchors(dest.read_text(errors="replace")):
-            errors.append("missing heading")
+        elif anchor and dest.is_file() and dest.suffix == ".md":
+            try:
+                dest_text = dest.read_text(errors="replace")
+            except OSError:
+                errors.append("linked file could not be read")
+            else:
+                if anchor not in anchors(dest_text):
+                    errors.append("missing heading")
     return errors
 
 
@@ -131,9 +220,11 @@ def check_png(data: bytes) -> list[str]:
         return ["not a PNG file"]
     pos, errors = 8, []
     while pos < len(data):
+        if pos + 12 > len(data):
+            return ["not a PNG file"]
         kind = data[pos + 4:pos + 8]
         if kind not in PNG_CHUNKS:
-            errors.append(f"metadata in image: {kind.decode('latin-1')}")
+            errors.append("metadata in image")
         pos += 12 + int.from_bytes(data[pos:pos + 4], "big")
     return errors
 
@@ -172,7 +263,7 @@ def check_stored(name: str, mode: str, data: bytes) -> list[str]:
         errors += check_link_text(data.decode("utf-8", "replace"), (ROOT / name).parent)
     elif mode == "160000":
         pass  # a submodule reference
-    elif name.endswith(".png"):
+    elif name.lower().endswith(".png"):
         errors += check_png(data)
     else:
         try:
@@ -188,7 +279,14 @@ def check_stored(name: str, mode: str, data: bytes) -> list[str]:
 
 def files() -> list[Path]:
     out = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    return [ROOT / p for p in out.split("\0") if p and ((ROOT / p).is_symlink() or (ROOT / p).is_file())]
+    found = []
+    for p in out.split("\0"):
+        if not p:
+            continue
+        path = ROOT / p
+        if path.is_symlink() or has_outside_symlink(path) or path.is_file():
+            found.append(path)
+    return found
 
 
 def check_working() -> tuple[list[str], str]:
@@ -196,20 +294,31 @@ def check_working() -> tuple[list[str], str]:
     for path in files():
         checked += 1
         name = path.relative_to(ROOT).as_posix()
-        if path.is_symlink():
-            found = check_stored(name, "120000", os.readlink(path).encode())
+        if has_outside_symlink(path.parent):
+            found = check_private(name) + ["symlink outside the repository"]
+        elif path.is_symlink():
+            try:
+                link = os.readlink(path)
+            except OSError:
+                found = check_private(name) + ["symlink could not be read"]
+            else:
+                found = check_stored(name, "120000", link.encode())
         else:
-            data = path.read_bytes()
-            found = check_stored(name, "100644", data)
-            if name.endswith(".md"):
-                found += check_links(path, data.decode("utf-8", "replace"))
+            try:
+                data = path.read_bytes()
+            except OSError:
+                found = check_private(name) + ["file could not be read"]
+            else:
+                found = check_stored(name, "100644", data)
+                if name.endswith(".md"):
+                    found += check_links(path, data.decode("utf-8", "replace"))
         label = safe_label(name)
         errors += [f"{label}: {e}" for e in found]
     return errors, f"docs: {checked} files checked"
 
 
 def check_staged() -> tuple[list[str], str]:
-    errors, checked = [], 0
+    entries = []
     for entry in git("ls-files", "-s", "-z").split("\0"):
         if not entry:
             continue
@@ -217,18 +326,22 @@ def check_staged() -> tuple[list[str], str]:
         mode, sha, stage = meta.split()
         if stage != "0":
             continue
-        checked += 1
-        found = check_stored(name, mode, git("cat-file", "blob", sha, text=False))
+        entries.append((name, mode, sha))
+    blobs = read_blobs([sha for _, mode, sha in entries if mode != "160000"])
+    errors = []
+    for name, mode, sha in entries:
+        data = b"" if mode == "160000" else blobs[sha]
+        found = check_stored(name, mode, data)
         label = safe_label(name)
         errors += [f"{label}: {e}" for e in found]
-    return errors, f"index: {checked} files checked"
+    return errors, f"index: {len(entries)} files checked"
 
 
-def check_commit(sha: str) -> list[str]:
+def check_commit(sha: str, checked_entries: set[tuple[str, str, str]]) -> list[str]:
     meta = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>%n%B", sha)
     errors = [f"commit {sha[:10]}: {e}" for e in check_private(meta)]
     records = git("diff-tree", "-m", "--root", "-r", "--no-renames", "--no-commit-id", "-z", sha).split("\0")
-    seen = set()
+    pending = []
     for i in range(0, len(records) - 1, 2):  # meta record, then its NUL-terminated path
         fields, name = records[i].split(), records[i + 1]
         if len(fields) < 5 or not fields[0].startswith(":") or not name:
@@ -237,22 +350,16 @@ def check_commit(sha: str) -> list[str]:
         if status == "D" or mode == "160000":
             continue
         key = (name, mode, new_sha)
-        if key in seen:
+        if key in checked_entries:
             continue
-        seen.add(key)
-        found = check_stored(name, mode, git("cat-file", "blob", new_sha, text=False))
+        checked_entries.add(key)
+        pending.append(key)
+    blobs = read_blobs([new_sha for _, _, new_sha in pending])
+    for name, mode, new_sha in pending:
+        found = check_stored(name, mode, blobs[new_sha])
         label = safe_label(name)
         errors += [f"commit {sha[:10]} {label}: {e}" for e in found]
     return errors
-
-
-def remote_tips(remote: str | None) -> list[str]:
-    if not remote:
-        return []
-    configured = set(git("remote").splitlines())
-    if remote not in configured:
-        return []
-    return git("for-each-ref", "--format=%(objectname)", f"refs/remotes/{remote}/").split()
 
 
 def peel_and_check_tag(sha: str, seen_tags: set[str]) -> tuple[str, str, list[str]]:
@@ -275,31 +382,27 @@ def peel_and_check_tag(sha: str, seen_tags: set[str]) -> tuple[str, str, list[st
     return cur, kind, errors
 
 
-def check_pre_push(remote: str | None = None) -> tuple[list[str], str]:
+def check_pre_push() -> tuple[list[str], str]:
     errors, checked = [], 0
-    seen_commits, seen_tags = set(), set()
-    tips = remote_tips(remote)
+    seen_commits, seen_tags, checked_entries = set(), set(), set()
     for line in sys.stdin:
         parts = line.split()
         if len(parts) != 4:
             continue
-        _, local_sha, _, remote_sha = parts
+        _, local_sha, remote_ref, remote_sha = parts
         if set(local_sha) == {"0"}:
-            continue  # deleting a remote branch pushes no content
+            continue  # deleting a remote ref pushes no content
+        errors += [f"destination ref: {e}" for e in check_private(remote_ref)]
         try:
             target_sha, target_kind, tag_errors = peel_and_check_tag(local_sha, seen_tags)
             errors += tag_errors
             if target_kind != "commit":
                 continue
             if set(remote_sha) == {"0"}:
-                if tips:
-                    stdin_data = f"{target_sha}\n" + "".join(f"^{tip}\n" for tip in tips)
-                    commits = git("rev-list", "--stdin", input_data=stdin_data).split()
-                else:
-                    commits = git("rev-list", target_sha).split()
+                commits = git("rev-list", target_sha).split()
             else:
                 commits = git("rev-list", f"{remote_sha}..{target_sha}").split()
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, OSError, ValueError):
             errors.append(f"the commits up to {local_sha[:10]} could not be listed")
             continue
         for sha in commits:
@@ -307,7 +410,7 @@ def check_pre_push(remote: str | None = None) -> tuple[list[str], str]:
                 continue
             seen_commits.add(sha)
             checked += 1
-            errors += check_commit(sha)
+            errors += check_commit(sha, checked_entries)
     return errors, f"push: {checked} commits checked"
 
 
@@ -322,14 +425,22 @@ def check_commit_message(text: str) -> tuple[list[str], str]:
 
 def main() -> int:
     args = sys.argv[1:]
-    if args == ["--staged"]:
-        errors, what = check_staged()
-    elif args and args[0] == "--pre-push":
-        errors, what = check_pre_push(args[1] if len(args) > 1 else None)
-    elif len(args) == 2 and args[0] == "--commit-msg":
-        errors, what = check_commit_message(Path(args[1]).read_text())
-    else:
-        errors, what = check_working()
+    try:
+        if args == ["--staged"]:
+            errors, what = check_staged()
+        elif args and args[0] == "--pre-push":
+            errors, what = check_pre_push()
+        elif len(args) == 2 and args[0] == "--commit-msg":
+            try:
+                text = Path(args[1]).read_text(errors="replace")
+            except OSError:
+                errors, what = ["commit message: file could not be read"], ""
+            else:
+                errors, what = check_commit_message(text)
+        else:
+            errors, what = check_working()
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        errors, what = ["check failed: a file or Git command could not be read"], ""
     print("\n".join(errors) if errors else f"{what}, no problems found")
     return 1 if errors else 0
 

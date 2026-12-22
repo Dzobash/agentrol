@@ -5,14 +5,18 @@ Private-looking values are built from pieces so that this file itself passes
 the private-data check.
 """
 
+import io
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
@@ -231,7 +235,7 @@ class PushTest(RepoTest):
         self.assertIn("email address", out)
         self.assertNotIn("now" + "here.test", out)
 
-    def test_new_branch_pushed_to_a_url_checks_all_commits(self):
+    def test_new_branch_checks_all_commits_even_with_stale_remote_refs(self):
         (self.repo / "leak.txt").write_text("mail some" + "one@" + "now" + "here.test\n")
         self.assertEqual(self.commit("chore: start with leak", hooks=False).returncode, 0)
         self.assertEqual(git(self.repo, "push", "origin", "main", hooks=False).returncode, 0)
@@ -239,19 +243,45 @@ class PushTest(RepoTest):
         git(self.repo, "rm", "-q", "leak.txt")
         (self.repo / "clean.md").write_text("clean text\n")
         self.assertEqual(self.commit("feat: remove leak").returncode, 0)
-        # Already on origin/main, so pushing this new branch to origin skips the old commit.
-        named_push = git(self.repo, "push", "origin", "feature")
-        self.assertEqual(named_push.returncode, 0, self.output(named_push))
-        url_remote = self.base / "url_remote.git"
-        run("git", "init", "--bare", "-b", "main", str(url_remote))
-        # Pushing to an unconfigured URL checks every commit, including the old leak.
-        push = git(self.repo, "push", str(url_remote), "feature")
+        # Replace origin with a new, empty repository so refs/remotes/origin/main is stale.
+        empty = self.base / "empty.git"
+        run("git", "init", "--bare", "-b", "main", str(empty))
+        git(self.repo, "remote", "set-url", "origin", str(empty))
+        push = git(self.repo, "push", "origin", "feature")
         self.assertNotEqual(push.returncode, 0)
         out = self.output(push)
         self.assertIn("commit ", out)
         self.assertIn("leak.txt", out)
         self.assertIn("email address", out)
         self.assertNotIn("now" + "here.test", out)
+
+    def test_private_data_in_ref_name_is_caught_and_deletion_is_allowed(self):
+        self.start()
+        bad_branch = "notes-" + "some" + "one@" + "now" + "here.test"
+        git(self.repo, "switch", "-c", bad_branch)
+        push = git(self.repo, "push", "origin", bad_branch)
+        self.assertNotEqual(push.returncode, 0)
+        out = self.output(push)
+        self.assertIn("destination ref: email address", out)
+        self.assertNotIn("now" + "here.test", out)
+        self.assertNotIn(bad_branch, out)
+
+        # Also catch a private tag name pointing to a blob (not a commit).
+        (self.repo / "item.txt").write_text("plain\n")
+        blob_sha = git(self.repo, "hash-object", "-w", "item.txt").stdout.strip()
+        bad_tag = "tag-" + "some" + "one@" + "now" + "here.test"
+        self.assertEqual(git(self.repo, "tag", bad_tag, blob_sha).returncode, 0)
+        push_tag = git(self.repo, "push", "origin", bad_tag)
+        self.assertNotEqual(push_tag.returncode, 0)
+        out_tag = self.output(push_tag)
+        self.assertIn("destination ref: email address", out_tag)
+        self.assertNotIn("now" + "here.test", out_tag)
+        self.assertNotIn(bad_tag, out_tag)
+
+        # Simulate the bad ref already existing on origin; deleting it must succeed.
+        git(self.repo, "push", "origin", bad_branch, hooks=False)
+        delete = git(self.repo, "push", "origin", "--delete", bad_branch)
+        self.assertEqual(delete.returncode, 0, self.output(delete))
 
     def test_private_data_in_author_or_committer_is_caught(self):
         self.start()
@@ -308,6 +338,24 @@ class SymlinkTest(RepoTest):
         os.symlink("notes.md", self.repo / "link.md")
         result = self.commit("chore: add a link")
         self.assertEqual(result.returncode, 0, self.output(result))
+
+    def test_tracked_folder_replaced_by_outside_symlink_is_never_opened(self):
+        docs = self.repo / "docs"
+        docs.mkdir()
+        (docs / "guide.md").write_text("# Clean\n")
+        (self.repo / "index.md").write_text("[guide](docs/guide.md#clean)\n")
+        self.assertEqual(self.commit("chore: add docs").returncode, 0)
+        outside = self.base / "outside-docs"
+        outside.mkdir()
+        (outside / "guide.md").write_text("# Clean\nleak-marker ghp_" + "B" * 36 + "\n")
+        shutil.rmtree(docs)
+        os.symlink(outside, docs)
+        result = run("python3", "tools/check.py", cwd=self.repo)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("docs/guide.md: symlink outside the repository", result.stdout)
+        self.assertIn("index.md: symlink outside the repository", result.stdout)
+        self.assertNotIn("leak-marker", result.stdout)
+        self.assertNotIn("key or token", result.stdout)
 
 
 class FileNameTest(RepoTest):
@@ -386,8 +434,76 @@ class WorkingTest(RepoTest):
         self.assertNotIn("sec-", result.stdout)
         self.assertNotIn("now" + "here.test", result.stdout)
 
+    def test_unreadable_file_and_git_error_print_short_safe_messages(self):
+        missing = self.repo / ("/home/" + "er" + "in/missing-msg.txt")
+        msg_result = run("python3", "tools/check.py", "--commit-msg", str(missing), cwd=self.repo)
+        self.assertEqual(msg_result.returncode, 1)
+        self.assertIn("file could not be read", msg_result.stdout)
+        self.assertNotIn("Traceback", msg_result.stdout + msg_result.stderr)
+        self.assertNotIn("er" + "in", msg_result.stdout + msg_result.stderr)
+
+        git_result = run("python3", "tools/check.py", "--staged", cwd=self.repo, env={"GIT_DIR": str(self.base / ("nope-" + "er" + "in"))})
+        self.assertEqual(git_result.returncode, 1)
+        self.assertIn("check failed", git_result.stdout)
+        self.assertNotIn("Traceback", git_result.stdout + git_result.stderr)
+        self.assertNotIn("er" + "in", git_result.stdout + git_result.stderr)
+
+        if os.geteuid() != 0:
+            secret = self.repo / ("notes-" + "some" + "one@" + "now" + "here.test.txt")
+            secret.write_text("plain\n")
+            secret.chmod(0)
+            try:
+                work_result = run("python3", "tools/check.py", cwd=self.repo)
+            finally:
+                secret.chmod(0o600)
+            self.assertEqual(work_result.returncode, 1)
+            self.assertIn("./<file name with private data>: file could not be read", work_result.stdout)
+            self.assertNotIn("Traceback", work_result.stdout + work_result.stderr)
+            self.assertNotIn("now" + "here.test", work_result.stdout + work_result.stderr)
+
 
 class PatternsTest(unittest.TestCase):
+    def test_ipv4_addresses(self):
+        flagged = [
+            "192.168." + "1.9",
+            "192.168." + "1.9.",
+            "host-192.168." + "1.9.log",
+            "10.0." + "0.1.txt",
+        ]
+        for value in flagged:
+            self.assertIn("IP address", check.check_private("see " + value + " end"), value)
+        allowed = ["0.0.0.0", "192.0.2.1", "192.0.2.1.", "192.0.2.1.log", "1.2.3", "v1.2.3", "1.2.3.4.5", "192.168." + "1.9.10"]
+        for value in allowed:
+            self.assertNotIn("IP address", check.check_private("see " + value + " end"), value)
+
+    def test_git_ssh_addresses_and_safe_account_names(self):
+        for host in ("github.com", "gitlab.com", "codeberg.org", "example.com", "sub.example.org"):
+            self.assertEqual(check.check_private(f"git@{host}:org/repo.git"), [], host)
+        for bad in ("al" + "ice@" + "github.com", "git@sub." + "github.com", "git@private." + "corp.test"):
+            self.assertIn("email address", check.check_private(bad), bad)
+        for safe_name in ("runner", "root"):
+            with mock.patch.object(check.getpass, "getuser", return_value=safe_name):
+                self.assertEqual(check.check_private(f"built by {safe_name} in /home/{safe_name}"), [], safe_name)
+
+    def test_local_user_and_computer_names_are_caught(self):
+        user = "pat" + "rick"
+        host = "lab" + "box01"
+        with mock.patch.object(check.getpass, "getuser", return_value=user):
+            with mock.patch.object(check.socket, "gethostname", return_value=host):
+                found = check.check_private(f"run by {user} on {host}")
+        self.assertIn("your user name", found)
+        self.assertIn("this computer's name", found)
+
+    def test_bad_svg_and_bad_png_are_refused_without_raw_bytes(self):
+        svg_errors = check.check_stored("logo.svg", "100644", b"<svg><script>alert(1)</script></svg>")
+        self.assertTrue(any("not allowed in a logo file" in e for e in svg_errors))
+        raw_chunk = ("le" + "ak").encode()
+        bad_png = b"\x89PNG\r\n\x1a\n" + (0).to_bytes(4, "big") + raw_chunk + b"\x00\x00\x00\x00"
+        png_errors = check.check_stored("logo.PNG", "100644", bad_png)
+        self.assertEqual(png_errors, ["metadata in image"])
+        self.assertNotIn("le" + "ak", " ".join(png_errors))
+        self.assertEqual(check.check_stored("bad.PNG", "100644", b"not png"), ["not a PNG file"])
+
     def test_ipv6_addresses(self):
         flagged = [
             "fd12:3456" + ":789a::" + "1",      # a unique-local address
@@ -406,6 +522,7 @@ class PatternsTest(unittest.TestCase):
             "fe80::" + "1%eth0",                # followed by a zone
             "fe80::" + "1%enp3s0:",
             "host:" + "fe80::" + "1",           # preceded by a colon
+            "host_" + "fe80::" + "1",           # preceded by an underscore
             "[fe80::" + "1]:8080",              # bracketed with port
         ]
         for value in flagged:
@@ -458,10 +575,12 @@ class CommitMessageTest(unittest.TestCase):
             "perf: fewer round trips",
             'Merge branch "feature" into main',
             'Revert "feat: add a rule"',
+            'fixup! feat: add a rule',
+            'squash! fix: handle empty input',
         ]
         for subject in good:
             self.assertEqual(check.check_commit_message(subject)[0], [], subject)
-        bad = ["updated the checks", "Feature: add something", "feat:missing space", "fix (): nothing", "Merge"]
+        bad = ["updated the checks", "Feature: add something", "feat:missing space", "fix (): nothing", "Merge", "fixup!"]
         for subject in bad:
             self.assertNotEqual(check.check_commit_message(subject)[0], [], subject)
 
@@ -479,5 +598,27 @@ class CommitMessageTest(unittest.TestCase):
             self.assertEqual(check.check_private(message), [], trailer)
 
 
+def run_classes_in_parallel() -> int:
+    classes = [obj for obj in globals().values()
+               if isinstance(obj, type) and issubclass(obj, unittest.TestCase) and obj is not RepoTest]
+    loader = unittest.defaultTestLoader
+    t0 = time.monotonic()
+
+    def run_one(cls):
+        buf = io.StringIO()
+        result = unittest.TextTestRunner(stream=buf, verbosity=1).run(loader.loadTestsFromTestCase(cls))
+        return result, buf.getvalue()
+
+    with ThreadPoolExecutor() as pool:
+        outcomes = list(pool.map(run_one, classes))
+    total = sum(res.testsRun for res, _ in outcomes)
+    ok = all(res.wasSuccessful() for res, _ in outcomes)
+    for res, out in outcomes:
+        if not res.wasSuccessful():
+            sys.stderr.write(out)
+    print(f"Ran {total} tests in {time.monotonic() - t0:.3f}s\n\n{'OK' if ok else 'FAILED'}")
+    return 0 if ok else 1
+
+
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(run_classes_in_parallel())

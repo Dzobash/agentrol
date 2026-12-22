@@ -1,3 +1,3 @@
 #!/bin/sh
-# Runs the same gate as "make check".
-exec make check
+# Fast private-data check on the content staged in the index.
+exec python3 tools/check.py --staged

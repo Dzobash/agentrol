@@ -1,6 +1,7 @@
 # NNNN: One decision
 
 Status: Proposed
+<!-- Supersedes: 0000 -->
 
 ## Context
 

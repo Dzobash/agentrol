@@ -1,0 +1,3 @@
+#!/bin/sh
+# Conventional Commits subject and no private data in the whole message.
+exec python3 tools/check.py --commit-msg "$1"

@@ -2,7 +2,8 @@
 
 check: check-docs check-tool ## Everything. Same command locally and in the Git hooks
 
-check-docs: ## Links, private data, and logo files
+check-docs: ## Links, private data, logo files, and the tests of the checks
+	python3 tools/test_check.py
 	python3 tools/check.py
 
 check-tool: ## Quota tool: gofmt, vet, and tests

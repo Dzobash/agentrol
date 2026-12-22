@@ -147,9 +147,10 @@ type Snapshot struct {
 	Format       int      `json:"_format,omitempty"`
 }
 
-// snapshotFormat marks snapshots that record LockoutUntil. Older versions share
-// the cache file and do not, so their snapshots are always refreshed.
-const snapshotFormat = 2
+// snapshotFormat marks snapshots written with LockoutUntil and path-free notes.
+// Older versions share the cache file, so their snapshots are always refreshed
+// (keeping known limits and lockouts, while discarding old notes).
+const snapshotFormat = 3
 
 // lockedOut reports whether T3 Code's lockout is still running.
 func (s Snapshot) lockedOut(now float64) bool {

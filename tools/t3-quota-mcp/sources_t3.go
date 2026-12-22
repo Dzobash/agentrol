@@ -510,7 +510,11 @@ func readT3Turns(db *sql.DB, tables map[string]bool, results t3SQLiteEntries, no
 	}
 }
 
-// readT3Lockouts reports whether every thread could be read.
+var scanLockoutRow = func(rows *sql.Rows, dst ...any) error {
+	return rows.Scan(dst...)
+}
+
+// readT3Lockouts reports whether every thread could be read completely.
 func readT3Lockouts(db *sql.DB, tables map[string]bool, results t3SQLiteEntries, now float64) bool {
 	const threadsTbl = "orchestration_v2_projection_threads"
 	if !tables[threadsTbl] {
@@ -530,30 +534,47 @@ func readT3Lockouts(db *sql.DB, tables map[string]bool, results t3SQLiteEntries,
 		return false
 	}
 	defer rows.Close()
+	complete := true
 	for rows.Next() {
 		var inst, def, payloadRaw any
-		if err := rows.Scan(&inst, &def, &payloadRaw); err != nil {
-			continue
-		}
-		provider := firstProvider(inst, def)
-		if provider == "" {
+		if err := scanLockoutRow(rows, &inst, &def, &payloadRaw); err != nil {
+			complete = false
 			continue
 		}
 		var payloadAny any
 		if err := decodeLoose([]byte(strOrEmpty(payloadRaw)), &payloadAny); err != nil {
+			complete = false
 			continue
 		}
 		payload, ok := asMap(payloadAny)
-		if !ok || strOrEmpty(payload["lastErrorClass"]) != "usage_limit" {
+		if !ok {
+			complete = false
 			continue
 		}
-		iso, ep := normalizeTimestamp(payload["usageLimitResetAt"])
-		if ep == nil || *ep <= now {
+		if strOrEmpty(payload["lastErrorClass"]) != "usage_limit" {
+			continue
+		}
+		provider := firstProvider(inst, def)
+		if provider == "" {
+			complete = false
+			continue
+		}
+		rawReset, hasReset := payload["usageLimitResetAt"]
+		if !hasReset || rawReset == nil {
+			complete = false
+			continue
+		}
+		iso, ep := normalizeTimestamp(rawReset)
+		if ep == nil {
+			complete = false
+			continue
+		}
+		if *ep <= now {
 			continue
 		}
 		// Several locked-out threads: the latest end counts.
 		e := results.entry(provider)
 		e.ResetAt = laterTime(e.ResetAt, iso)
 	}
-	return rows.Err() == nil
+	return complete && rows.Err() == nil
 }

@@ -202,16 +202,14 @@ func observedWindows(windows []Window, fallback *float64, source string) []obser
 }
 
 // earlierObservations splits a cached snapshot by the time each window was
-// observed, leaving out windows that have started over.
-func earlierObservations(prev Snapshot, now float64) []observation {
+// observed. Windows that have reset or aged out stay in the merge so an older
+// reading they replaced can never come back; finalizeSnapshot drops aged-out
+// windows and treats reset windows as full in the output.
+func earlierObservations(prev Snapshot) []observation {
 	base, _ := parseTimestamp(derefStr(prev.ObservedAt))
 	kept := make([]Window, 0, len(prev.Windows))
 	for _, w := range prev.Windows {
-		ep := base
-		if w.ObservedEpoch != nil {
-			ep = *w.ObservedEpoch
-		}
-		if w.RemainingPercent == nil || w.resetPassed(now) || agedOut(w, ep, now) {
+		if w.RemainingPercent == nil {
 			continue
 		}
 		kept = append(kept, w)
@@ -507,7 +505,7 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 		// Earlier readings stay in use until newer ones arrive. Without this, a known
 		// limit was forgotten as soon as its source stopped answering.
 		prev := state.Snapshots[provider]
-		candidates = append(candidates, earlierObservations(prev, now)...)
+		candidates = append(candidates, earlierObservations(prev)...)
 		windows, obs, source := newestPerWindow(candidates...)
 
 		// Live CLI refresh ONLY if windows are missing or any kept window is >15m stale.

@@ -175,7 +175,7 @@ the framing each request used.
    15-minute backoff after an error.
 
 The results are cached for 60s in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`.
-Snapshots written by an older version are refreshed first.
+Snapshots written by an older cache format are refreshed first (dropping old notes while keeping known limits and lockouts).
 Each limit comes from the newest reading that has it; on equal timestamps, the lower remaining %,
 then later reset time (known beats unknown), then id/label order wins (across Codex logs, T3 caches,
 earlier readings, and live probes). Independent windows of the same kind (such as Cursor's
@@ -183,8 +183,10 @@ earlier readings, and live probes). Independent windows of the same kind (such a
 (`5h`/`five_hour`/`primary`/`session` and `weekly`/`seven_day`/`secondary`, or pool ids like `3p-5h`/`claude-gpt-5h`)
 replace each other. A known limit
 stays in use when its source stops answering, until newer data arrives or the window starts over (windows without a
-reset time or duration expire after 5 hours for session windows, otherwise one week). A known
-lockout stays in force until its end, or until T3 Code's database can be read and no longer lists it.
+reset time or duration expire after 5 hours for session windows, otherwise one week). A reading replaced by a newer
+one never comes back even after the newer reading resets or ages out. A known
+lockout stays in force until its end, or until T3 Code's database is read completely (no thread scan, JSON, or
+lockout-time errors) and no longer lists it.
 Error, probe, and unavailable-reason messages returned to MCP/CLI callers use fixed path-free text;
 raw diagnostics go to stderr only.
 

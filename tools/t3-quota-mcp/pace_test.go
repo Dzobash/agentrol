@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -1463,5 +1464,168 @@ func TestMCPToolsRedactSourceAndProbeErrors(t *testing.T) {
 		if !strings.Contains(stderr.String(), diag) {
 			t.Errorf("expected diagnostic %q on stderr, got %q", diag, stderr.String())
 		}
+	}
+}
+
+func TestOlderCacheFormatDropsNotesAndKeepsLimits(t *testing.T) {
+	f := newFixture(t)
+	lockEnd := epochToISO(testNow + 600)
+	writeJSON(t, filepath.Join(f.xdgCache, "t3-quota-mcp", "snapshots_v1.json"), map[string]any{
+		"snapshots": map[string]any{"codex": map[string]any{
+			"provider": "codex", "status": "exhausted", "source": "vendor_cli",
+			"_format": 2, "_fetched_epoch": testNow - 5,
+			"observed_at":               epochToISO(testNow - 5),
+			"usage_limit_lockout_until": lockEnd,
+			"notes":                     []string{"codex account/rateLimits/read: /synthetic-old-path/secret"},
+			"windows": []any{map[string]any{
+				"id": "secondary", "label": "weekly", "remaining_percent": 5, "used_percent": 95,
+				"resets_at": epochToISO(testNow + 86400), "window_duration_mins": 10080,
+				"_observed_epoch": testNow - 5,
+			}},
+		}},
+	})
+	// Missing statev2.sqlite means lockoutsKnown=false, so the cached lockout must survive.
+	r := collect(t, []string{"codex"}, testNow)
+	out, _ := marshalOutput(r, true)
+	if strings.Contains(string(out), "synthetic-old-path") || strings.Contains(string(out), "account/rateLimits/read:") {
+		t.Fatalf("old format note leaked: %s", out)
+	}
+	s := snap(t, r, "codex")
+	if len(s.Notes) != 0 {
+		t.Errorf("expected old notes dropped, got %v", s.Notes)
+	}
+	if len(s.Windows) != 1 || s.Windows[0].RemainingPercent == nil || *s.Windows[0].RemainingPercent != 5 {
+		t.Errorf("expected weekly 5%% limit kept, got %+v", s.Windows)
+	}
+	if s.LockoutUntil == nil || *s.LockoutUntil != lockEnd {
+		t.Errorf("expected lockout %s kept, got %v", lockEnd, ptrStr(s.LockoutUntil))
+	}
+}
+
+func TestReplacedReadingDoesNotComeBackAfterReset(t *testing.T) {
+	f := newFixture(t)
+	// Older T3 cache reading: weekly 5% left, no reset time (stale by testNow so live probe runs).
+	oldObs := testNow - StaleThresholdSec - 10
+	museCache(t, f, oldObs, map[string]any{"id": "weekly", "usedPercent": 95, "windowDurationMins": 10080})
+	if g := museGate(t, oldObs); g.CanStart || g.WeeklyPercent == nil || *g.WeeklyPercent != 5 {
+		t.Fatalf("initial T3 weekly 5%% must block: %+v", g)
+	}
+
+	// Newer live reading replaces it: 20% used (80% left), resets in 2m.
+	fakeCLI(t, f, "muse", "echo 'Weekly: 20% used, resets in 2m'\n")
+	t1 := testNow
+	r, err := collectQuotas([]string{"muse"}, true, &t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := target(t, buildDispatchReport(r, defaultSessionMin, defaultWeeklyMin, true), "muse"); !g.CanStart || g.WeeklyPercent == nil || *g.WeeklyPercent != 80 {
+		t.Fatalf("live weekly 80%% must allow: %+v", g)
+	}
+
+	// After reset passes and live source goes silent, the older T3 5% reading must never come back.
+	fakeCLI(t, f, "muse", "echo 'No usage data (server_sent_no_usage)'\n")
+	for _, after := range []float64{200, 400, 1000, 2000} {
+		now := testNow + after
+		r, err := collectQuotas([]string{"muse"}, true, &now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := snap(t, r, "muse")
+		g := target(t, buildDispatchReport(r, defaultSessionMin, defaultWeeklyMin, true), "muse")
+		if !g.CanStart || g.WeeklyPercent == nil || *g.WeeklyPercent != 100 || s.Status != "ok" {
+			t.Errorf("at +%vs: replaced T3 reading came back or blocked: status=%s target=%+v", after, s.Status, g)
+		}
+	}
+
+	// A genuinely newer reading with a low limit must still take effect.
+	fakeCLI(t, f, "muse", "echo 'Weekly: 96% used, resets in 5d'\n")
+	t2 := testNow + 2400
+	r, err = collectQuotas([]string{"muse"}, true, &t2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := target(t, buildDispatchReport(r, defaultSessionMin, defaultWeeklyMin, true), "muse"); g.CanStart || g.WeeklyPercent == nil || *g.WeeklyPercent != 4 {
+		t.Errorf("newer real 4%% limit must block: %+v", g)
+	}
+}
+
+func TestT3LockoutSurvivesSingleBrokenRow(t *testing.T) {
+	causes := []struct {
+		name    string
+		payload string
+		scanErr bool
+	}{
+		{"scan error", `{"lastErrorClass":"other"}`, true},
+		{"broken JSON", `{not-json`, false},
+		{"invalid lockout time", `{"lastErrorClass":"usage_limit","usageLimitResetAt":"not-a-timestamp"}`, false},
+	}
+	for _, tc := range causes {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			dbPath := filepath.Join(f.t3Home, "userdata", "statev2.sqlite")
+			writeDB := func(rows ...string) {
+				os.Remove(dbPath)
+				db := execSQL(t, dbPath, `CREATE TABLE orchestration_v2_projection_threads (
+					thread_id TEXT PRIMARY KEY, default_provider TEXT, provider_instance_id TEXT, payload_json TEXT)`)
+				for i, p := range rows {
+					if _, err := db.Exec(`INSERT INTO orchestration_v2_projection_threads VALUES (?, 'muse', NULL, ?)`, itoa(i), p); err != nil {
+						t.Fatal(err)
+					}
+				}
+				db.Close()
+			}
+			end := testNow + 1000
+			lockJSON, _ := json.Marshal(map[string]any{"lastErrorClass": "usage_limit", "usageLimitResetAt": epochToISO(end)})
+			normalJSON := `{"lastErrorClass":"other"}`
+
+			writeDB(normalJSON, string(lockJSON))
+			if g := museGate(t, testNow); g.CanStart {
+				t.Fatal("initial lockout must block")
+			}
+
+			origScan := scanLockoutRow
+			defer func() { scanLockoutRow = origScan }()
+			if tc.scanErr {
+				scanCalls := 0
+				scanLockoutRow = func(rows *sql.Rows, dst ...any) error {
+					scanCalls++
+					if scanCalls == 1 {
+						return errors.New("synthetic scan error")
+					}
+					return origScan(rows, dst...)
+				}
+			}
+
+			writeDB(tc.payload, normalJSON)
+			if g := museGate(t, testNow+100); g.CanStart {
+				t.Errorf("%s: known lockout was dropped on incomplete read: %+v", tc.name, g)
+			}
+			// A permanently broken row must not extend the lockout past its known end time.
+			if tc.scanErr {
+				scanCalls := 0
+				scanLockoutRow = func(rows *sql.Rows, dst ...any) error {
+					scanCalls++
+					if scanCalls == 1 {
+						return errors.New("synthetic scan error")
+					}
+					return origScan(rows, dst...)
+				}
+			}
+			if g := museGate(t, end+1); !g.CanStart {
+				t.Errorf("%s: lockout lasted past its known end time: %+v", tc.name, g)
+			}
+
+			// A complete read with only a normal non-usage-limit thread clears an active lockout.
+			scanLockoutRow = origScan
+			lock2, _ := json.Marshal(map[string]any{"lastErrorClass": "usage_limit", "usageLimitResetAt": epochToISO(end + 1000)})
+			writeDB(normalJSON, string(lock2))
+			if g := museGate(t, end+100); g.CanStart {
+				t.Fatal("second lockout must block")
+			}
+			writeDB(normalJSON)
+			if g := museGate(t, end+200); !g.CanStart {
+				t.Errorf("complete read with normal thread must clear lockout: %+v", g)
+			}
+		})
 	}
 }

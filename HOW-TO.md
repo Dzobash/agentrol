@@ -111,6 +111,10 @@ Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week. If
 
 > You are the coordinator. Continue from `.tmp/handoffs/coordinator-2026-12-22-1430.md`. Check the quota tool first.
 
+- The new coordinator contacts the old one and waits until it is accepted. If no answer comes, for example because the old plan is empty, confirm the takeover yourself in the **new** thread:
+
+> The old coordinator cannot answer. I confirm the takeover.
+
 The rest is yours for small questions. If a thread ignores the limit, write: "Coordinator stop now."
 
 **Start a fresh thread** after each milestone, or when the context meter passes about 150,000 tokens. Every reply rereads the whole thread, so long threads are expensive.

@@ -294,32 +294,35 @@ class PushTest(RepoTest):
         self.assertNotEqual(push_tag.returncode, 0)
         out_tag = self.output(push_tag)
         self.assertIn("destination ref: email address", out_tag)
-        self.assertIn("does not point to a commit", out_tag)
         self.assertNotIn("now" + "here.test", out_tag)
         self.assertNotIn(bad_tag, out_tag)
-
-        # Even a cleanly named tag pointing to a blob must be refused.
-        self.assertEqual(git(self.repo, "tag", "blob-tag", blob_sha).returncode, 0)
-        blob_push = git(self.repo, "push", "origin", "blob-tag")
-        self.assertNotEqual(blob_push.returncode, 0)
-        self.assertIn("does not point to a commit", self.output(blob_push))
-
-        # A pre-push stdin line without exactly four fields must be refused.
-        bad_line = subprocess.run(
-            [sys.executable, "tools/check.py", "--pre-push"],
-            input="only two\n",
-            cwd=self.repo,
-            env=clean_env(),
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(bad_line.returncode, 1)
-        self.assertIn("exactly four fields", bad_line.stdout)
 
         # Simulate the bad ref already existing on origin; deleting it must succeed.
         git(self.repo, "push", "origin", bad_branch, hooks=False)
         delete = git(self.repo, "push", "origin", "--delete", bad_branch)
         self.assertEqual(delete.returncode, 0, self.output(delete))
+
+    def test_ref_not_pointing_to_a_commit_is_refused(self):
+        self.start()
+        (self.repo / "item.txt").write_text("plain\n")
+        blob_sha = git(self.repo, "hash-object", "-w", "item.txt").stdout.strip()
+        self.assertEqual(git(self.repo, "tag", "blob-tag", blob_sha).returncode, 0)
+        blob_push = git(self.repo, "push", "origin", "blob-tag")
+        self.assertNotEqual(blob_push.returncode, 0)
+        self.assertIn("does not point to a commit", self.output(blob_push))
+
+    def test_malformed_pre_push_line_is_refused(self):
+        for line in ("only two\n", "one two three four five\n"):
+            bad_line = subprocess.run(
+                [sys.executable, "tools/check.py", "--pre-push"],
+                input=line,
+                cwd=self.repo,
+                env=clean_env(),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(bad_line.returncode, 1, line)
+            self.assertIn("exactly four fields", bad_line.stdout, line)
 
     def test_private_data_in_author_or_committer_is_caught(self):
         self.start()
@@ -502,13 +505,20 @@ class WorkingTest(RepoTest):
 
 class PatternsTest(unittest.TestCase):
     def test_ipv4_addresses(self):
+        separators = [" ", "_", "-", ".", "/", ":", "@", "=", '"', "'", "[", "]", "(", ")"]
+        ipv4 = "192.168." + "1.9"
+        for prefix in ("host", "node1"):
+            for sep in separators:
+                sample = f"{prefix}{sep}{ipv4}{sep}log"
+                self.assertIn("IP address", check.check_private(sample), sample)
         flagged = [
-            "192.168." + "1.9",
-            "192.168." + "1.9.",
-            "host-192.168." + "1.9.log",
-            "host_192.168." + "1.9.log",
-            "host.192.168." + "1.9.log",
-            "192.168." + "1.9_notes",
+            ipv4,
+            ipv4 + ".",
+            "host-" + ipv4 + ".log",
+            "host_" + ipv4 + ".log",
+            "host." + ipv4 + ".log",
+            "node1." + ipv4 + ".log",
+            ipv4 + "_notes",
             "10.0." + "0.1.txt",
         ]
         for value in flagged:
@@ -516,22 +526,55 @@ class PatternsTest(unittest.TestCase):
         allowed = [
             "0.0.0.0",
             "192.0.2.1",
+            "node1.192.0.2.1.log",
             "192.0.2.1.",
             "192.0.2.1.log",
             "1.2.3",
             "v1.2.3",
             "v1.2.3.4",
+            "v1.2.3.4.5",
             "1.2.3.4.5",
-            "192.168." + "1.9.10",
+            "node1.1.2.3.4.5.log",
+            ipv4 + ".10",
         ]
         for value in allowed:
             self.assertNotIn("IP address", check.check_private("see " + value + " end"), value)
 
+    def test_separator_matrix_for_non_ipv4_patterns(self):
+        separators = [" ", "_", "-", ".", "/", ":", "@", "=", '"', "'", "[", "]", "(", ")"]
+        ipv6 = "fe80::" + "1"
+        token = "github_pat_" + "A" * 40
+        akia = "AKIA" + "A1B2C3D4E5F6G7H8"
+        home = "/home/" + "er" + "in"
+        user = "pat" + "rick"
+        host = "lab" + "box01"
+        cases = [
+            (ipv6, "IPv6 address"),
+            (token, "key or token"),
+            (akia, "key or token"),
+            (home, "home folder of a real user"),
+            (user, "your user name"),
+            (host, "this computer's name"),
+        ]
+        with mock.patch.object(check.getpass, "getuser", return_value=user):
+            with mock.patch.object(check.socket, "gethostname", return_value=host):
+                for prefix in ("host", "node1"):
+                    for sep in separators:
+                        for value, expected in cases:
+                            sample = f"{prefix}{sep}{value}{sep}end"
+                            self.assertIn(expected, check.check_private(sample), f"{expected}: {prefix}{sep}...{sep}end")
+
     def test_image_scale_names_are_allowed(self):
-        for good in ("icon@2x.png", "logo@3x.webp", "hero@1x.jpg", "mark@2x.SVG"):
+        for good in ("icon@2x.png", "logo@2x-dark.png", "logo@2x_dark.png", "logo@3x-v2.webp", "hero@1x.jpg", "mark@2x.SVG"):
             self.assertEqual(check.check_private(good), [], good)
-        for bad in ("al" + "ice@" + "2x.com", "al" + "ice@" + "12x.png", "al" + "ice@" + "2x.png.test", "al" + "ice@" + "2y.png"):
+        for bad in ("al" + "ice@" + "2x.com", "al" + "ice@" + "2x-dark.com", "al" + "ice@" + "12x.png", "al" + "ice@" + "2x.png.test", "al" + "ice@" + "2y.png"):
             self.assertIn("email address", check.check_private(bad), bad)
+
+    def test_aws_placeholder_is_not_a_token(self):
+        self.assertNotIn("key or token", check.check_private("AWS_AKIA_ACCESS_KEY_README"))
+        self.assertNotIn("key or token", check.check_private("AKIA" + "a1b2c3d4e5f6g7h8"))
+        self.assertNotIn("key or token", check.check_private("AKIA" + "A1B2C3D4E5F6G7H89"))
+        self.assertIn("key or token", check.check_private("AKIA" + "A1B2C3D4E5F6G7H8"))
 
     def test_git_ssh_addresses_and_safe_account_names(self):
         for host in ("github.com", "gitlab.com", "codeberg.org", "example.com", "sub.example.org"):

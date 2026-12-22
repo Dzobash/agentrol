@@ -22,16 +22,20 @@ SAFE_USERS = {"you", "user", "runner", "root"}
 SAFE_EMAIL = re.compile(
     r"^(noreply@.+|git@(github\.com|gitlab\.com|codeberg\.org)|.+@(.+\.)?(example\.(com|org|net)|users\.noreply\.github\.com))$"
 )
-IMAGE_SCALE = re.compile(r"@\dx\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp|tiff?)$", re.I)
+IMAGE_SCALE = re.compile(r"@\dx(?:[-_][A-Za-z0-9-]+)*\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp|tiff?)$", re.I)
 DOC_NETS = [ipaddress.ip_network(n) for n in ("0.0.0.0/32", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "127.0.0.0/8")]
 DOC6_NET = ipaddress.ip_network("2001:db8::/32")
 SAFE6 = (ipaddress.IPv6Address("::"), ipaddress.IPv6Address("::1"))
 # Assigned prefixes where even a two-group address (link-local, ULA, global, multicast) is real.
 REAL_SHORT6 = [ipaddress.ip_network(n) for n in ("2000::/3", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8")]
-IPV4 = re.compile(r"(?<![A-Za-z0-9])(?<!\d\.)(?:\d{1,3}\.){3}\d{1,3}(?![A-Za-z0-9]|\.\d)")
+DOTTED_NUMBERS = re.compile(r"\d+(?:\.\d+)+")
 IPV6_TOKEN = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f:]+(?![0-9A-Za-z])")
 PNG_CHUNKS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"pHYs", b"sRGB", b"gAMA"}
-KEYS = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|sk-|xox[bp]-|AKIA)[A-Za-z0-9_-]{16,}")
+KEYS = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY"
+    r"|(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|sk-|xox[bp]-)[A-Za-z0-9_-]{16,}"
+    r"|(?<![A-Za-z0-9])AKIA[A-Z0-9]{16}(?![A-Za-z0-9])"
+)
 SUBJECT = re.compile(r"^(feat|fix|docs|test|refactor|ci|chore|build|perf|revert)(\([^)]+\))?!?: .+")
 GIT_SUBJECT = re.compile(r"^(?:Merge|Revert|fixup!|squash!) ")
 
@@ -88,9 +92,21 @@ def check_private(text: str) -> list[str]:
     for mail in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text):
         if not (SAFE_EMAIL.match(mail) or IMAGE_SCALE.search(mail)):
             errors.append("email address")
-    for value in IPV4.findall(text):
+    for match in DOTTED_NUMBERS.finditer(text):
+        start = match.start()
+        before = text[start - 1] if start > 0 else ""
+        before_prev = text[start - 2] if start > 1 else ""
+        # Skip version strings written as v1.2.3.4 (or v1.2.3.4.5).
+        if before in ("v", "V") and not before_prev.isalnum():
+            continue
+        parts = match.group().split(".")
+        # Digits glued to a word (e.g. "node1.<ip>") belong to that word, not the run.
+        if before.isalpha() and len(parts) > 4:
+            parts = parts[1:]
+        if len(parts) != 4:
+            continue
         try:
-            address = ipaddress.ip_address(value)
+            address = ipaddress.IPv4Address(".".join(parts))
         except ValueError:
             continue
         if not any(address in net for net in DOC_NETS):

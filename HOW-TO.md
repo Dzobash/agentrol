@@ -107,13 +107,12 @@ To override, just say it: "Use Astra high as the reviewer for this one."
 Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week. If another plan reaches it, the coordinator simply uses the remaining plans. If the **coordinator's own plan** reaches it:
 
 - Work that already started may finish, even below 15%. Nothing is cut off.
-- The coordinator starts no **new** tasks. It writes a handoff file and gives you a prompt for a new thread on another plan, like this:
+- The coordinator starts no **new** tasks. It writes a handoff file, tells you its name, and waits until the running tasks are finished.
+- Then it gives you a prompt for a new thread on another plan, like this:
 
 > You are the coordinator. Continue from `.tmp/handoffs/coordinator-2026-12-22-1430.md`. Check the quota tool first.
 
-- The new coordinator contacts the old one and waits until it is accepted. If no answer comes, for example because the old plan is empty, confirm the takeover yourself in the **new** thread:
-
-> The old coordinator cannot answer. I confirm the takeover.
+Only one coordinator works at a time, so wait for that prompt. If the old plan is completely empty and the prompt never comes, start the new thread yourself with the same text and the file name you were given. It collects the missing results from the task threads.
 
 The rest is yours for small questions. If a thread ignores the limit, write: "Coordinator stop now."
 

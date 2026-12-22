@@ -1,4 +1,4 @@
 #!/bin/sh
-# Private data in every outgoing commit, then the full gate.
+# Private data in every outgoing commit, then the full gate. Its two parts run side by side.
 python3 tools/check.py --pre-push "$@" || exit 1
-exec make check
+exec make -j2 --output-sync=target check

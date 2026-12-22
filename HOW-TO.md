@@ -112,7 +112,7 @@ Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week. If
 
 > You are the coordinator. Continue from `.tmp/handoffs/coordinator-2026-12-22-1430.md`. Check the quota tool first.
 
-Only one coordinator works at a time, so wait for that prompt. If the old plan is completely empty and the prompt never comes, start the new thread yourself with the same text and the file name you were given. It collects the missing results from the task threads.
+Only one coordinator works at a time, so wait for that prompt. If the old plan is completely empty and the prompt never comes, start the new thread yourself with the same text and the file name you were given. It collects the missing results from the task threads. If it cannot confirm that a task belongs to the old coordinator, it asks you first.
 
 The rest is yours for small questions. If a thread ignores the limit, write: "Coordinator stop now."
 
@@ -131,6 +131,7 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 ## One-time setup
 
 - [ ] **Muse:** open `muse`, type `/settings`, and turn **Contributor mode** off. Otherwise Meta may train on your code. Then tell the coordinator it is off.
+- [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents still use Grok only for public material.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
 
 ## Use these files in another project

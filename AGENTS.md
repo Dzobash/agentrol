@@ -236,7 +236,7 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
 - **Thread handoffs (`.tmp/handoffs/<branch-slug>.md`):**
   - Write a handoff file **only when the owner asks** to pause or hand over a task, or at a [coordinator stop](.agents/routing.md#coordinator-stop). A coordinator handoff is named `coordinator-<date>-<time>.md`.
   - Save it strictly under `.tmp/handoffs/<branch-slug>.md` (gitignored — **never** commit handoff files or leave `HANDOFF.md` in the repository root).
-  - Include every field below, then **stop modifying the branch**. A coordinator covers all its open tasks in one file. It stays the only writer of that file and may still add incoming results to it. Leads that are still running finish their branch:
+  - Include every field below, then **stop modifying the branch**. A coordinator covers all its open tasks in one file. It may still add incoming results to that file, which has only one writer at a time ([routing Section 4](.agents/routing.md#coordinator-stop)). Leads that are still running finish their branch:
     ```text
     Branch & last commit SHA:
     Issue / ADR / Requirement IDs:

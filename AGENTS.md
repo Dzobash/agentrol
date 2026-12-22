@@ -97,6 +97,8 @@ gh issue list                        # open tracked tasks
 git tag --sort=-creatordate | head   # recent releases / RCs
 ```
 
+**No hosted repository yet** (`git remote` prints nothing): skip `git fetch`, `git pull`, and every `gh` command, here and in Sections 3–8. Use local `main` wherever a rule says `origin/main`. Reviews and `make check` still apply. Never add a remote without the owner's OK.
+
 - **Main checkout vs. worktree:**
   - In the **main checkout**, start new work with `git switch main`, `git pull`, then `git switch -c <branch>`.
   - In an **assigned worktree**, stay on its branch (`main` is checked out elsewhere, so `git switch main` will fail). Read project-wide baseline files from `origin/main` (e.g., `git show origin/main:CHANGELOG.md`) if your branch is older.
@@ -240,7 +242,8 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
     Issue / ADR / Requirement IDs:
     Uncommitted changes & why:
     Running background watches or live-setup locks:
-    Running leads (link, branch, plan) and their reserved builder and reviewer slots:
+    Running children (link, role, branch, plan), including helpers, and all reserved slots:
+    New coordinator's thread ID (added by the new coordinator):
     Open review findings:
     Decisions logged (including any full-auto recommendations used):
     Owner approvals granted so far (plan, push, PR):

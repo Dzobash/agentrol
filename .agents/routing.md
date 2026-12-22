@@ -147,10 +147,10 @@ When the **main coordinator's own** plan appears in `blocked`, the coordinator:
 
 1. Starts no new task on any plan, including small fixes of its own. Running leads finish their task, including its reviews.
 2. Writes a handoff to `.tmp/handoffs/` as [`AGENTS.md` Section 8](../AGENTS.md#8-publish-ready-clean-up--handoffs) describes. This stop counts as the owner's request for it.
-3. Lists every running lead and its reserved slots in that handoff. Reports from these leads still arrive in the old thread. It adds each result to the handoff file and does nothing else.
+3. Lists every running child in that handoff: leads with their reserved slots, helpers, reviewers, and builders. Their reports still arrive in this old thread. For each one, it adds the result to the handoff file, forwards it with `t3_thread_send` to the new coordinator's thread named in that file, and does nothing else. If no thread is named yet, or sending fails, it tells the owner.
 4. Gives the owner a prompt for a new thread. It names the actual handoff file and the coordinator route to use: the eligible one among `claude`, `codex`, and `antigravity:gemini` with the highest pace. If none is eligible, it says which one is free first, and when.
 
-The **new coordinator** takes over the listed leads. Before each launch it rereads the handoff file, and it counts their tasks and reserved slots against the two-task limit until they have reported.
+The **new coordinator** first adds its own thread ID to the handoff file, then takes over every listed child. Results that arrived earlier are already in the file, and later ones are forwarded to it. Before each launch it rereads the file, and it counts all listed tasks and reserved slots against the two-task limit until they have reported. If its next step depends on one of them, it ends its turn and tells the owner what it is waiting for.
 
 A **task lead** never does this. If its own plan is blocked, it finishes its task. If its reserved review plan is blocked or failing, it commits, ends its turn, and reports the SHA, `Review: NOT RUN`, the reason, and `eligible_again_at` (or "unknown"). The coordinator then reserves another plan and continues the same lead with `t3_thread_send`, or launches the review itself.
 

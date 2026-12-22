@@ -55,9 +55,10 @@ You need [T3 Code](https://github.com/pingdotgg/t3code) and at least two AI
 subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
 
 1. Build the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code.
-2. Copy `AGENTS.md` and `.agents/routing.md` into your project. Rewrite Section 9 of
-   `AGENTS.md` for that project.
-3. Edit the tables in `routing.md` so they list only the plans you have.
+2. Make your own copy of this repository, and edit the tables in `.agents/routing.md` so
+   they list only the plans you have. That copy is your master.
+3. Copy `AGENTS.md` and `.agents/routing.md` from it into each project. Rewrite only
+   Section 9 of `AGENTS.md` there.
 4. Start a thread and follow [HOW-TO.md](HOW-TO.md).
 
 ## Limits

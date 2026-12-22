@@ -540,6 +540,34 @@ class PatternsTest(unittest.TestCase):
         for value in allowed:
             self.assertNotIn("IP address", check.check_private("see " + value + " end"), value)
 
+    def test_ipv4_with_dot_port_in_network_traces(self):
+        priv = "192.168." + "1.9"
+        doc = "192.0.2.1"
+        flagged = [
+            f"{priv}.443",
+            f"{priv}.51000",
+            f"{priv}.256",
+            f"{priv}.443 > {doc}.51000",
+            f"{doc}.443 > {priv}.51000",
+            f"{priv}.80 > {doc}.53",
+            f"{doc}.80 > {priv}.53",
+            f"{priv}.80 < {doc}.53",
+            f"{doc}.80 < {priv}.53",
+            f"{priv}.443 > {priv}.51000",
+        ]
+        for line in flagged:
+            self.assertIn("IP address", check.check_private(line), line)
+        self.assertEqual(check.check_private(f"{priv}.443 > {priv}.51000"), ["IP address", "IP address"])
+        allowed = [
+            "1.2.3.4.5",
+            f"{priv}.255",
+            f"{priv}.80",
+            f"{doc}.443 > {doc}.51000",
+            f"{doc}.80 < {doc}.53",
+        ]
+        for line in allowed:
+            self.assertNotIn("IP address", check.check_private(line), line)
+
     def test_separator_matrix_for_non_ipv4_patterns(self):
         separators = [" ", "_", "-", ".", "/", ":", "@", "=", '"', "'", "[", "]", "(", ")"]
         ipv6 = "fe80::" + "1"

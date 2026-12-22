@@ -103,6 +103,12 @@ def check_private(text: str) -> list[str]:
         # Digits glued to a word (e.g. "node1.<ip>") belong to that word, not the run.
         if before.isalpha() and len(parts) > 4:
             parts = parts[1:]
+        if len(parts) == 5:
+            end = match.end()
+            trace = text[max(0, start - 3):start] in (" > ", " < ") or text[end:end + 3] in (" > ", " < ")
+            port_like = len(parts[4].lstrip("0")) > 3 or int(parts[4]) > 255
+            if port_like or trace:
+                parts = parts[:4]
         if len(parts) != 4:
             continue
         try:

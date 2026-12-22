@@ -875,3 +875,191 @@ func TestFreshSessionStillProbesStaleWeekly(t *testing.T) {
 		t.Errorf("expected probe to run again after MinLiveProbeTTLSec, got %d runs", n)
 	}
 }
+
+func TestWindowKindSessionIDsWithoutDuration(t *testing.T) {
+	for _, id := range []string{"5h", "five_hour", "primary", "session"} {
+		w := Window{ID: id, Label: id, RemainingPercent: ptr(pyFloat(12))}
+		if got := windowKind(w); got != "session" {
+			t.Errorf("windowKind(%q without duration) = %q, want session", id, got)
+		}
+	}
+
+	// Codex "primary" without duration or descriptive label is gated as session (15%)
+	// and ages out after 5h rather than 7d.
+	r := dispatchFor(t, map[string]Snapshot{
+		"codex": {Windows: []Window{{ID: "primary", Label: "primary", RemainingPercent: ptr(pyFloat(12))}}},
+	}, "codex")
+	if g := target(t, r, "codex"); g.CanStart || g.SessionPercent == nil || *g.SessionPercent != 12 {
+		t.Errorf("primary without duration at 12%% must be blocked as session: %+v", g)
+	}
+	primaryNoDur := Window{ID: "primary", Label: "primary", RemainingPercent: ptr(pyFloat(5))}
+	if agedOut(primaryNoDur, testNow, testNow+5*3600-10) {
+		t.Error("primary without duration must not age out before 5h")
+	}
+	if !agedOut(primaryNoDur, testNow, testNow+5*3600) {
+		t.Error("primary without duration must age out at 5h")
+	}
+
+	// A "primary" window with an explicit weekly duration stays weekly (10% threshold).
+	rw := dispatchFor(t, map[string]Snapshot{
+		"cursor": {Windows: []Window{win("primary", "Overall", 12, 10080, future2)}},
+	}, "cursor")
+	if g := target(t, rw, "cursor"); !g.CanStart || g.WeeklyPercent == nil || *g.WeeklyPercent != 12 {
+		t.Errorf("primary with weekly duration at 12%% must stay weekly and allowed: %+v", g)
+	}
+}
+
+func TestT3CachesMergePerProviderOrderIndependent(t *testing.T) {
+	cases := []struct {
+		name, olderFile, newerFile string
+	}{
+		{"older read first", "01-older.json", "02-newer.json"},
+		{"newer read first", "01-newer.json", "02-older.json"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			writeJSON(t, filepath.Join(f.t3Home, "caches", tc.olderFile), map[string]any{
+				"instanceId": "codex-a",
+				"driver":     "codex",
+				"usageLimits": map[string]any{
+					"checkedAt":    epochToISO(testNow - 1200),
+					"windows":      []any{map[string]any{"id": "secondary", "usedPercent": 95, "windowDurationMins": 10080, "resetsAt": int64(testNow + 86400)}},
+					"unavailable":  map[string]any{"reason": "old"},
+					"resetCredits": map[string]any{"availableCount": 3},
+				},
+			})
+			writeJSON(t, filepath.Join(f.t3Home, "caches", tc.newerFile), map[string]any{
+				"instanceId": "codex-b",
+				"driver":     "codex",
+				"usageLimits": map[string]any{
+					"checkedAt":    epochToISO(testNow - 60),
+					"windows":      []any{map[string]any{"id": "primary", "usedPercent": 10, "windowDurationMins": 300, "resetsAt": int64(testNow + 3600)}},
+					"unavailable":  map[string]any{"reason": "new"},
+					"resetCredits": map[string]any{"availableCount": 1},
+				},
+			})
+
+			entries := readT3ProviderCaches(f.t3Home, testNow)
+			e, ok := entries["codex"]
+			if !ok {
+				t.Fatalf("missing codex entry: %+v", entries)
+			}
+			if len(e.Windows) != 2 {
+				t.Fatalf("windows = %+v, want merged primary and secondary", e.Windows)
+			}
+			if e.Windows[0].ID != "primary" || *e.Windows[0].UsedPercent != 10 || e.Windows[0].ObservedEpoch == nil || *e.Windows[0].ObservedEpoch != testNow-60 {
+				t.Errorf("windows[0] = %+v", e.Windows[0])
+			}
+			if e.Windows[1].ID != "secondary" || *e.Windows[1].UsedPercent != 95 || e.Windows[1].ObservedEpoch == nil || *e.Windows[1].ObservedEpoch != testNow-1200 {
+				t.Errorf("windows[1] = %+v", e.Windows[1])
+			}
+			if e.UnavailableReason != "new" {
+				t.Errorf("UnavailableReason = %q, want new", e.UnavailableReason)
+			}
+			if e.ResetCredits == nil || e.ResetCredits.AvailableCount != 1 {
+				t.Errorf("ResetCredits = %+v, want count 1", e.ResetCredits)
+			}
+			if e.ObservedEpoch == nil || *e.ObservedEpoch != testNow-60 {
+				t.Errorf("ObservedEpoch = %v, want %v", ptrStr(e.ObservedEpoch), testNow-60)
+			}
+
+			// collectQuotas must propagate the per-window epoch from the merged T3 caches.
+			r := collect(t, []string{"codex"}, testNow)
+			s := snap(t, r, "codex")
+			if !s.Stale || s.StalenessSeconds == nil || *s.StalenessSeconds != 1200 {
+				t.Errorf("codex snapshot should be stale at 1200s from older weekly window: stale=%v staleness=%v", s.Stale, ptrStr(s.StalenessSeconds))
+			}
+			d := buildDispatchReport(r, defaultSessionMin, defaultWeeklyMin, true)
+			if len(d.StaleData) != 1 || d.StaleData[0] != "codex" {
+				t.Errorf("stale_data = %v, want [codex]", d.StaleData)
+			}
+		})
+	}
+
+	t.Run("newer empty unavailable file keeps older window and overrides metadata", func(t *testing.T) {
+		f := newFixture(t)
+		writeJSON(t, filepath.Join(f.t3Home, "caches", "01-new.json"), map[string]any{
+			"instanceId": "codex-new",
+			"driver":     "codex",
+			"usageLimits": map[string]any{
+				"checkedAt":   epochToISO(testNow - 30),
+				"windows":     []any{},
+				"unavailable": map[string]any{"reason": "down"},
+			},
+		})
+		writeJSON(t, filepath.Join(f.t3Home, "caches", "02-old.json"), map[string]any{
+			"instanceId": "codex-old",
+			"driver":     "codex",
+			"usageLimits": map[string]any{
+				"checkedAt":    epochToISO(testNow - 500),
+				"windows":      []any{map[string]any{"id": "secondary", "usedPercent": 92, "windowDurationMins": 10080}},
+				"resetCredits": map[string]any{"availableCount": 4},
+			},
+		})
+		e := readT3ProviderCaches(f.t3Home, testNow)["codex"]
+		if len(e.Windows) != 1 || e.Windows[0].ID != "secondary" || *e.Windows[0].UsedPercent != 92 {
+			t.Fatalf("older weekly window lost: %+v", e.Windows)
+		}
+		if e.UnavailableReason != "down" || e.ResetCredits != nil {
+			t.Errorf("metadata should come from newer file: reason=%q credits=%+v", e.UnavailableReason, e.ResetCredits)
+		}
+		if e.ObservedEpoch == nil || *e.ObservedEpoch != testNow-500 {
+			t.Errorf("ObservedEpoch = %v, want %v", ptrStr(e.ObservedEpoch), testNow-500)
+		}
+	})
+}
+
+func TestFinalizeSnapshotMarksStalePerKeptWindow(t *testing.T) {
+	obsFresh := epochToISO(testNow - 60)
+	s := Snapshot{
+		Provider:   "codex",
+		ObservedAt: &obsFresh,
+		Windows: []Window{
+			{ID: "primary", Label: "Session", RemainingPercent: ptr(pyFloat(80)), ObservedEpoch: ptr(testNow - 60)},
+			{ID: "secondary", Label: "Weekly", RemainingPercent: ptr(pyFloat(50)), ObservedEpoch: ptr(testNow - 1200)},
+		},
+	}
+	fin := finalizeSnapshot(s, testNow)
+	if !fin.Stale || fin.StalenessSeconds == nil || *fin.StalenessSeconds != 1200 {
+		t.Fatalf("stale=%v staleness=%v, want true / 1200", fin.Stale, ptrStr(fin.StalenessSeconds))
+	}
+	pm := newProviderMap()
+	pm.Set("codex", fin)
+	rep := buildDispatchReport(&Report{GeneratedAt: epochToISO(testNow), Providers: pm}, defaultSessionMin, defaultWeeklyMin, true)
+	if len(rep.StaleData) != 1 || rep.StaleData[0] != "codex" {
+		t.Errorf("stale_data = %v, want [codex]", rep.StaleData)
+	}
+
+	// Boundary: exactly 900s is fresh, 901s is stale.
+	for _, tc := range []struct {
+		age  float64
+		want bool
+	}{{900, false}, {901, true}} {
+		sb := Snapshot{
+			Provider:   "codex",
+			ObservedAt: &obsFresh,
+			Windows: []Window{
+				{ID: "primary", Label: "Session", RemainingPercent: ptr(pyFloat(80)), ObservedEpoch: ptr(testNow - 60)},
+				{ID: "secondary", Label: "Weekly", RemainingPercent: ptr(pyFloat(50)), ObservedEpoch: ptr(testNow - tc.age)},
+			},
+		}
+		if got := finalizeSnapshot(sb, testNow).Stale; got != tc.want {
+			t.Errorf("at age=%vs: Stale=%v, want %v", tc.age, got, tc.want)
+		}
+	}
+
+	// An aged-out window is dropped and must not mark a fresh snapshot stale.
+	sa := Snapshot{
+		Provider:   "codex",
+		ObservedAt: &obsFresh,
+		Windows: []Window{
+			{ID: "primary", Label: "Session", RemainingPercent: ptr(pyFloat(80)), ObservedEpoch: ptr(testNow - 60)},
+			{ID: "five_hour", Label: "Old", RemainingPercent: ptr(pyFloat(5)), ObservedEpoch: ptr(testNow - 6*3600)},
+		},
+	}
+	fa := finalizeSnapshot(sa, testNow)
+	if len(fa.Windows) != 1 || fa.Stale || fa.StalenessSeconds == nil || *fa.StalenessSeconds != 60 {
+		t.Errorf("aged-out window should not make snapshot stale: len=%d stale=%v staleness=%v", len(fa.Windows), fa.Stale, ptrStr(fa.StalenessSeconds))
+	}
+}

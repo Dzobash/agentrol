@@ -153,7 +153,24 @@ func boolDefault(v any, def bool) bool {
 }
 
 func readT3ProviderCaches(t3Home string, now float64) map[string]t3CacheEntry {
-	results := map[string]t3CacheEntry{}
+	type t3Accum struct {
+		entry     t3CacheEntry
+		obs       []observation
+		hasMeta   bool
+		metaEpoch float64
+	}
+	accum := map[string]*t3Accum{}
+	var providerOrder []string
+	get := func(provider string) *t3Accum {
+		a, ok := accum[provider]
+		if !ok {
+			a = &t3Accum{}
+			accum[provider] = a
+			providerOrder = append(providerOrder, provider)
+		}
+		return a
+	}
+
 	paths, _ := filepath.Glob(filepath.Join(t3Home, "caches", "*.json"))
 	sort.Strings(paths)
 
@@ -194,8 +211,9 @@ func readT3ProviderCaches(t3Home string, now float64) map[string]t3CacheEntry {
 		}
 		ul, ok := asMap(ulAny)
 		if !ok {
-			if _, exists := results[provider]; !exists {
-				results[provider] = t3CacheEntry{
+			if _, exists := accum[provider]; !exists {
+				a := get(provider)
+				a.entry = t3CacheEntry{
 					Installed: boolDefault(raw.Installed, false),
 					Enabled:   boolDefault(raw.Enabled, false),
 					Windows:   []Window{},
@@ -252,22 +270,40 @@ func readT3ProviderCaches(t3Home string, now float64) map[string]t3CacheEntry {
 			resetCredits = &ResetCredits{AvailableCount: toInt(rc["availableCount"]), NextExpiresAt: exp}
 		}
 
-		if prev, exists := results[provider]; exists && prev.ObservedEpoch != nil && *prev.ObservedEpoch > obs {
+		a := get(provider)
+		if len(windows) > 0 {
+			ep := obs
+			a.obs = append(a.obs, observed(windows, &ep, "t3_cache"))
+		}
+		// The newest file with usageLimits decides metadata (unavailable, reset credits).
+		if !a.hasMeta || obs > a.metaEpoch {
+			a.hasMeta = true
+			a.metaEpoch = obs
+			a.entry.Installed = boolDefault(raw.Installed, true)
+			a.entry.Enabled = boolDefault(raw.Enabled, true)
+			a.entry.UnavailableReason = unavailReason
+			a.entry.ResetCredits = resetCredits
+		}
+	}
+
+	results := map[string]t3CacheEntry{}
+	for _, provider := range providerOrder {
+		a := accum[provider]
+		if !a.hasMeta && len(a.obs) == 0 {
+			results[provider] = a.entry
 			continue
 		}
-
-		entry := t3CacheEntry{
-			Installed:         boolDefault(raw.Installed, true),
-			Enabled:           boolDefault(raw.Enabled, true),
-			Windows:           windows,
-			UnavailableReason: unavailReason,
-			ResetCredits:      resetCredits,
+		windows, winObs, _ := newestPerWindow(a.obs...)
+		a.entry.Windows = windows
+		if len(windows) > 0 {
+			a.entry.ObservedEpoch = winObs
+		} else if a.entry.UnavailableReason != "" && a.hasMeta {
+			ep := a.metaEpoch
+			a.entry.ObservedEpoch = &ep
+		} else {
+			a.entry.ObservedEpoch = nil
 		}
-		if len(windows) > 0 || unavailReason != "" {
-			o := obs
-			entry.ObservedEpoch = &o
-		}
-		results[provider] = entry
+		results[provider] = a.entry
 	}
 	return results
 }

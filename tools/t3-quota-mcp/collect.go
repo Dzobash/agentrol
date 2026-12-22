@@ -61,25 +61,37 @@ func deriveStatus(windows []Window, resetLockout *string) string {
 }
 
 // finalizeSnapshot recomputes time-relative fields for output and strips
-// internal cache-only fields.
+// internal cache-only fields. A snapshot is stale if any kept window has no
+// observation time or is older than StaleThresholdSec (falling back to
+// ObservedAt when no windows are kept).
 func finalizeSnapshot(s Snapshot, now float64) Snapshot {
 	obs, ok := parseTimestamp(derefStr(s.ObservedAt))
-	if ok && s.ObservedAt != nil {
-		st := int64(max(0, now-obs))
-		s.StalenessSeconds = &st
-		s.Stale = st > StaleThresholdSec
-	} else {
-		s.StalenessSeconds = nil
-		s.Stale = true
-	}
 	wins := make([]Window, 0, len(s.Windows))
+	hasUnknownAge := false
+	oldestEpoch := 0.0
+	hasOldest := false
+	stale := false
 	for _, w := range s.Windows {
-		ep := obs
+		ep := 0.0
 		if w.ObservedEpoch != nil {
 			ep = *w.ObservedEpoch
+		} else if ok && s.ObservedAt != nil {
+			ep = obs
 		}
 		if agedOut(w, ep, now) {
 			continue
+		}
+		if ep <= 0 {
+			hasUnknownAge = true
+			stale = true
+		} else {
+			if !hasOldest || ep < oldestEpoch {
+				oldestEpoch = ep
+				hasOldest = true
+			}
+			if now-ep > StaleThresholdSec {
+				stale = true
+			}
 		}
 		w.ObservedEpoch = nil
 		w.ResetsInSeconds = nil
@@ -90,6 +102,24 @@ func finalizeSnapshot(s Snapshot, now float64) Snapshot {
 			}
 		}
 		wins = append(wins, w)
+	}
+	switch {
+	case len(wins) > 0:
+		if hasUnknownAge {
+			s.StalenessSeconds = nil
+			s.Stale = true
+		} else {
+			st := int64(max(0, now-oldestEpoch))
+			s.StalenessSeconds = &st
+			s.Stale = stale
+		}
+	case ok && s.ObservedAt != nil:
+		st := int64(max(0, now-obs))
+		s.StalenessSeconds = &st
+		s.Stale = now-obs > StaleThresholdSec
+	default:
+		s.StalenessSeconds = nil
+		s.Stale = true
 	}
 	s.Windows = wins
 	s.AuthoritativeQuota = len(wins) > 0
@@ -200,17 +230,8 @@ func windowMergeKey(w Window) string {
 		return pool + "/" + kind
 	}
 	id := strings.ToLower(strings.TrimSpace(w.ID))
-	switch kind {
-	case "session":
-		switch id {
-		case "5h", "five_hour", "primary", "session":
-			return "/session"
-		}
-	case "weekly":
-		switch id {
-		case "weekly", "seven_day", "secondary":
-			return "/weekly"
-		}
+	if (kind == "session" && sessionWindowIDs[id]) || (kind == "weekly" && weeklyWindowIDs[id]) {
+		return "/" + kind
 	}
 	return "id:" + id
 }
@@ -416,7 +437,7 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 		if t3c.UnavailableReason != "" && len(t3c.Windows) == 0 {
 			notes = append(notes, "T3 Code cache reports limits unavailable: "+t3c.UnavailableReason)
 		}
-		candidates := []observation{observed(t3c.Windows, t3c.ObservedEpoch, "t3_cache")}
+		candidates := observedWindows(t3c.Windows, t3c.ObservedEpoch, "t3_cache")
 		if provider == "codex" && codexLog != nil {
 			candidates = append(candidates, observedWindows(codexLog.Windows, codexLog.LimitsEpoch, "harness_logs")...)
 		}

@@ -100,8 +100,8 @@ It never says anything about running tasks. A task started above the threshold i
 | No quota data at all (Mistral Vibe, OpenCode) | allowed, listed under `can_start_unknown_quota` (Antigravity: once per pool) |
 | T3 Code usage-limit lockout | whole provider blocked until the lockout ends |
 
-The numbers are trusted as shown, without a margin for old data. `stale_data` lists providers whose
-snapshot is more than 15 minutes old.
+The numbers are trusted as shown, without a margin for old data. `stale_data` lists providers with at least one
+kept window more than 15 minutes old (or without a known reading time).
 
 Compact output (the MCP tool returns it on a single line):
 
@@ -163,6 +163,8 @@ the framing each request used.
 
 1. **T3 Code caches**, `~/.t3/caches/*.json`. Only `usageLimits` and `installed`/`enabled` are
    decoded. The `auth` block is never materialized, and `acp-auth-*.json` files are never opened.
+   If several cache files belong to the same provider, their windows are merged by window and time
+   while the newest file decides `unavailable` and reset credits.
 2. **T3 Code state DB**, `~/.t3/userdata/statev2.sqlite`. Opened read-only. Gives 5-hour turn token
    usage and active `usage_limit` lockouts.
 3. **Harness logs**: Codex `~/.codex/sessions/**/rollout-*.jsonl` (also rate limits, tracked per window across files by searching backwards with a time limit), Claude

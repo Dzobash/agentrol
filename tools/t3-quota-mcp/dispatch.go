@@ -127,6 +127,20 @@ func windowPace(w Window, remaining, now float64) *pyFloat {
 	return &p
 }
 
+// Canonical single-limit ids shared between windowKind and windowMergeKey.
+var sessionWindowIDs = map[string]bool{
+	"5h":        true,
+	"five_hour": true,
+	"primary":   true,
+	"session":   true,
+}
+
+var weeklyWindowIDs = map[string]bool{
+	"weekly":    true,
+	"seven_day": true,
+	"secondary": true,
+}
+
 // windowKind classifies a window as "session" (<= 1 day) or "weekly".
 func windowKind(w Window) string {
 	if d := w.WindowDurationMins; d != nil && *d > 0 {
@@ -134,6 +148,9 @@ func windowKind(w Window) string {
 			return "session"
 		}
 		return "weekly"
+	}
+	if sessionWindowIDs[strings.ToLower(strings.TrimSpace(w.ID))] {
+		return "session"
 	}
 	s := strings.ToLower(w.ID + " " + w.Label)
 	for _, k := range []string{"5h", "five", "session", "hour"} {

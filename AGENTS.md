@@ -51,7 +51,7 @@ Every change or later fix:
 ### Filesystem & Reading Scope
 - **Stay inside this repository and its worktrees** (`~/.t3/worktrees/<repo>/`, `.claude/worktrees/`, `.worktrees/`). Never read, search, or write anywhere else in `$HOME`, parent or sibling folders, other repositories, the rest of `~/.t3/`, or local package/module caches (inspect third-party libraries via their upstream repository/releases instead).
 - **Never auto-read handoffs or reference-only folders:**
-  - **`.tmp/handoffs/` (and any handoff document):** Never search for or read handoff files on startup or during codebase exploration. Open a handoff file **only when the owner names its exact path in the current chat**.
+  - **`.tmp/handoffs/` (and any handoff document):** Never search for or read handoff files on startup or during codebase exploration. Open a handoff file **only when the owner names its exact path in the current chat**. One exception: after a [coordinator stop](.agents/routing.md#coordinator-stop), the old coordinator may reopen the one handoff file it wrote itself, to add results.
   - **`design/` (and any reference directory named in [Section 9](#9-project-specific-rules--active-gates)):** Never read, modify, or stage unless the owner explicitly names a file in chat.
 
 ### Commands & Containers
@@ -236,7 +236,7 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
 - **Thread handoffs (`.tmp/handoffs/<branch-slug>.md`):**
   - Write a handoff file **only when the owner asks** to pause or hand over a task, or at a [coordinator stop](.agents/routing.md#coordinator-stop). A coordinator handoff is named `coordinator-<date>-<time>.md`.
   - Save it strictly under `.tmp/handoffs/<branch-slug>.md` (gitignored — **never** commit handoff files or leave `HANDOFF.md` in the repository root).
-  - Include every field below, then **stop modifying the branch**. A coordinator covers all its open tasks in one file, and leads that are still running finish their branch:
+  - Include every field below, then **stop modifying the branch**. A coordinator covers all its open tasks in one file, may still add incoming results to it, and leads that are still running finish their branch:
     ```text
     Branch & last commit SHA:
     Issue / ADR / Requirement IDs:

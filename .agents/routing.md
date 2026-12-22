@@ -147,16 +147,18 @@ When the **main coordinator's own** plan appears in `blocked`, the coordinator:
 
 1. Starts no new task on any plan, including small fixes of its own. Running leads finish their task, including its reviews.
 2. Writes a handoff to `.tmp/handoffs/` as [`AGENTS.md` Section 8](../AGENTS.md#8-publish-ready-clean-up--handoffs) describes. This stop counts as the owner's request for it.
-3. Lists every running child in that handoff: leads with their reserved slots, helpers, reviewers, and builders. Children it launched itself still report to this old thread. Builders and reviewers launched by a lead report to that lead, whose own final report covers them, so they are listed under their lead. The old coordinator adds each report it receives to the handoff file and does no other work on it. It also forwards the report with `t3_thread_send`, but only to a new coordinator it has accepted as described below. If there is none yet, or sending fails, it tells the owner.
+3. Lists every running child in that handoff: leads with their reserved slots, helpers, reviewers, and builders. Children it launched itself still report to this old thread. Builders and reviewers launched by a lead report to that lead, whose own final report covers them, so they are listed under their lead. The old coordinator adds each report it receives to the handoff file and does no other work on it. If it has accepted a new coordinator as described below, it then sends that thread a short notice. If not, or if sending fails, it tells the owner.
 4. Gives the owner a prompt for a new thread. It names the actual handoff file and the coordinator route to use: the eligible one among `claude`, `codex`, and `antigravity:gemini` with the highest pace. If none is eligible, it says which one is free first, and when.
 
-The handoff file names the old coordinator's thread ID, and **only the old coordinator writes to that file**. The two threads connect like this:
+**The handoff file is the only place for results, and only the old coordinator writes to it.** Messages between the two threads are notices and carry no results. The threads connect like this:
 
-1. The **new coordinator** first sends its own thread ID and the name of the handoff file to the old coordinator with `t3_thread_send`.
-2. The **old coordinator** accepts it only if T3 shows that the message really came from that thread, the thread belongs to the same project, the owner's prompt there names this handoff file, and the thread's route may receive the data under [Section 6](#6-hard-rules). It then replies with every result received so far. If any point is unclear, it forwards nothing and asks the owner. It accepts one new coordinator, and only the owner can change that.
-3. The new coordinator reads the file and takes over every listed child. Later results are forwarded to it.
+1. The **new coordinator** reads the handoff file, which names the old coordinator's thread ID. It sends its own thread ID and the file name to that thread with `t3_thread_send`, then ends its turn. It launches nothing until it is accepted.
+2. The **old coordinator** accepts it only if T3 shows that the message really came from that thread, the thread belongs to the same project, a message from the owner there asks it to continue from this handoff file, and its route may receive the data under [Section 6](#6-hard-rules). It then replies "accepted". If any point is unclear, it does not accept and asks the owner. It accepts one new coordinator, and only the owner can change that.
+3. Once accepted, the new coordinator rereads the file and takes over every listed child. It rereads the file after each notice and before each launch, and handles each child's result **once**, however often it sees it.
 
-Before each launch the new coordinator rereads the file, and it counts all listed tasks and reserved slots against the two-task limit until they have reported. If its next step depends on one of them, it ends its turn and tells the owner what it is waiting for.
+If no acceptance arrives, for example because the old plan is empty, the owner can confirm the takeover in the new thread. The new coordinator then asks the owner about children whose results are missing from the file.
+
+The new coordinator counts all listed tasks and reserved slots against the two-task limit until they have reported. If its next step depends on one of them, it ends its turn and tells the owner what it is waiting for.
 
 A **task lead** never does this. If its own plan is blocked, it finishes its task. If its reserved review plan is blocked or failing, it commits, ends its turn, and reports the SHA, `Review: NOT RUN`, the reason, and `eligible_again_at` (or "unknown"). The coordinator then reserves another plan and continues the same lead with `t3_thread_send`, or launches the review itself.
 

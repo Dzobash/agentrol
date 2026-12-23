@@ -21,7 +21,7 @@ their weekly reset.
 Other people have also written good skills for AI agents: for reviews, finding bugs, or
 planning. But each collection comes with its own way of working, and some rules clash.
 
-agentrol brings this together in one place that I copy into all my projects:
+agentrol brings this together. I copy the first three parts into each of my projects:
 
 - **Rules** that every agent follows, whichever company made it.
 - **Routing** that picks a model and a subscription for each task.
@@ -56,7 +56,7 @@ You
 | [HOW-TO.md](HOW-TO.md) | **Start here:** how to work with the coordinator, with example prompts |
 | [AGENTS.md](AGENTS.md) | The rules every agent follows |
 | [.agents/routing.md](.agents/routing.md) | Which model does what, and how a plan is chosen |
-| [.agents/skills/](.agents/skills/README.md) | 28 skills: commands that you start, and guides that agents open when they fit |
+| [.agents/skills/](.agents/skills/README.md) | 28 skills: commands that you start, and guides that the coordinator picks for a task |
 | [tools/t3-quota-mcp](tools/t3-quota-mcp/README.md) | The tool that tells agents how much quota each plan has left |
 
 ## Skills
@@ -65,8 +65,8 @@ A skill is a short instruction file for one kind of work. There are two kinds:
 
 - **Commands** start only when I ask for them.
 - **Guides** explain how to do something well, such as Podman, Kubernetes, backups, or
-  accessibility. Agents look up which ones fit the task. A guide never gives them permission
-  for anything.
+  accessibility. The coordinator looks up which ones fit a task and gives them to the agents
+  that work on it. A guide never gives permission for anything.
 
 These are the ones I expect to use most:
 
@@ -74,7 +74,7 @@ These are the ones I expect to use most:
 |---|---|
 | "grill me" | Asks me questions until the plan is clear |
 | "council opinion" | One model from every available maker answers, and weak answers are removed |
-| "council" | Three strong models from three makers review a change until they agree |
+| "council" | Three strong models from three makers review a change, and it is fixed until they agree, for up to three rounds |
 | "full send" | Does the whole task up to a PR that I merge |
 | "diagnose this" | Finds the real cause of a bug before changing code |
 
@@ -87,9 +87,9 @@ agents never merge by themselves. Thank you to:
 
 | Author | Project | Used for |
 |---|---|---|
-| Theo Browne | [tstack](https://github.com/t3dotgg/tstack) | Councils, "full send", and working with PRs |
+| Theo Browne | [tstack](https://github.com/t3dotgg/tstack) | The review council, "full send", working with PRs, and more |
 | Matt Pocock | [skills](https://github.com/mattpocock/skills) | "grill me", diagnosing bugs, prototypes, wizards, and more |
-| Addy Osmani | [agent-skills](https://github.com/addyosmani/agent-skills) | Accessibility |
+| Addy Osmani | [agent-skills](https://github.com/addyosmani/agent-skills) | Accessibility, and the summary at the end of "grill me" |
 | Lauren Tan | [how](https://github.com/poteto/how) | Explaining how code works |
 | Travis McDade, with a part from GitHub | [agent-engineering-baseline](https://github.com/thetechgy/agent-engineering-baseline) | Podman, Ansible, and safe CI |
 

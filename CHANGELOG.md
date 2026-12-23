@@ -30,6 +30,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - `make check` also refuses a shared file with a device id, or a port example that looks like one,
   because the hooks of the sister projects would block the copy.
 - The shared skills also work as copies in `.claude/skills/`, for projects whose checks refuse links.
+- `make copy` copies the shared files into another project and keeps the project's own rules and
+  skills. `make copy-try` first runs that project's checks in a temporary copy
+  ([ADR 0008](docs/adr/0008-copy-command.md)).
 - A list of [known gaps](docs/known-gaps.md).
 - An investigation of a [Kimi subscription](docs/investigations/kimi-subscription.md), with the
   conclusion not to add one now.

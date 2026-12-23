@@ -22,7 +22,7 @@ Answer these in a few lines:
 
 ## Good defaults
 
-- **Everything in Git:** settings, a list of services, and how to rebuild them. No passwords, and no real private data in a repository that may become public.
+- **Everything in Git:** settings, a list of services, and how to rebuild them. No passwords and no real private data, also in a private repository. The owner keeps the real values outside Git.
 - **Which tool:** OpenTofu creates machines, Ansible sets them up, and Podman runs services. Use Kubernetes only for several computers or for learning. One tool is enough at the start. Each has its own guide.
 - **Virtual machine or container (Proxmox):** a VM for anything reachable from outside, or that runs containers itself. LXC, unprivileged, for small trusted services. Do not install apps on the Proxmox host itself.
 - **Snapshots, RAID, and ZFS mirrors are not backups.** See `backup-restore`.

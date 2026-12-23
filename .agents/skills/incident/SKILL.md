@@ -41,7 +41,7 @@ Once it runs again, use the `diagnose` skill for the cause.
 6. **Rebuild:** install fresh, and restore data from before the break-in. A cleaned system cannot be trusted.
 7. **Tell others:** if data of other people may be affected, there can be a legal duty to report it quickly, in the EU often within 72 hours. Suggest getting legal advice. Do not guess.
 
-Never post details in a public issue, PR, or commit.
+Never post details in an issue, PR, or commit.
 
 ## Afterwards
 

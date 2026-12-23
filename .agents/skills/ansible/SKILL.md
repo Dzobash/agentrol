@@ -25,7 +25,7 @@ This guide gives no extra permissions. Agents write and check files. The owner r
 - Passwords go into Ansible Vault or a password manager. The vault password is never in the repository. Agents never see it and never decrypt a vault file.
 - In a readable `vars` file, point to the vault value: `db_password: "{{ vault_db_password }}"`.
 - Add `no_log: true` to tasks that handle a secret.
-- Real host names and addresses are private data. Commit an example inventory with placeholders, and keep the real one out of any repository that is or will be public.
+- Real host names and addresses are private data. Commit an example inventory with placeholders, and keep the real one out of Git and away from agents, also in a private project. The owner stores and uses it.
 
 ## Do not lock yourself out
 

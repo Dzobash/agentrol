@@ -152,7 +152,7 @@ Meta's and xAI's models join a council only when everything they can reach is pu
 
 1. The first review always reads the whole change.
 2. After a fix, the reviewer normally reads only the fix and what it affects. This saves quota.
-3. If a risky change needed a fix, such as security, permissions, or agent rules, it gets another full review before it is approved.
+3. If a risky change, such as security, permissions, or agent rules, was edited after the first review, it gets another full review before it is approved.
 
 ## Sub-agent or separate thread?
 

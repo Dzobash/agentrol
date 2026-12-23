@@ -15,7 +15,7 @@ Write the question in one or two sentences, with the facts and limits a reader n
 
 ## 2. Pick the seats
 
-Use one seat per maker, as [routing: Councils](../../routing.md#councils) lists them, after the quota gate.
+Use one seat per maker, as [routing: Councils](../../../.agents/routing.md#councils) lists them, after the quota gate.
 
 - **Default:** every seat that is allowed and not blocked.
 - **"small council":** only the three premium seats.

@@ -16,7 +16,7 @@ The owner's request approves these launches and the local fix commits. Run this 
 
 1. Handle known findings, run `make check`, and commit. Skip fixes to code that is about to be replaced.
 2. Set the risk level under `AGENTS.md` Section 7.
-3. Seat one route per maker as [routing: Councils](../../routing.md#councils) describes, after the quota gate. Extra seats marked Public-only must also pass the data gate in `routing.md` Section 6. Tell the owner which seats run and which are missing.
+3. Seat one route per maker as [routing: Councils](../../../.agents/routing.md#councils) describes, after the quota gate. Extra seats marked Public-only must also pass the data gate in `routing.md` Section 6. Tell the owner which seats run and which are missing.
 
 The owner can change the size: "council, only the big three" leaves out the extra seats, and "council, everyone every round" keeps them all in every round.
 
@@ -63,7 +63,7 @@ Two cases need one more step, once everything else under [Finish](#finish) is tr
 - A high-risk, critical, or security change got a new commit after round 1.
 - No core seat from a maker that wrote no part of the change says `APPROVE` for the final SHA, because the owner rejected its finding.
 
-Launch a new session for a full review of the final SHA. Use a route from the row of the [routing table](../../routing.md#3-routing-table) that fits the risk, from a maker that wrote no part of the change. This does not count as a round. Settle its disputed findings first, then:
+Launch a new session for a full review of the final SHA. Use a route from the row of the [routing table](../../../.agents/routing.md#3-routing-table) that fits the risk, from a maker that wrote no part of the change. This does not count as a round. Settle its disputed findings first, then:
 
 - **It says `APPROVE`:** the step is done.
 - **It has a confirmed blocking finding:** fix it, and let every core seat check the new SHA in a fix review, which does not count as a round either. If that leaves no blocking finding open, launch a second fresh full review if one of the two cases still applies.

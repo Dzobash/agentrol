@@ -309,12 +309,21 @@ def check_stored(name: str, mode: str, data: bytes) -> list[str]:
 
 
 def check_copyable(name: str, text: str) -> list[str]:
-    """Find what stops a shared file from being copied: the hooks of the sister projects refuse device ids.
+    """Find what stops a shared file from working as a copy in a sister project.
 
+    Their hooks refuse device ids, and some keep copies of the skills in .claude/skills/ instead of links.
     Only for the current files. Old commits are never copied, and some hold such a port example.
     """
-    shared = name == "AGENTS.md" or name.startswith(".agents/")
-    return ["device id, or a port example that looks like one"] if shared and DEVICE_ID.search(text) else []
+    errors, parts = [], PurePosixPath(name).parts
+    if (name == "AGENTS.md" or parts[0] == ".agents") and DEVICE_ID.search(text):
+        errors.append("device id, or a port example that looks like one")
+    if parts[:2] == (".agents", "skills") and len(parts) > 3 and name.endswith(".md"):
+        folder = ROOT.joinpath(".claude", *parts[1:-1])
+        for target in re.findall(r"\]\((\.\./[^)#\s]*)", text):
+            dest = Path(os.path.normpath(folder / target))
+            if not (dest.is_relative_to(ROOT) and dest.exists()):
+                errors.append("link that would break in a copy under .claude/skills/")
+    return errors
 
 
 def files() -> list[Path]:

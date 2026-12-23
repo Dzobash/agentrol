@@ -38,11 +38,12 @@ This guide gives no extra permissions. Changes to agent rules are at least high 
 ## Skills
 
 - The folder name equals `name`. The description says what the skill does, then the words that start it. Keep it to one to three sentences, and check that it does not start for ordinary sentences.
-- Mark it as a **command** or a **guide** in the [skills table](../README.md). A guide says "This guide gives no extra permissions". A command says what it approves, or that it is read-only.
-- Give a new guide a row in the [guide table](../../routing.md#guides-for-a-task), so that briefs name it, or say there why it has none.
+- Mark it as a **command** or a **guide** in the [skills table](../../../.agents/skills/README.md). A guide says "This guide gives no extra permissions". A command says what it approves, or that it is read-only.
+- Give a new guide a row in the [guide table](../../../.agents/routing.md#guides-for-a-task), so that briefs name it, or say there why it has none.
 - Keep `SKILL.md` to about one page.
+- Link to files outside the skill's own folder from the top, such as `../../../.agents/routing.md`. The same link then also works in a copy under `.claude/skills/`.
 - Add the link in `.claude/skills/`, and update the skills table, and `HOW-TO.md` if the project has one.
-- Adapted from someone else? Check the licence and add the source to the [third-party notices](../LICENSE-third-party.md).
+- Adapted from someone else? Check the licence and add the source to the [third-party notices](../../../.agents/skills/LICENSE-third-party.md).
 
 ## Check it
 

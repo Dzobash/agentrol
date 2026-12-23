@@ -220,6 +220,6 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 This repository is the master copy. For each project:
 
 1. Copy `.agents/routing.md` unchanged.
-2. Copy the folders `.agents/skills/` and `.claude/skills/` unchanged. The second one holds only links, so use `cp -a`. Keep the project's own skills and list them in its Section 9. If a shared skill was removed or renamed here, delete the old folder and link there.
+2. Copy the folders `.agents/skills/` and `.claude/skills/` unchanged. The second one holds only links, so use `cp -a`. If the project's checks refuse links, put exact copies of the skill folders there instead. Keep the project's own skills and list them in its Section 9. If a shared skill was removed or renamed here, delete the old folder and link there.
 3. Copy `AGENTS.md`, and rewrite only **Section 9** for that project.
 4. Make later changes here first, then copy them out again.

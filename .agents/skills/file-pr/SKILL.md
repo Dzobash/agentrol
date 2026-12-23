@@ -5,13 +5,13 @@ description: Push a reviewed branch and open a concise draft pull request. Use w
 
 # File PR
 
-The owner's request to file a PR is the OK to push this one branch and open its draft PR. Only the coordinator does this, on a premium route.
+The owner's request to file a PR is the OK to push this one branch and open its draft PR. It does not cover code changes. Only the coordinator does this, on a premium route.
 
 ## Before the push
 
 1. Check that no PR exists for this branch. If one does, update it instead.
-2. The exact HEAD needs a local `APPROVE` under `AGENTS.md` Section 7. If it is missing, get the review first, for example with `sol-loop`.
-3. Follow the conflict check in `AGENTS.md` Section 8.
+2. Follow the conflict check in `AGENTS.md` Section 8. If a merge is needed, ask first, unless the running skill or mode already covers it.
+3. The exact HEAD needs a local `APPROVE` under `AGENTS.md` Section 7. If it is missing, stop, name the reviewer you would use, and ask for the OK to run `sol-loop` first.
 4. Read the whole diff against `origin/main`. It must match the goal and contain no private data or secrets. Check the title, description, quotes, and attachments too.
 
 ## Title

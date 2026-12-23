@@ -7,14 +7,15 @@ description: Have one independent reviewer check a change in a loop until it is 
 
 One reviewer, one exact commit per round, small fixes. This is the review that `AGENTS.md` Section 7 requires, so its final `APPROVE` counts for a push.
 
-The owner's request approves these launches. Run this only as the coordinator, or as a task lead whose brief lists the reviewer.
+The owner's request approves these launches and the local fix commits. Run this only as the coordinator, or as a task lead whose brief lists the reviewer.
 
 ## Reviewer
 
 1. Set the risk level under `AGENTS.md` Section 7.
-2. **Sol is the first choice:** `sol@high` for low or normal risk, `sol@max` for high risk and above.
-3. If an OpenAI model wrote any part of the change, or Codex is blocked, use another route from the matching review row in [`routing.md`](../../routing.md#3-routing-table) and say so. Its maker must differ from every author's maker.
-4. A model that the owner names wins, if it passes the same rules. If it does not, explain why and ask.
+2. **A task lead, or another skill, uses the reviewer reserved in the brief or plan.** If that plan is blocked or failing, a lead reports back as [routing: Coordinator stop](../../routing.md#coordinator-stop) describes. It never picks another plan.
+3. **When the owner says "sol loop",** the coordinator uses `sol@high` for low or normal risk and `sol@max` for high risk and above. Codex must pass the quota gate and have a free slot.
+4. If Sol is not possible, or an OpenAI model wrote any part of the change, the coordinator picks from the matching review row in [`routing.md`](../../routing.md#3-routing-table) in the normal way and says so. The maker must differ from every author's maker.
+5. A model that the owner names wins, if it passes the same rules. If it does not, explain why and ask.
 
 Critical and security changes also need the second opinion from Section 7.
 

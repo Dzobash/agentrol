@@ -5,7 +5,7 @@ description: Watch a pull request through CI and review comments and fix real fi
 
 # Babysit PR
 
-The owner's request is the OK to push reviewed fixes to this PR's branch and keep its evidence block current. Only the coordinator does this. Merging, closing, force-pushing, and comments need a separate OK.
+For this one PR, the owner's request is the OK to fix real findings, merge `origin/main` in when it conflicts, launch the local reviews for that, push the reviewed commits, and keep the evidence block current. Only the coordinator does this. Merging, closing, force-pushing, and comments need a separate OK.
 
 For a PR from another author, report what you find and ask before you push to their branch.
 

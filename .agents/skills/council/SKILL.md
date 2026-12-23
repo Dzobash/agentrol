@@ -7,7 +7,7 @@ description: Review a change with three premium models from three makers and fix
 
 Three independent reviewers check one exact commit. You fix what is real and repeat until they are satisfied.
 
-The owner's request approves these launches. Run this only as the coordinator, or as a task lead whose brief lists the council and reserves its seats. Any other agent reports back instead.
+The owner's request approves these launches and the local fix commits. Run this only as the coordinator, or as a task lead whose brief lists the council and reserves its seats. Any other agent reports back instead.
 
 ## Prepare
 
@@ -17,7 +17,7 @@ The owner's request approves these launches. Run this only as the coordinator, o
 
 ## Each round
 
-1. Launch all seats together with `delegate_task`: `role: "review"`, `isolation: "shared"`, fresh sessions, the same brief. Then end your turn. Do not edit until every seat has reported.
+1. Launch all seats together with `delegate_task` (a seat without a free slot follows as soon as it can): `role: "review"`, `isolation: "shared"`, fresh sessions, the same brief. Then end your turn. Do not edit until every seat has reported.
 2. Use the brief template in `routing.md` and add:
    - the exact SHA, the scope, and its starting SHA
    - the intent in one or two sentences, and what is out of scope
@@ -29,6 +29,8 @@ The owner's request approves these launches. Run this only as the coordinator, o
 
 **Next rounds:** continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA.
 
+**Fresh full review:** a high-risk, critical, or security change that was fixed after round 1 needs one more step. When every seat says `FIX VERIFIED`, launch a new session on an independent premium route for a full review of the final SHA. This does not count as one of the three rounds. If it finds something blocking, fix that and repeat this step once. After that, ask the owner.
+
 **Scores** are optional. Ask for a score out of 10 only if the owner wants one, for example "council 9". A score never replaces the verdict. Write `no score` if a seat gives none.
 
 ## Finish
@@ -38,9 +40,9 @@ The council is done when all of this is true for one exact SHA:
 - No blocking finding is open, and every other finding has a recorded outcome.
 - Every seat says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that.
 - At least one `APPROVE` comes from a maker that wrote no part of the change. A seat from an author's maker gives advice, but its approval does not count.
-- For a high-risk, critical, or security change that was fixed after round 1, that `APPROVE` is a full review of the final SHA in a fresh session, from an independent premium route.
+- For a high-risk, critical, or security change that was fixed after round 1, that `APPROVE` comes from the fresh full review.
 
-Critical and security changes also need the second opinion from Section 7. An independent council seat counts as one.
+Critical and security changes also need the second opinion from Section 7. A council seat counts as one only if it is independent and is not the seat or session that gives the main `APPROVE`. Otherwise get a separate second opinion from the routing table.
 
 **Stop and ask the owner** after three rounds without agreement, when a seat keeps a blocking finding that you can disprove, or when fixes make the change clearly larger. Reaching the limit is not approval. A council never pushes.
 

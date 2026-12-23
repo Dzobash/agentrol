@@ -110,7 +110,7 @@ Every change has a lead and a review. Read-only work needs only a helper.
 
 1. fails [Section 6](#6-hard-rules);
 2. is on a plan the quota gate blocks;
-3. is on a plan that already runs two tasks, counting the coordinator (more only if the owner asks, or for the seats of an [opinion council](#councils));
+3. is on a plan that already runs two tasks, counting the coordinator (more only if the owner asks, or for the Vibe seats of an [opinion council](#councils));
 4. for reviews: comes from a maker that wrote any part of the change;
 5. is an overflow route (`haiku`), unless nothing else in the row is left.
 
@@ -131,7 +131,7 @@ If nothing remains, wait for a running task to finish, or tell the owner which p
 
 ### Councils
 
-The owner starts a council with the [`council`](skills/council/SKILL.md) or [`council-opinion`](skills/council-opinion/SKILL.md) skill. A council uses **every** seat below instead of choosing one route, so pace and task counts do not decide. Section 6 and the quota gate still do.
+The owner starts a council with the [`council`](skills/council/SKILL.md) or [`council-opinion`](skills/council-opinion/SKILL.md) skill. A council uses **every** seat below instead of choosing one route, so pace does not decide. Section 6, the quota gate, and the limit of two running tasks per plan still apply.
 
 | Council | Seats, one per maker |
 |---|---|
@@ -140,7 +140,8 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 
 - **Quota:** check once before each round. Leave out a seat whose plan is blocked, and name it in the report.
 - **Missing review seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The other two have no stand-in. With two seats left, continue only if at least one is from a maker that wrote no part of the change. With one seat, use a normal review.
-- **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. If other tasks run there, wait until they finish. Every other plan keeps the limit of two running tasks, so its seat waits too.
+- **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. This is the only exception to the limit, and only while no other task runs there.
+- **Full plan:** a seat whose plan has no free slot waits. Launch it as soon as a slot is free, and tell the owner that it is waiting. The round ends when every seat has reported.
 - **Opinion seats are helpers.** Their answers are never a main review.
 
 ### Quota gate

@@ -7,13 +7,13 @@ description: Bring an old pull request or branch up to date, or show that it is 
 
 Update the idea, not only the branch. A clean merge does not prove that the change still belongs.
 
-The owner's request allows local work on this branch: merging `origin/main` into it and fixing what that breaks. Pushing follows `AGENTS.md` Section 8. Closing, retargeting, and comments need the owner's OK.
+The owner's request allows local work on this branch: merging `origin/main` into it, fixing what that breaks, and launching the local review. It also allows one task lead in its own worktree if the current checkout is dirty or in use. Pushing follows `AGENTS.md` Section 8. Closing, retargeting, and comments need the owner's OK.
 
 **No rebase of pushed commits.** `AGENTS.md` forbids rewriting pushed history, and the owner's squash merge gives a clean history anyway. If the owner asked for a rebase, say this in one line and merge instead.
 
 ## Check the intent
 
-Use a separate worktree if the current one is dirty or in use. Fetch, and note the PR's head SHA. Read its goal, reviews, and full diff, and what changed on `main` since the branch started:
+If the checkout is dirty or in use, do not switch branches there. Launch a task lead with `isolation: "worktree"`, as `routing.md` describes. Otherwise continue here. Fetch, and note the PR's head SHA. Read its goal, reviews, and full diff, and what changed on `main` since the branch started:
 
 - Is the problem already solved or replaced?
 - Did the interfaces, data formats, or responsibilities change?

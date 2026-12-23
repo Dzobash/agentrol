@@ -80,7 +80,7 @@ Say one of these in your message to the coordinator:
 | **"full send"** or "do this full stop" | The whole task without you: build, review, push, and PR. | PR is ready. You squash and merge |
 | "file a PR" | Pushes the reviewed branch and opens a draft PR. | Draft PR |
 | "babysit the PR" | Watches checks and comments, and fixes real problems. | PR is ready |
-| "modernize #12" | Brings an old PR up to date, or shows that you no longer need it. | Before the push, unless its PR was already approved |
+| "modernize #12" | Brings an old PR up to date, or shows that you no longer need it. | Before the push, unless you already approved opening its PR |
 | "take over #12" | Finishes work that someone else started. | Asks for your OK on the plan |
 | "catch me up" | A 15-second summary of an old thread. | After the summary |
 

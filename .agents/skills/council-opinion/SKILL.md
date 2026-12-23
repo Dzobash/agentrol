@@ -1,6 +1,6 @@
 ---
 name: council-opinion
-description: Ask models from every available maker the same question once, remove weak answers, and give one recommendation. Use when the owner wants a council opinion, several opinions, or "all models" on a question, idea, plan, or decision. Changes nothing. To review and fix a change, use council.
+description: Ask models from every available maker the same question once, remove weak answers, and give one recommendation. Use when the owner says "council opinion" or "small council", or wants several opinions or "all models" on a question, idea, plan, or decision. Changes nothing. To review and fix a change, use council.
 ---
 
 # Council Opinion
@@ -26,7 +26,7 @@ Continue with at least three makers. With fewer, tell the owner and ask. Say in 
 
 ## 3. Ask
 
-Launch all seats together with `delegate_task`: `role: "research"`, `isolation: "shared"`, fresh sessions. Then end your turn. Use the brief template in `routing.md` and give every seat the same task:
+Launch all seats together with `delegate_task`: `role: "research"`, `isolation: "shared"`, fresh sessions. A seat without a free slot follows as soon as it can. Then end your turn. Use the brief template in `routing.md` with the role `helper`, and give every seat the same task:
 
 ```text
 Answer on your own. Read-only: do not edit files, start agents, or contact anyone.

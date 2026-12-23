@@ -263,7 +263,7 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
 ## 9. Project-Specific Rules & Active Gates
 
 - **Repository overview & docs index:** [README.md](README.md), [HOW-TO.md](HOW-TO.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/README.md](docs/README.md), [docs/adr/](docs/adr/README.md), [docs/brand.md](docs/brand.md)
-- **Master copies:** Sections 1–8 of this file and [`.agents/routing.md`](.agents/routing.md) are shared with other projects. Change them here first, and keep them free of anything that belongs to one project.
+- **Master copies:** Sections 1–8 of this file, [`.agents/routing.md`](.agents/routing.md), `.agents/skills/`, and `.claude/skills/` are shared with other projects. Change them here first, and keep them free of anything that belongs to one project.
 - **License:** MIT ([ADR 0003](docs/adr/0003-licence.md))
 - **Verification & test commands (allowed in [Section 1](#1-boundaries)):**
   - Gate: `make check`

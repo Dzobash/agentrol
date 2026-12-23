@@ -142,7 +142,7 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 - **Quota:** check once before each round. Leave out a seat whose plan is blocked, and name it in the report.
 - **Missing core seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The other two have no stand-in. With two core seats left, continue only if at least one is from a maker that wrote no part of the change. With one, use a normal review.
 - **Extra seats** have no stand-in, and the council goes on without a missing one. They never give the main review, whatever their verdict.
-- **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. In a review council, the third Vibe seat waits for a free slot. This is the only exception to the limit, and only while no other task runs there.
+- **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. This is the only exception to the limit, and only while no other task runs there. A review council keeps the normal limit, so its Vibe seats wait until a slot is free.
 - **Full plan:** a seat whose plan has no free slot waits. Launch it as soon as a slot is free, and tell the owner that it is waiting. The round ends when every seat has reported.
 - **Opinion seats are helpers.** Their answers are never a main review.
 

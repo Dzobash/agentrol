@@ -10,7 +10,7 @@ Independent reviewers check one exact commit. You fix what is real and repeat un
 - **Core seats:** three premium models from three makers. They review in every round, and only their verdicts can approve.
 - **Extra seats:** one model from every other available maker. They are there for a different view, not a better one. They cannot approve, but a confirmed finding from them counts like any other.
 
-The owner's request approves these launches and the local fix commits. Run this only as the coordinator, or as a task lead whose brief lists the council and reserves its seats. Any other agent reports back instead.
+The owner's request approves these launches and the local fix commits. Run this only as the coordinator, because only it sees how busy each plan is. If a task lead built the change, it commits, reports back, and stops. The coordinator then takes over the branch, runs the council, and makes the fixes.
 
 ## Prepare
 
@@ -28,15 +28,16 @@ The owner can change the size: "council, only the big three" leaves out the extr
    - the intent in one or two sentences, and what is out of scope
    - "Read-only. Do not start agents. Read the surrounding code. Report real bugs, broken callers, rule violations, and mismatches with the intent. Name code or tests that are not needed. Ask for a new test only if you can name the realistic failure it would catch."
    - the review output format from `AGENTS.md` Section 7, and the [score](#scores) table with "Add the line `Score: <n>/10`, and name the one change that would raise it most, or `none`."
-3. Never tell a seat what another seat found or answered. The only exception is the check of a disputed finding below.
+3. Never tell a seat what another seat found or answered. The only exceptions are the two checks by a core seat described below.
 4. Check every finding against the files yourself, above all those that only one seat reports. Merge duplicates and note who found what.
-5. Fix the confirmed findings with the smallest change, run `make check`, and commit. Record every rejected or deferred finding with its reason.
+5. Record every rejected or deferred finding with its reason.
+6. If the council is not done and [another round](#how-many-rounds) is allowed, fix the confirmed findings with the smallest change, run `make check`, and commit. Otherwise change nothing, so that the branch stays on the reviewed commit.
 
-**Next rounds:** continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding.
+**Next rounds:** continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat whose maker wrote no part of the change to check that fix, without saying who found the problem.
 
 **Disputed finding:** if you think that a blocking finding of an extra seat is wrong, let a core seat whose maker wrote no part of the change decide. After that seat has reported its own round, ask it whether the problem is real, without saying who found it or what you think.
 
-**Fresh full review:** a high-risk, critical, or security change that was fixed after round 1 needs one more step. When every core seat says `FIX VERIFIED`, launch a new session on an independent premium route for a full review of the final SHA. This does not count as a round. If it finds something blocking, fix that, and let every core seat check the new SHA in a fix review. That extra check does not count as a round either. If every core seat says `FIX VERIFIED`, repeat this step once with another new session. Otherwise ask the owner. If the second fresh review still finds something blocking, ask the owner.
+**Fresh full review:** a high-risk, critical, or security change that was fixed after round 1 needs one more step. When every core seat says `FIX VERIFIED`, no seat has an open blocking finding, and no other round is needed, launch a new session on an independent premium route for a full review of the final SHA. This does not count as a round. If it finds something blocking, fix that, and let every core seat check the new SHA in a fix review. That extra check does not count as a round either. If every core seat says `FIX VERIFIED`, repeat this step once with another new session. Otherwise ask the owner. If the second fresh review still finds something blocking, ask the owner.
 
 ## Scores
 
@@ -60,8 +61,8 @@ Every seat scores the whole change in every round:
 
 **At most five.** Stop as soon as the council is done. The owner can name another limit, such as "council, up to 7 rounds".
 
-- **Rounds 2 and 3** run for confirmed blocking findings, or for a confirmed improvement that a core seat below the target named.
-- **From round 4** only a confirmed blocking finding starts another round. Record the other improvements as deferred.
+- **Rounds 2 and 3** run only for a confirmed blocking finding, or for a confirmed improvement that a core seat below the target named.
+- **Round 4 and later** run only for a confirmed blocking finding. Record other improvements as deferred.
 
 ## Finish
 
@@ -69,7 +70,7 @@ The council is done when all of this is true for one exact SHA:
 
 - No blocking finding is open, and every other finding has a recorded outcome.
 - Every core seat says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that.
-- Every core seat reaches the target score, or the improvement it named is recorded as rejected or deferred.
+- Every core seat reaches the target score, or named no improvement that you could confirm, or its improvement is recorded as rejected or deferred. A missing score does not hold up the council.
 - At least one `APPROVE` comes from a core seat or the fresh full review, from a maker that wrote no part of the change. A seat from an author's maker gives advice, but its approval does not count.
 - For a high-risk, critical, or security change that was fixed after round 1, that `APPROVE` comes from the fresh full review.
 

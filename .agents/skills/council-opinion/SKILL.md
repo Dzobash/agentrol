@@ -62,7 +62,7 @@ Go on after round 1 if the owner said "deep" or named a number of rounds, or if 
 3. Ask: "Which point is wrong or weaker than it looks, and why? What is missing? Give your answer now, and say what changed your mind, if anything did. Agreeing only to agree does not help."
 4. Repeat section 4 for the new points.
 
-**Stop** after a round that brings no new point that matters, or after five rounds in total. Agreement is not the goal: a clear remaining disagreement is a useful result.
+**Stop** after a round that brings no new point that matters, or after five rounds in total, or the number that the owner named. Agreement is not the goal: a clear remaining disagreement is a useful result.
 
 ## 6. Answer
 

@@ -18,7 +18,8 @@ part, because they sometimes bring a different opinion, not because they are bet
   finding.
 - **Every seat gives a score out of 10** with a fixed meaning. The target is 8 from each core seat.
   The verdict decides, and a low score counts only with a named improvement that can be confirmed.
-- **At most five rounds.** From round 4, only a confirmed blocking finding starts another one.
+- **At most five rounds.** Round 4 and later run only for a confirmed blocking finding.
+- **Only the coordinator runs a council,** because only it sees how busy each plan is.
 - **An opinion council can discuss a hard question** in up to five rounds. It stops when no new
   point comes up.
 

@@ -146,7 +146,7 @@ For reviews, "council, only the big three" saves quota, "council 9" asks for a s
 
 **When you dictate,** prefer "full send". "Full stop" can look like punctuation, so the coordinator may ask what you meant.
 
-Meta's and xAI's models join an opinion only when everything they can reach is public.
+Meta's and xAI's models join a council only when everything they can reach is public.
 
 ## How reviews work
 

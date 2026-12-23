@@ -27,8 +27,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   remembered when a source stops answering.
 - Logo, colours, and brand guide.
 - `make check`, and Git hooks that look for private data in every commit and push.
-- The private-data check also refuses USB device ids, and port examples that look like one, because
-  the checks of the sister projects do.
+- `make check` also refuses a shared file with a device id, or a port example that looks like one,
+  because the hooks of the sister projects would block the copy.
 - A list of [known gaps](docs/known-gaps.md).
 - An investigation of a [Kimi subscription](docs/investigations/kimi-subscription.md), with the
   conclusion not to add one now.

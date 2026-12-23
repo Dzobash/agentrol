@@ -214,7 +214,7 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 - [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents still use Grok only for public material.
 - [ ] **Old skills:** remove personal copies of the tstack skills. In Claude Code a personal skill wins over the project's skill with the same name, and the old `full-send` merges by itself.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
-- [ ] **Quota check:** it refuses new work on a subscription that is too low. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex and Mistral Vibe, as [this table](.agents/hooks/README.md) shows, in every project. Until then these two skip it.
+- [ ] **Quota check:** it refuses new work on a subscription that is too low. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex and Mistral Vibe, as [this table](.agents/hooks/README.md) shows, in the main folder of every project. Until then these two skip it.
 
 ## Use these files in another project
 

@@ -6,10 +6,12 @@
 |---|---|---|---|
 | Claude | `.claude/settings.json` | Nothing | Yes, a message to a thread and a built-in sub-agent |
 | Gemini (Antigravity) | `.agents/hooks.json` | Nothing | Yes, a message to a thread |
-| Codex | `.codex/hooks.json` | Open `codex` in the project, type `/hooks`, and trust `quota-start.sh`. Repeat this when the entry changes. Until then Codex skips the check | Not yet |
-| Mistral Vibe | `.vibe/hooks.toml` | Open `vibe` in the project and trust the folder. Until then Vibe skips the check | Not yet |
-| Grok (Cursor) | `.cursor/hooks.json` | Unknown | Not yet |
+| Codex | `.codex/hooks.json` | Open `codex` in the main project folder, type `/hooks`, and trust `quota-start.sh`. Repeat this when the entry changes. Until then Codex skips the check | **No.** In a worktree, Codex reads this file from the main project folder, so it works at the earliest after the merge |
+| Mistral Vibe | `.vibe/hooks.toml` | Open `vibe` in the project and trust the folder. Until then Vibe skips the check | **No.** T3 Code does not show when Vibe [skips the settings of a folder](https://github.com/pingdotgg/t3code/issues/60088) |
+| Grok (Cursor) | `.cursor/hooks.json` | Unknown | Not tested |
 | Muse | None yet | | No, so only the written rule counts there |
+
+Where the last column does not say yes, only the written rule counts.
 
 **It covers** new threads, delegated tasks, messages to threads, a switch to another subscription, scheduled tasks when they are saved or run by hand, and the built-in sub-agents of each tool.
 

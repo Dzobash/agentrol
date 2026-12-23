@@ -47,6 +47,8 @@ down, so more text alone does not prevent it.
   is not covered until someone adds it. The first live test already found one: T3 Code gives some
   agents a wrapper named `tool_call`.
 - Codex and Mistral Vibe skip the check without a warning in T3 Code until the owner has trusted it.
+  In a worktree, Codex reads the settings from the main project folder, so a change to them counts
+  only after the merge. On 2026-12-23 neither tool had refused a real start yet.
 - An agent can still write a false `FOLLOW-UP:` line, but only when no other subscription is free,
   and the owner can see it in the log.
 - The check cannot see a new task that an agent does itself, a scheduled task when it fires, or an

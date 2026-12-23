@@ -10,11 +10,16 @@ check-docs: ## Links, private data, logo files, and the tests of the checks
 check-tool: ## Quota tool: gofmt, vet, and tests
 	$(MAKE) --no-print-directory -C tools/t3-quota-mcp vet test
 
+# The shell reads these values from the environment, so it never runs their content as code.
+# Make would expand a dollar sign itself, so it is refused.
+export TO REF SKILLS
+no_dollar = $(if $(findstring $$,$(value TO)$(value REF)$(value SKILLS)),$(error TO, REF and SKILLS may not contain a dollar sign))
+
 copy: ## Copy the shared files into another project: make copy TO=<folder> [SKILLS=links|copies] [REF=<commit>]
-	python3 tools/copy_shared.py "$(TO)" --ref "$(or $(REF),origin/main)" $(if $(SKILLS),--skills "$(SKILLS)")
+	$(no_dollar)@python3 tools/copy_shared.py --ref="$${REF:-origin/main}" $${SKILLS:+--skills="$$SKILLS"} -- "$$TO"
 
 copy-try: ## The same in a temporary clone, and run that project's checks there. Changes nothing
-	python3 tools/copy_shared.py "$(TO)" --ref "$(or $(REF),HEAD)" $(if $(SKILLS),--skills "$(SKILLS)") --try
+	$(no_dollar)@python3 tools/copy_shared.py --try --ref="$${REF:-HEAD}" $${SKILLS:+--skills="$$SKILLS"} -- "$$TO"
 
 setup: ## Turn on the Git hooks
 	git config core.hooksPath .githooks

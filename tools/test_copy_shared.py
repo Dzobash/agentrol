@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for tools/copy_shared.py. Uses temporary Git repositories and made-up files."""
 
+import ast
 import contextlib
 import io
 import json
@@ -37,6 +38,7 @@ class CopyTest(unittest.TestCase):
         self.save(self.master)
         self.put(self.project, "AGENTS.md", "# Rules\n\nfirst\n\n" + OWN)
         self.put(self.project, ".agents/skills/wrap-up/SKILL.md", "ours\n")
+        self.put(self.project, ".claude/skills/new/SKILL.md", "ours too\n")
         self.save(self.project)
         git(self.project, "switch", "-c", "sync")
 
@@ -85,6 +87,7 @@ class CopyTest(unittest.TestCase):
                 self.assertEqual(code, 0, out)
                 self.assertEqual((self.project / "AGENTS.md").read_text(), "# Rules\n\nsecond\n\n" + OWN)
                 self.assertEqual((self.project / ".agents/skills/wrap-up/SKILL.md").read_text(), "ours\n")
+                self.assertEqual((self.project / ".claude/skills/new/SKILL.md").read_text(), "ours too\n")
                 for folder in (".agents/skills", ".claude/skills"):
                     self.assertEqual((self.project / folder / "podman/SKILL.md").read_text(), "podman 2\n")
                     self.assertTrue(os.access(self.project / folder / "fresh/run.sh", os.X_OK))
@@ -133,6 +136,7 @@ class CopyTest(unittest.TestCase):
         git(self.project, "switch", "sync")
         outside = self.base / "outside"
         outside.mkdir()
+        shutil.rmtree(self.project / ".claude")
         (self.project / ".claude").symlink_to(outside)
         self.save(self.project)
         self.refused(".claude is a link", "--skills", "links")
@@ -141,6 +145,113 @@ class CopyTest(unittest.TestCase):
     def test_the_master_copy_itself_is_refused(self):
         self.project = self.master
         self.refused("master copy itself", "--skills", "links")
+        self.refused("master copy itself", "--skills", "links", "--try")
+
+    def test_wrong_kinds_of_files_stop_the_copy_before_it_writes(self):
+        outside = self.base / "outside.txt"
+        record, table = copy_shared.RECORD, ".agents/skills/README.md"
+        cases = {
+            "record links outside": (record, lambda p: p.symlink_to(outside)),
+            "record is a folder": (record, lambda p: self.put(p, "x", "x")),
+            "record of another tool": (record, lambda p: p.write_text("{}")),
+            "table is a broken link": (table, lambda p: p.symlink_to(outside)),
+            "table is a folder": (table, lambda p: self.put(p, "x", "x")),
+            "routing is a folder": (".agents/routing.md", lambda p: self.put(p, "x", "x")),
+            "skill file is an empty folder": (".agents/skills/podman/SKILL.md", lambda p: p.mkdir()),
+            "links folder is a file": (".claude/skills", lambda p: p.write_text("x")),
+            "links parent is a file": (".claude", lambda p: p.write_text("x")),
+        }
+        for title, (name, make) in cases.items():
+            with self.subTest(title):
+                self.setUp()
+                outside = self.base / "outside.txt"
+                path = self.project / name
+                if name.startswith(".claude"):
+                    shutil.rmtree(self.project / ".claude")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                make(path)
+                if git(self.project, "status", "--porcelain").stdout:  # Git does not see an empty folder.
+                    self.save(self.project)
+                self.refused(name, "--skills", "links")
+                self.assertFalse(outside.exists())
+                self.assertIn("first", (self.project / "AGENTS.md").read_text())
+
+    def test_a_detached_checkout_is_refused_but_a_worktree_works(self):
+        git(self.project, "switch", "--detach")
+        self.refused("no branch", "--skills", "links")
+        git(self.project, "worktree", "add", "-b", "other", str(self.base / "tree"))
+        self.project = self.base / "tree"
+        code, out = self.copy("--skills", "links")
+        self.assertEqual(code, 0, out)
+
+    def test_unusual_file_names_are_recognised(self):
+        for name in ('.agents/skills/q"s/SKILL.md', ".agents/skills/podman/a\tb\u00e4.md",
+                     ".agents/skills/podman/.claude/skills/nested.md"):
+            self.put(self.master, name, "odd 1\n")
+        self.save(self.master)
+        self.put(self.project, '.agents/skills/q"s/SKILL.md', "ours\n")
+        self.save(self.project)
+        self.refused('q"s', "--skills", "copies")
+        git(self.project, "rm", "-rq", '.agents/skills/q"s')
+        self.save(self.project)
+        self.first_copy("copies")
+        self.update_master()
+        code, out = self.copy()
+        self.assertEqual(code, 0, out)
+
+    def test_the_mode_is_remembered_and_a_mix_needs_a_choice(self):
+        self.first_copy("copies")
+        shutil.rmtree(self.project / ".claude")
+        self.save(self.project)
+        code, out = self.copy()
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.project / ".claude/skills/podman").is_symlink())
+        shutil.rmtree(self.project / ".claude/skills/podman")
+        (self.project / ".claude/skills/podman").symlink_to("../../.agents/skills/podman")
+        (self.project / copy_shared.RECORD).unlink()
+        self.save(self.project)
+        self.refused("both links and copies")
+
+    def test_a_hard_link_to_another_place_is_not_written_through(self):
+        self.first_copy("copies")
+        outside = self.base / "outside.md"
+        os.link(self.project / ".agents/routing.md", outside)
+        self.put(self.master, ".agents/routing.md", "routes 2\n")
+        self.save(self.master)
+        self.assertEqual(self.copy()[0], 0)
+        self.assertEqual(outside.read_text(), "routes 1\n")
+
+    def test_a_trial_works_with_its_own_branch_name_and_tracked_tools(self):
+        self.put(self.project, ".tools/scan", "tracked\n")
+        self.put(self.project, "Makefile", "check:\n\t@test -f .tools/scan\n")
+        self.save(self.project)
+        git(self.project, "switch", "-c", "copy-try")
+        code, out = self.copy("--skills", "links", "--try")
+        self.assertEqual(code, 0, out)
+
+    def test_make_never_runs_or_changes_the_values(self):
+        makefile = Path(copy_shared.__file__).resolve().parent.parent / "Makefile"
+        (self.master / "tools").mkdir()
+        self.put(self.master, "tools/copy_shared.py", "import sys\nprint(sys.argv[1:])\n")
+        shutil.copy(makefile, self.master / "Makefile")
+        marker = self.base / "marker"
+        for value in (f"`touch {marker}`", f"$(shell touch {marker})", "/tmp/project$1", f"\";touch {marker};\"", "-dash", "a b'\"c", ""):
+            for target in ("copy", "copy-try"):
+                with self.subTest(value=value, target=target):
+                    result = run("make", "--no-print-directory", "-C", str(self.master), target, "TO=" + value, "REF=" + (value or "x"))
+                    self.assertFalse(marker.exists())
+                    if "$" in value:
+                        self.assertIn("dollar sign", result.stderr)
+                        continue
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    sent = ast.literal_eval(result.stdout)
+                    self.assertEqual(sent[-2:], ["--", value])
+                    self.assertIn("--ref=" + (value or "x"), sent)
+
+    def test_a_missing_project_is_refused(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(copy_shared.main([""]), 1)
+        self.assertIn("name the project folder", out.getvalue())
 
     def test_only_committed_files_of_the_master_are_copied(self):
         self.put(self.master, ".agents/routing.md", "not committed\n")
@@ -158,6 +269,7 @@ class CopyTest(unittest.TestCase):
                 result = run("python3", str(self.master / "tools" / script.name), str(self.project),
                              "--ref", "main", "--skills", "links", "--try")
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertIn("checks " + ("FAILED" if expected else "passed"), result.stdout)
                 self.assertEqual(git(self.project, "status", "--porcelain").stdout, "")
                 self.assertFalse((self.project / ".agents/routing.md").exists())
 

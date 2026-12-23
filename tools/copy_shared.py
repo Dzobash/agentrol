@@ -58,7 +58,7 @@ class Master:
 
     def __init__(self, root: Path, ref: str):
         self.root = root
-        self.commit = git(root, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+        self.commit = git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
         self.files: dict[str, tuple[bytes, bool]] = {}
         for entry in git(root, "ls-tree", "-r", "-z", self.commit, "--", *SHARED).split(b"\0"):
             if not entry:
@@ -70,12 +70,12 @@ class Master:
             self.files[name.decode()] = (git(root, "cat-file", "blob", sha), mode == "100755")
         self.agents, _ = split_agents(self.files.pop("AGENTS.md", (b"", False))[0], "the master copy")
         self.known: dict[str, set[str]] = {}
-        history = git(root, "-c", "core.quotePath=false", "log", "--full-history", "-m", "--root", "--raw", "--no-abbrev",
-                      "--no-renames", "--format=", self.commit, "--", *SHARED).decode()
-        for line in history.splitlines():
-            meta, _, name = line.partition("\t")
-            if name and meta.split()[4] != "D":
-                self.known.setdefault(name, set()).add(meta.split()[3])
+        history = git(root, "log", "--full-history", "-m", "--root", "--raw", "-z", "--no-abbrev",
+                      "--no-renames", "--format=", self.commit, "--", *SHARED).split(b"\0")
+        for meta, name in zip(history, history[1:]):
+            field = meta.decode(errors="replace").split()
+            if len(field) == 5 and field[0].startswith(":") and field[1] in ("100644", "100755"):
+                self.known.setdefault(os.fsdecode(name), set()).add(field[3])
         self.skills = {n.split("/")[2] for n in self.files if n.startswith(SKILLS) and n.count("/") > 2}
         self.old_skills = {n.split("/")[2] for n in self.known if n.startswith(SKILLS) and n.count("/") > 2}
 
@@ -97,16 +97,20 @@ def files_below(folder: Path) -> list[Path]:
     return found
 
 
-def check_project(project: Path, root: Path) -> None:
-    top = Path(git(project, "rev-parse", "--show-toplevel").decode().strip())
+def check_not_master(project: Path, root: Path) -> None:
+    top = Path(os.fsdecode(git(project, "rev-parse", "--show-toplevel")).rstrip("\n"))
     if top.resolve() != project:
         raise Stop("the project path must be the top folder of a Git checkout")
-    common = [Path(git(p, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()) for p in (project, root)]
+    common = [Path(os.fsdecode(git(p, "rev-parse", "--path-format=absolute", "--git-common-dir")).rstrip("\n")) for p in (project, root)]
     if common[0].resolve() == common[1].resolve():
         raise Stop("the project is the master copy itself")
+
+
+def check_project(project: Path, root: Path) -> None:
+    check_not_master(project, root)
     branch = git(project, "branch", "--show-current").decode().strip()
-    if branch in ("main", "master"):
-        raise Stop(f"the project is on {branch}. Create a branch first")
+    if branch in ("", "main", "master"):
+        raise Stop(f"the project is on {branch or 'no branch'}. Create a branch first")
     for name in ("AGENTS.md", ".agents", ".agents/routing.md", ".agents/skills", ".claude", LINKS):
         if (project / name).is_symlink():
             raise Stop(f"{name} is a link in the project")
@@ -114,11 +118,27 @@ def check_project(project: Path, root: Path) -> None:
         raise Stop("the project has uncommitted or ignored files in the shared places")
 
 
+def check_targets(project: Path, names: list[str]) -> None:
+    """Every place to write must be free or a regular file, in real folders of this project.
+    A name that ends with "/" is a folder."""
+    for name in names:
+        path = project / name
+        places = [path, *path.parents] if name.endswith("/") else list(path.parents)
+        for folder in places[:name.count("/")]:
+            where = folder.relative_to(project).as_posix()
+            if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+                raise Stop(f"{where} is not a normal folder in the project")
+            if os.path.lexists(folder / ".git"):
+                raise Stop(f"{where} is another Git repository")
+        if not name.endswith("/") and (path.is_symlink() or (path.exists() and not path.is_file())):
+            raise Stop(f"{name} is not a normal file in the project")
+
+
 def find_changes(master: Master, project: Path) -> tuple[list[str], list[Path]]:
     """Return shared files the project changed itself, and old shared files to remove."""
     changed, old = [], []
     routing = project / ".agents/routing.md"
-    found = [routing] if routing.exists() else []
+    found = [routing] if os.path.lexists(routing) else []
     for folder in (SKILLS, LINKS + "/"):
         for skill in master.old_skills:
             place = project / folder / skill
@@ -131,11 +151,11 @@ def find_changes(master: Master, project: Path) -> tuple[list[str], list[Path]]:
                 found += files_below(place)
             elif place.exists():
                 changed.append(folder + skill)
-    found += [p for n in master.known if n.startswith(SKILLS) and n.count("/") == 2 and (p := project / n).is_file()]
+    found += [p for n in master.known if n.startswith(SKILLS) and n.count("/") == 2 and os.path.lexists(p := project / n)]
     for path in found:
         name = path.relative_to(project).as_posix()
-        source = name.replace(LINKS + "/", SKILLS, 1)
-        if path.is_symlink() or blob_id(path.read_bytes()) not in master.known.get(source, ()):
+        source = SKILLS + name[len(LINKS) + 1:] if name.startswith(LINKS + "/") else name
+        if path.is_symlink() or not path.is_file() or blob_id(path.read_bytes()) not in master.known.get(source, ()):
             changed.append(name)
         elif source not in master.files:
             old.append(path)
@@ -143,18 +163,31 @@ def find_changes(master: Master, project: Path) -> tuple[list[str], list[Path]]:
 
 
 def skills_mode(project: Path, master: Master, wanted: str | None) -> str:
-    if wanted:
-        return wanted
-    places = [project / LINKS / skill for skill in master.old_skills]
-    if any(p.is_dir() and not p.is_symlink() for p in places):
-        return "copies"
-    if any(p.is_symlink() for p in places):
-        return "links"
+    """The wanted mode, else the recorded one, else what the project has now."""
+    recorded = None
+    if os.path.lexists(project / RECORD):
+        check_targets(project, [RECORD])
+        try:
+            data = json.loads((project / RECORD).read_bytes())
+        except ValueError:
+            data = None
+        recorded = data.get("claude_skills") if isinstance(data, dict) and data.get("source") == "agentrol" else None
+        if recorded not in ("links", "copies"):
+            raise Stop(f"{RECORD} was not written by this command")
+    if wanted or recorded:
+        return wanted or recorded
+    places = [project / LINKS / skill for skill in master.old_skills if os.path.lexists(project / LINKS / skill)]
+    found = {"links" if p.is_symlink() else "copies" for p in places}
+    if len(found) == 1:
+        return found.pop()
+    if found:
+        raise Stop("the project has both links and copies. Choose --skills links or --skills copies")
     raise Stop("the project has no shared skills yet. Choose --skills links, or copies if its checks refuse links")
 
 
 def write(path: Path, data: bytes, executable: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)  # A new file, so that a hard link to another place is never written through.
     path.write_bytes(data)
     path.chmod(0o755 if executable else 0o644)
 
@@ -172,11 +205,14 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
     if changed:
         raise Stop("the project changed shared files itself. Move these changes to the master copy first:\n  " + "\n  ".join(changed))
     mode = skills_mode(project, master, wanted)
+    # The skill folders in .claude/skills/ are replaced as a whole. find_changes() has checked their content.
+    check_targets(project, ["AGENTS.md", *master.files, RECORD, LINKS + "/"])
 
+    # From here on, files change.
     for path in old:
         path.unlink()
         for parent in path.parents:
-            if parent in (project / SKILLS, project / LINKS) or any(parent.iterdir()):
+            if not {project / SKILLS, project / LINKS} & set(parent.parents) or any(parent.iterdir()):
                 break
             parent.rmdir()
     write(agents, master.agents + own, os.access(agents, os.X_OK))
@@ -202,13 +238,16 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
 
 def try_copy(master: Master, project: Path, wanted: str | None) -> int:
     """Copy into a temporary clone of the project's current commit and run its checks there."""
+    check_not_master(project, master.root)
     with tempfile.TemporaryDirectory(prefix="copy-try-") as folder:
         clone = Path(folder).resolve() / project.name
-        git(project, "clone", "--quiet", "--no-hardlinks", str(project), str(clone))
-        git(clone, "switch", "--quiet", "-c", "copy-try")
+        git(project, "clone", "--quiet", "--no-hardlinks", "--", str(project), str(clone))
+        git(clone, "switch", "--quiet", "-C", "copy-try")
         print(copy(master, clone, wanted))
         git(clone, "add", "-A")
-        if (project / ".tools").is_dir():  # Checked scanners that a project installs for itself, not in Git.
+        tools = project / ".tools"  # Checked scanners that a project installs for itself, usually not in Git.
+        if tools.is_dir() and not tools.is_symlink():
+            shutil.rmtree(clone / ".tools", ignore_errors=True)
             shutil.copytree(project / ".tools", clone / ".tools", symlinks=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "MAKE", "MFLAGS"))}
         result = subprocess.run(["make", "check"], cwd=clone, env=env).returncode
@@ -218,13 +257,15 @@ def try_copy(master: Master, project: Path, wanted: str | None) -> int:
 
 def main(args: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Copy the shared agent files into another project.")
-    parser.add_argument("project", type=Path)
+    parser.add_argument("project")
     parser.add_argument("--ref", default="origin/main")
     parser.add_argument("--skills", choices=("links", "copies"))
     parser.add_argument("--try", dest="trial", action="store_true")
     options = parser.parse_args(args)
     try:
-        project = options.project.expanduser().resolve()
+        if not options.project:
+            raise Stop("name the project folder, for example TO=~/path/to/project")
+        project = Path(options.project).expanduser().resolve()
         if not project.is_dir():
             raise Stop("the project folder does not exist")
         master = Master(ROOT, options.ref)
@@ -234,6 +275,9 @@ def main(args: list[str]) -> int:
         print("Nothing is committed. Look at the changes, run the project's checks, and get a review.")
     except Stop as reason:
         print(f"stopped, nothing was copied: {reason}")
+        return 1
+    except OSError as error:
+        print(f"FAILED while copying: {error}. Look at 'git status' in the project before you go on")
         return 1
     return 0
 

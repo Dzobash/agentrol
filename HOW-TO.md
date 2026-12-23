@@ -219,7 +219,7 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 
 This repository is the master copy. Make changes here first, then copy them out. Agents need your OK for this, because it touches another project.
 
-**Before you merge a change to the shared files,** try it on each project. This works in a temporary copy, runs that project's own checks, and changes nothing:
+**Before you merge a change to the shared files,** try it on each project. This works in a temporary copy, runs that project's own checks, and changes nothing in the project. The checks run on your computer, so use it only for your own projects:
 
 ```bash
 make copy-try TO=~/path/to/project

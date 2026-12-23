@@ -2,6 +2,10 @@
 
 Ready-made ways of working that the owner starts with a short phrase. [`AGENTS.md`](../../AGENTS.md) and [`routing.md`](../routing.md) govern every skill. If a skill and those files disagree, those files win.
 
+**Commands** start only when the owner asks for them. **Guides** explain how to do a kind of work. An agent may also open a guide by itself when its task is about that topic, but a guide never gives permission for anything.
+
+## Commands
+
 | Skill | The owner says | Result |
 |---|---|---|
 | [council](council/SKILL.md) | "council" | Three makers review a change, and it is fixed until they agree |
@@ -13,8 +17,29 @@ Ready-made ways of working that the owner starts with a short phrase. [`AGENTS.m
 | [modernize](modernize/SKILL.md) | "modernize" | An old PR is updated, or found to be unneeded |
 | [takeover](takeover/SKILL.md) | "take over" | Someone else's unfinished work is completed |
 | [catch-up](catch-up/SKILL.md) | "catch me up" | A short summary of an old thread and its next step |
-| [leaving-pr-comments](leaving-pr-comments/SKILL.md) | (used by other skills) | The format for comments on GitHub |
+| [grill-me](grill-me/SKILL.md) | "grill me" | Questions until a plan is clear, then a summary to confirm |
+| [prototype](prototype/SKILL.md) | "prototype" | A throwaway version that answers one design question |
+| [wizard](wizard/SKILL.md) | "wizard" | A script that leads the owner through setup only they can do |
+| [how](how/SKILL.md) | "explain how X works" | A one-page explanation, with weak points if asked |
+| [wait-what](wait-what/SKILL.md) | "wait, what?" | The last message again in simpler words |
+| [retro](retro/SKILL.md) | "retro" | Up to five improvements learned from this thread |
+
+## Guides
+
+| Skill | Topic | The owner can also say |
+|---|---|---|
+| [diagnose](diagnose/SKILL.md) | Hard bugs and slowdowns | "diagnose this" |
+| [accessibility-engineering](accessibility-engineering/SKILL.md) | Keyboard, screen reader, contrast | "check accessibility" |
+| [podman](podman/SKILL.md) | Services in rootless containers | "set this up with Podman" |
+| [secure-ci](secure-ci/SKILL.md) | GitHub Actions | "is my CI safe?" |
+| [backup-restore](backup-restore/SKILL.md) | Backups that can really be restored | "check my backups" |
+| [incident](incident/SKILL.md) | Service down, or a break-in | "incident", "it's down" |
+| [writing-for-agents](writing-for-agents/SKILL.md) | Rules and skills | "improve this skill" |
+| [leaving-pr-comments](leaving-pr-comments/SKILL.md) | The format for comments on GitHub | (used by other skills) |
+
+## Setup and sources
+
 
 Codex and Antigravity read this folder directly. Claude Code reads the links in `.claude/skills/`, one for each skill. After adding a skill, add its link: `ln -s ../../.agents/skills/<name> .claude/skills/<name>`.
 
-Adapted from [tstack](https://github.com/t3dotgg/tstack) at commit `b4260d8`, under its [MIT licence](LICENSE-tstack). `council-opinion` is new.
+Many skills are adapted from other projects under the MIT licence. The [third-party notices](LICENSE-third-party.md) name each source and author.

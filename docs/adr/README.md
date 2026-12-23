@@ -11,3 +11,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0003](0003-licence.md) | MIT licence | Accepted |
 | [0004](0004-quota-tool-dependencies.md) | Quota tool SQLite dependency | Accepted |
 | [0005](0005-shared-skills.md) | Shared skills based on tstack | Accepted |
+| [0006](0006-more-skills-and-guides.md) | More skills, guides, and suggestions | Proposed |

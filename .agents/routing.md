@@ -100,7 +100,7 @@ Owner
 - **Task lead:** owns one task and one branch until a review says `APPROVE`. It normally builds the change itself, so it already knows the code when fixes are needed. It launches the reviewer.
 - **Builder:** writes one bounded part, such as tests or a small fix, in the lead's worktree. The lead edits nothing while the builder runs, then checks the result and commits it with the builder's trailer. One builder at a time.
 - **Reviewer and helper:** read-only, one job each.
-- **Depth limit:** builders, reviewers, and helpers never launch agents. Nothing goes deeper than coordinator → lead → builder, reviewer, or helper.
+- **Depth limit:** builders and helpers never start agents. A reviewer may start read-only helpers for its own review, on the plan it runs on, and they start none. It checks their results itself and gives one verdict. The [quota gate](#quota-gate) and [Section 6](#6-hard-rules) apply to them too.
 
 Every change has a lead and a review. Read-only work needs only a helper.
 
@@ -139,7 +139,7 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 | Review (`council`), extra seats | `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `ember@high`, `grok@medium` |
 | Opinion (`council-opinion`) | `opus@medium`, `astra@medium`, `neon@medium`, `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `ember@high`, `grok@medium` |
 
-- **Quota:** check once before each round. Leave out a seat whose plan is blocked, and name it in the report.
+- **Quota:** check before each round, and again before a seat that starts later. Leave out a seat whose plan is blocked, and name it in the report.
 - **Missing core seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The other two have no stand-in. With two core seats left, continue only if at least one is from a maker that wrote no part of the change. With one, use a normal review.
 - **Extra seats** have no stand-in, and the council goes on without a missing one. They never give the main review, whatever their verdict.
 - **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. This is the only exception to the limit, and only while no other task runs there. A review council keeps the normal limit, so its Vibe seats wait until a slot is free.
@@ -173,13 +173,35 @@ Before launching a lead, builder, reviewer, or helper, look the task up here and
 
 ### Quota gate
 
-Coordinators and task leads call the `t3-agent-quotas` tool `check_dispatch_eligibility` with its default thresholds: more than **15% of the 5-hour window** and more than **10% of the weekly window** must be left.
+**Work starts only on a plan with more than 15% of its 5-hour window and more than 10% of its week left.** This holds for everyone who starts work, on any plan, and there is no "just this once".
 
-- Check before every launch, and before the coordinator starts any new task of its own, however small. While the coordinator is working, check again about every 5 minutes. A result is valid for 5 minutes. Never use `sleep` or a timer only to recheck.
-- Launch only on targets in `can_start` or `can_start_unknown_quota`. Never launch on a `blocked` target before its `eligible_again_at`. If that time is `null`, report it as unknown and check again before launching.
-- `weekly_pace` is weekly % left minus % of the week left. Positive means quota would go unused, negative means it runs out early. It never blocks.
-- Never stop a running task because of quota.
-- **If the tool is missing or fails, launch nothing.** Ask the owner for the limits T3 shows, and use only the plans they confirm.
+| This is a start | This is not a start |
+|---|---|
+| A sub-agent, a delegated task, or a new thread | Going on with work that has started, even when its plan falls below the limit |
+| A new task or a new PR for a thread that already exists | A follow-up of the task that already runs in that thread, such as a fix for a review finding |
+| Each new task the coordinator does itself, however small | Reading, waiting, and stopping |
+
+**Before each start:**
+
+1. Call the `t3-agent-quotas` tool `check_dispatch_eligibility` with its default limits and `detail: true`. Do not reuse an earlier result. Never use `sleep` or a timer only to recheck.
+2. Compare the plans again as [Choosing a plan](#choosing-a-plan) describes. This includes every review round.
+3. Use only a target in `can_start` or `can_start_unknown_quota`.
+4. Write one line that the owner can see: `Start: <task> on <plan> (<n>% of 5 hours, <n>% of the week left), because <reason>. Blocked: <plans, or none>.` A lead puts these lines in its report.
+
+**If the plan is too low,** use another plan that this file allows, or wait and tell the owner when it is free again (`eligible_again_at`, or "unknown" if it is `null`).
+
+- **A follow-up for a thread on that plan** goes to another allowed plan too, with the branch, the SHA, and the open findings in the brief. The old thread then changes nothing more on that branch. Only if no other plan is free, send it to the old thread, with `FOLLOW-UP: <the task that runs there>` as its first line.
+- **To stop a thread,** use T3's own stop, or a short message that starts with `STOP`. That always works.
+- **Never stop, pause, or interrupt running work because of quota.**
+
+**The quota check enforces this.** It runs before the tool call, in every agent tool that can do so ([which ones](hooks/README.md)), and refuses a start on a plan that is too low.
+
+- A refusal is final. Do what it says, and never look for another way to start the same work on that plan, such as a shell command.
+- If the data is missing or more than 60 minutes old, it also refuses. Send exactly the text it gives you to a small model on that plan, which refreshes the data. Then check again.
+- It cannot see a new task that an agent does itself, nor a scheduled task when it fires. There the rule counts alone, so the prompt of a scheduled task begins with the quota check.
+- **If the quota tool is missing or fails, start nothing.** Ask the owner to repair it.
+
+`weekly_pace` is weekly % left minus % of the week left. Positive means quota would go unused, negative means it runs out early. It never blocks.
 
 ### Coordinator stop
 
@@ -196,7 +218,7 @@ When the **main coordinator's own** plan appears in `blocked`, the coordinator:
 
 **If the old coordinator cannot finish this,** for example because its plan is completely empty, the owner can start the new thread early with the same file. Before it reads or waits for any listed child, the new coordinator checks that child in T3's own data, not in the handoff file: `t3_thread_list` with `includeSubagents: true` (all pages) shows each thread's project and `parentThreadId` without opening messages. The child must be in this project, and its parent must be the old coordinator or a lead whose own parent is the old coordinator. The old coordinator is the one thread, started by the owner, that is the parent of all directly launched children. If any of this cannot be confirmed, it does not open that thread and asks the owner. It then reads each missing result directly from the child's thread with `t3_thread_read`. If a child or its reviewer is still running, it waits with `t3_thread_wait` and `untilDelegatedWorkSettled: true`, and launches nothing until all have finished. It never edits the handoff file, and the old coordinator does nothing more than step 3 allows.
 
-A **task lead** never does this. If its own plan is blocked, it finishes its task. If its reserved review plan is blocked or failing, it commits, ends its turn, and reports the SHA, `Review: NOT RUN`, the reason, and `eligible_again_at` (or "unknown"). The active coordinator then reserves another plan and continues the same lead with `t3_thread_send`, or launches the review itself.
+A **task lead** never does this. If its own plan is blocked, it finishes its task. If its reserved review plan is blocked or failing, it commits, ends its turn, and reports the SHA, `Review: NOT RUN`, the reason, and `eligible_again_at` (or "unknown"). The active coordinator then reserves another plan and continues the same lead with `t3_thread_send` if the [quota gate](#quota-gate) allows it, or starts the review itself.
 
 Also offer a fresh thread after each milestone, or once the thread passes about 150,000 tokens. Every wake-up rereads the whole thread, so long threads burn quota even when little happens.
 
@@ -246,7 +268,7 @@ Start a **separate thread** (`t3_thread_launch`) only when the owner asks for on
   - **High:** architecture, concurrency, lifecycle, permissions, or agent rules.
   - **Critical:** security controls, or a possible irreversible data loss. Critical and security changes also need an independent second opinion.
 - **Establish independence.** The reviewer's maker must differ from the maker of every model that wrote part of the change, regardless of hosting. Native and hosted Claude are both Anthropic. `large4`, `m5-flash`, and `m5-nano` are all Mistral. If only the author's maker is available, use a fresh session with zero chat history and document why. Prefer a third maker for the second opinion, and never show it the first reviewer's findings.
-- **Review one exact commit.** The first round is a full review. Later rounds may be fix reviews, but a high-risk, critical, or security change needs a full review of the final SHA to get `APPROVE`. `AGENTS.md` Section 7 defines both. Name the scope and the starting SHA in the brief. For a fix review, continue the same reviewer thread if possible (`t3_thread_send`), because it already knows the change. Give a full final review to a fresh session. Freeze the branch or review an immutable SHA. Any change starts a new round.
+- **Review one exact commit.** The first round is a full review. Later rounds may be fix reviews, but a high-risk, critical, or security change needs a full review of the final SHA to get `APPROVE`. `AGENTS.md` Section 7 defines both. Name the scope and the starting SHA in the brief. For a fix review, continue the same reviewer thread (`t3_thread_send`) if its plan passes the [quota gate](#quota-gate) and is still among the candidates in [Choosing a plan](#choosing-a-plan), because it already knows the change. Otherwise use another reviewer. Give a full final review to a fresh session. Freeze the branch or review an immutable SHA. Any change starts a new round.
 - **Report and close findings** in the `AGENTS.md` format. `APPROVE` requires zero blocking findings.
 - **Bounded, bulk, and trial routes** never do main reviews.
 

@@ -18,13 +18,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ".agents/skills/"
 LINKS = ".claude/skills"
 RECORD = SKILLS + "shared.json"
-SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills")
+SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills", ".agents/hooks")
+# Settings of the agent tools belong to the project. Only the entry of the quota check is shared (ADR 0009).
+SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json", ".vibe/hooks.toml")
+CHECK_NAME = "quota-start"
+CHECK_SCRIPT = ".agents/hooks/quota-start.sh"
 SECTION_9 = re.compile(rb"^## 9\. ", re.M)
 
 
@@ -61,6 +66,8 @@ class Master:
         self.commit = git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
         self.files: dict[str, tuple[bytes, bool]] = {}
         self.known: dict[str, set[str]] = {}
+        listed = git(root, "ls-tree", "-r", "-z", "--name-only", self.commit, "--", *SETTINGS).split(b"\0")
+        self.settings = {n.decode(): git(root, "cat-file", "blob", f"{self.commit}:{n.decode()}") for n in listed if n}
         for entry in git(root, "ls-tree", "-r", "-z", self.commit, "--", *SHARED).split(b"\0"):
             if not entry:
                 continue
@@ -91,6 +98,64 @@ class Master:
         return False
 
 
+def without_check(value):
+    """Remove the quota check from settings, and every list or group that is empty without it."""
+    if isinstance(value, dict):
+        if any(isinstance(v, str) and CHECK_SCRIPT in v for v in [value.get("command"), *(value.get("args") or [])]):
+            return None
+        kept = {k: without_check(v) for k, v in value.items() if k != CHECK_NAME}
+        return None if any(v is None and value[k] is not None for k, v in kept.items()) else kept
+    if isinstance(value, list):
+        kept = [w for v in value if (w := without_check(v)) is not None or v is None]
+        return None if value and not kept else kept
+    return value
+
+
+def merge_json(own: dict, shared: dict) -> dict:
+    """Add the shared entries behind the project's own ones."""
+    merged = dict(own)
+    for key, value in shared.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge_json(merged[key], value)
+        elif isinstance(value, list) and isinstance(merged.get(key), list):
+            merged[key] = merged[key] + value
+        elif key not in merged:
+            merged[key] = value
+        elif merged[key] != value:
+            raise ValueError(f"'{key}' has another value")
+    return merged
+
+
+def merge_settings(name: str, shared: bytes, own: bytes | None) -> bytes:
+    """The project's settings with the current quota check. Its other settings stay as they are."""
+    if own is None:
+        return shared
+    try:
+        if name.endswith(".toml"):
+            text = own.decode()
+            blocks = re.split(r"(?m)^(?=[ \t]*\[)", text)
+            rest = "".join(b for b in blocks if not (b.lstrip().startswith("[[hooks]]") and CHECK_SCRIPT in b))
+            merged_text = (rest.rstrip() + "\n\n" if rest.strip() else "") + shared.decode()
+            before, after = tomllib.loads(text), tomllib.loads(merged_text)
+            if [h for h in before.pop("hooks", []) if CHECK_SCRIPT not in h.get("command", "")] != after.pop("hooks")[:-1] or before != after:
+                raise ValueError("its hooks cannot be told apart")
+            return merged_text.encode()
+        data = json.loads(own)
+        if not isinstance(data, dict):
+            raise ValueError("it is not an object")
+        cleaned = {}
+        for key, value in data.items():
+            if key == CHECK_NAME:
+                continue
+            if key == "hooks" and isinstance(value, dict):
+                value = {k: w for k, v in value.items() if (w := without_check(v)) is not None}
+            cleaned[key] = value
+        merged = merge_json(cleaned, json.loads(shared))
+        return own if merged == data else (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode()
+    except (ValueError, AttributeError, TypeError) as error:
+        raise Stop(f"cannot add the quota check to {name}: {error}. Add it by hand first") from error
+
+
 def files_below(folder: Path) -> list[Path]:
     """Every file and link below a folder. Links are never followed."""
     found = []
@@ -114,10 +179,11 @@ def check_project(project: Path, root: Path) -> None:
     branch = git(project, "branch", "--show-current").decode().strip()
     if branch in ("", "main", "master"):
         raise Stop(f"the project is on {branch or 'no branch'}. Create a branch first")
-    for name in ("AGENTS.md", ".agents", ".agents/routing.md", ".agents/skills", ".claude", LINKS):
+    folders = sorted({n.split("/")[0] for n in SETTINGS} | {".agents/hooks"})
+    for name in ("AGENTS.md", ".agents/routing.md", ".agents/skills", LINKS, *folders, *SETTINGS):
         if (project / name).is_symlink():
             raise Stop(f"{name} is a link in the project")
-    if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS).strip():
+    if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS, *SETTINGS).strip():
         raise Stop("the project has uncommitted or ignored files in the shared places")
     for entry in git(project, "ls-files", "-s", "-z", "--", "AGENTS.md", ".agents", ".claude").split(b"\0"):
         meta, _, name = entry.partition(b"\t")
@@ -146,8 +212,7 @@ def check_targets(project: Path, names: list[str]) -> None:
 def find_changes(master: Master, project: Path) -> tuple[list[str], list[Path]]:
     """Return shared files the project changed itself, and old shared files to remove."""
     changed, old = [], []
-    routing = project / ".agents/routing.md"
-    found = [routing] if os.path.lexists(routing) else []
+    found = [p for n in master.known if n != "AGENTS.md" and not n.startswith(SKILLS) and os.path.lexists(p := project / n)]
     for folder in (SKILLS, LINKS + "/"):
         for skill in master.old_skills:
             place = project / folder / skill
@@ -215,7 +280,9 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
         raise Stop("the project changed shared files itself. Move these changes to the master copy first:\n  " + "\n  ".join(changed))
     mode = skills_mode(project, master, wanted)
     # The skill folders in .claude/skills/ are replaced as a whole. find_changes() has checked their content.
-    check_targets(project, ["AGENTS.md", *master.files, RECORD, LINKS + "/"])
+    check_targets(project, ["AGENTS.md", *master.files, *master.settings, RECORD, LINKS + "/"])
+    settings = {name: merge_settings(name, data, (project / name).read_bytes() if (project / name).exists() else None)
+                for name, data in master.settings.items()}
 
     # From here on, files change.
     for path in old:
@@ -227,6 +294,8 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
     write(agents, master.agents + own, os.access(agents, os.X_OK))
     for name, (data, executable) in master.files.items():
         write(project / name, data, executable)
+    for name, data in settings.items():
+        write(project / name, data)
     for skill in sorted(master.skills):
         place = project / LINKS / skill
         if place.is_symlink():

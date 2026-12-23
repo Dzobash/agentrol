@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Tests that the settings of each agent tool call the quota check for every start (ADR 0009)."""
+
+import json
+import re
+import subprocess
+import tomllib
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ".agents/hooks/quota-start.sh"
+# T3 Code gives some agent tools only the wrapper tool_call, with the real tool inside.
+T3 = ("delegate_task", "create_threads", "t3_thread_launch", "t3_thread_send", "t3_thread_send_attachments",
+      "t3_thread_configure", "t3_queue", "schedule_task", "run_scheduled_task_now", "tool_call")
+
+
+def load(name):
+    return json.loads((ROOT / name).read_text())
+
+
+class HookTest(unittest.TestCase):
+    def matches(self, matcher, prefixes, own):
+        for name in [p + t for p in prefixes for t in T3] + own:
+            self.assertRegex(name, matcher)
+        for name in ("Bash", "Read", prefixes[0] + "t3_thread_read"):
+            self.assertIsNone(re.search(matcher, name), name)
+
+    def test_claude(self):
+        group, = load(".claude/settings.json")["hooks"]["PreToolUse"]
+        self.matches(group["matcher"], ["mcp__t3-code__"], ["Agent", "Task", "Workflow", "SendMessage", "RemoteTrigger"])
+        self.assertEqual(group["hooks"][0]["onFailure"], "block")
+
+    def test_codex(self):
+        group, = load(".codex/hooks.json")["hooks"]["PreToolUse"]
+        self.matches(group["matcher"], ["mcp__t3_code__", "mcp__t3-code__"], ["spawn_agent", "send_input", "send_message", "followup_task"])
+
+    def test_antigravity(self):
+        group, = load(".agents/hooks.json")["quota-start"]["PreToolUse"]
+        self.matches(group["matcher"], ["mcp_t3-code_"], ["call_mcp_tool", "invoke_subagent", "send_message"])
+
+    def test_cursor(self):
+        hook, = load(".cursor/hooks.json")["hooks"]["preToolUse"]
+        self.matches(hook["matcher"], ["MCP:"], ["Task"])
+        self.assertTrue(hook["failClosed"])
+
+    def test_vibe(self):
+        hook, = tomllib.loads((ROOT / ".vibe/hooks.toml").read_text())["hooks"]
+        self.assertTrue(hook["strict"] and hook["match"].startswith("re:"))
+        self.matches(hook["match"][3:], ["mcp_t3_code."], ["agents_spawn", "agents.spawn", "agents.send_message"])
+
+    def run_script(self, tool, call):
+        # Without a home folder and with a bare PATH, the quota tool cannot be found.
+        done = subprocess.run(["/bin/sh", str(ROOT / SCRIPT), tool], input=json.dumps(call), text=True,
+                              capture_output=True, env={"HOME": "/nonexistent", "PATH": "/usr/bin:/bin"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_a_missing_quota_tool_refuses_starts_and_nothing_else(self):
+        start = {"tool_name": "mcp__t3-code__t3_thread_send", "tool_input": {"threadId": "x", "message": "New task"}}
+        read = {"tool_name": "mcp__t3-code__t3_thread_read", "tool_input": {"threadId": "x"}}
+        for tool in ("claude", "codex", "muse"):
+            self.assertEqual(self.run_script(tool, start)["hookSpecificOutput"]["permissionDecision"], "deny")
+            self.assertEqual(self.run_script(tool, read), {})
+        for tool in ("antigravity", "vibe"):
+            self.assertEqual(self.run_script(tool, start)["decision"], "deny")
+            self.assertEqual(self.run_script(tool, read), {})
+        self.assertEqual(self.run_script("cursor", start)["permission"], "deny")
+        self.assertEqual(self.run_script("cursor", read), {"permission": "allow"})
+
+    def test_a_missing_script_refuses_in_the_tools_that_let_failures_through(self):
+        codex = load(".codex/hooks.json")["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        gemini = load(".agents/hooks.json")["quota-start"]["PreToolUse"][0]["hooks"][0]["command"]
+        # Outside a Git checkout the script is not found.
+        run = lambda c: subprocess.run(["/bin/sh", "-c", c], cwd="/", input="{}", text=True, capture_output=True)
+        self.assertEqual(run(codex).returncode, 2)
+        self.assertEqual(json.loads(run(gemini).stdout)["decision"], "deny")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -148,8 +148,9 @@ Match the plan to the decisions the work needs.
   - **One exception:** a task lead may lend its worktree to one builder at a time (`isolation: "shared"`). The lead edits nothing until the builder has finished.
   - Read-only explorers and reviewers use `isolation: "shared"` (or inspect a fixed commit SHA without editing).
 - **Delegating in T3 Code:**
-  - **Roles:** the **coordinator** (the owner's main thread) plans, launches, and decides. A **task lead** owns one task and branch until its review says `APPROVE`. A **builder** writes one bounded part for a lead. **Reviewers and helpers** are read-only. Only the coordinator and task leads may launch agents, and nothing goes deeper than coordinator → lead → builder, reviewer, or helper.
+  - **Roles:** the **coordinator** (the owner's main thread) plans, launches, and decides. A **task lead** owns one task and branch until its review says `APPROVE`. A **builder** writes one bounded part for a lead. **Reviewers and helpers** are read-only. Only the coordinator and task leads may launch agents, and nothing goes deeper than coordinator → lead → builder, reviewer, or helper. One exception: a reviewer may start read-only helpers for its own review.
   - **Before launching anyone, read [`.agents/routing.md`](.agents/routing.md)** and follow its model IDs, plan choice, quota gate, limits, and brief template.
+  - **Quota:** whoever starts work first checks the subscription that will do it, also for a new task in an existing thread. Work that has started always continues. The [quota gate](.agents/routing.md#quota-gate) has the limits, and a check refuses starts below them.
   - **Approval passes down:** A coordinator's brief is valid authorization for a child agent when it assigns a role and has an `Approved by the owner:` line that quotes the approved plan. The child may then do exactly what that line lists, without asking the owner again.
     - A lead may launch only the builders and reviewers listed there, or a stand-in if the line allows stand-ins from the same routing row.
     - The brief states the execution mode. In `strict` mode, a lead reports back before each launch, and the coordinator asks the owner.
@@ -265,7 +266,7 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
 ## 9. Project-Specific Rules & Active Gates
 
 - **Repository overview & docs index:** [README.md](README.md), [HOW-TO.md](HOW-TO.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/README.md](docs/README.md), [docs/adr/](docs/adr/README.md), [docs/brand.md](docs/brand.md)
-- **Master copies:** Sections 1–8 of this file, [`.agents/routing.md`](.agents/routing.md), `.agents/skills/`, and `.claude/skills/` are shared with other projects. Change them here first, and keep them free of anything that belongs to one project.
+- **Master copies:** Sections 1–8 of this file, [`.agents/routing.md`](.agents/routing.md), `.agents/skills/`, `.agents/hooks/`, `.claude/skills/`, and the quota check in the settings of the agent tools are shared with other projects. Change them here first, and keep them free of anything that belongs to one project.
 - **License:** MIT ([ADR 0003](docs/adr/0003-licence.md))
 - **Verification & test commands (allowed in [Section 1](#1-boundaries)):**
   - Gate: `make check`

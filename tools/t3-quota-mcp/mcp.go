@@ -110,8 +110,8 @@ func mcpTools() []any {
 
 // mcpInstructions is sent in the initialize result; MCP clients show it to
 // every agent that has these tools.
-const mcpInstructions = "Quota gate for orchestrating agents. Before assigning a NEW task to a provider " +
-	"(and about every 5 minutes while orchestrating), call check_dispatch_eligibility. " +
+const mcpInstructions = "Quota gate for every agent that starts work. Right before each start, " +
+	"call check_dispatch_eligibility. A NEW task for an existing thread is a start too. " +
 	"Only start new tasks on targets listed in can_start or can_start_unknown_quota; both are eligible. " +
 	"The gate only filters: your project's own routing order still decides among eligible targets. " +
 	"Prefer can_start, and more headroom (can_start is sorted best first), only between otherwise equal options. " +

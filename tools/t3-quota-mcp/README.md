@@ -78,6 +78,7 @@ The binary is self-contained, so you can copy it to any machine with the same OS
 | `--weekly-min N` | `10` | `--dispatch`: new tasks need more than N % left in the weekly window |
 | `--detail` | off | `--dispatch`: include per-target windows |
 | `--no-live-probe` | off | Strictly offline (CLI and `--mcp`): never runs `agy`/`codex`/`muse`, even if a request asks for it |
+| `--start-check TOOL` | off | Run as a hook before a tool call of `claude`, `codex`, `antigravity`, `vibe`, `cursor` or `muse` (see below) |
 | `--compact` | off | Single-line JSON |
 | `--mcp` | off | Run the MCP stdio server |
 | `--version` | – | Print the version |
@@ -120,6 +121,15 @@ per-target windows and the rule text.
 
 The MCP server also sends these rules as `instructions` in its `initialize` reply, so clients that
 support it show them to every agent that has the tools.
+
+### Start check (`--start-check`)
+
+The agent tools run this before a tool call. It reads the call as JSON from stdin, and answers in the format of
+that agent tool. A call that would start work on a target that is blocked, unknown, or whose data is missing or more than 60 minutes
+old is refused. The thread's subscription comes from `statev2.sqlite`. It always exits 0 with an
+answer, because some agent tools let the call through when a hook fails. Refusals and used
+exceptions go to `starts.log` next to the quota cache, without task texts. See
+[ADR 0009](../../docs/adr/0009-quota-check-before-a-start.md) and the [setup](../../.agents/hooks/README.md).
 
 ### Weekly pace
 
@@ -208,6 +218,7 @@ make all       # vet + test + build
 | `main.go` | CLI flags and entry point |
 | `collect.go` | Snapshot assembly, cache, status, recommendation |
 | `dispatch.go` | Dispatch gate (`check_dispatch_eligibility`) |
+| `startcheck.go` | Start check for the agent tools (`--start-check`) |
 | `sources_t3.go` | T3 caches and `statev2.sqlite`, read-only SQLite helper |
 | `sources_harness.go` | Codex, Claude, OpenCode and Vibe local logs |
 | `probes.go` | `agy` / `codex` one-shot probes |

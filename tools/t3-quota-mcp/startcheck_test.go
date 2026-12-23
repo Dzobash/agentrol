@@ -1,0 +1,340 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// left is the made-up quota of one subscription: % left in 5 hours and in the week.
+// age is how old the reading is, in minutes.
+type left struct {
+	session, week float64
+	age           int
+}
+
+const gemini, hosted = "antigravity:gemini", "antigravity:claude-gpt"
+
+// startWorld writes a made-up T3 Code folder with these subscriptions, threads, and one
+// scheduled task. Every test runs the real program against it.
+func startWorld(t *testing.T, quota map[string]left) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	now := float64(time.Now().Unix())
+	windows := map[string][]any{}
+	checked := map[string]string{}
+	for name, q := range quota {
+		provider, pool, pooled := strings.Cut(name, ":")
+		ids := [2]string{"primary", "secondary"}
+		if pooled {
+			ids = [2]string{pool + "-5h", pool + "-weekly"}
+		}
+		windows[provider] = append(windows[provider],
+			map[string]any{"id": ids[0], "remainingPercent": q.session, "usedPercent": 100 - q.session, "resetsAt": epochToISO(now + 3*3600), "windowDurationMins": 300},
+			map[string]any{"id": ids[1], "remainingPercent": q.week, "usedPercent": 100 - q.week, "resetsAt": epochToISO(now + 3*86400), "windowDurationMins": 10080})
+		checked[provider] = epochToISO(now - float64(q.age)*60)
+	}
+	instances := map[string]string{"claude": "claudeAgent"}
+	for provider, w := range windows {
+		id := provider
+		if instances[provider] != "" {
+			id = instances[provider]
+		}
+		data, _ := json.Marshal(map[string]any{"instanceId": id, "installed": true, "enabled": true,
+			"usageLimits": map[string]any{"checkedAt": checked[provider], "windows": w}})
+		if err := os.WriteFile(filepath.Join(f.t3Home, "caches", id+".json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := execSQL(t, filepath.Join(f.t3Home, "userdata", "statev2.sqlite"),
+		`CREATE TABLE orchestration_v2_projection_threads (
+			thread_id TEXT PRIMARY KEY, default_provider TEXT, provider_instance_id TEXT, payload_json TEXT)`,
+		`CREATE TABLE scheduled_tasks (task_id TEXT PRIMARY KEY, thread_id TEXT, model_selection_json TEXT)`,
+		`INSERT INTO orchestration_v2_projection_threads VALUES
+			('codex-thread', 'codex', 'codex', '{"modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol"}}'),
+			('claude-thread', 'claudeAgent', 'claudeAgent', '{"modelSelection":{"instanceId":"claudeAgent","model":"claude-opus-5-6"}}'),
+			('gemini-thread', 'antigravity', 'antigravity', '{"modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon"}}'),
+			('switched-thread', 'claudeAgent', 'claudeAgent', '{"modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol"}}'),
+			('odd-thread', 'somebody-else', 'somebody-else', '{}')`,
+		`INSERT INTO scheduled_tasks VALUES
+			('in-thread', 'codex-thread', '{"instanceId":"claudeAgent","model":"claude-opus-5-6"}'),
+			('on-its-own', NULL, '{"instanceId":"codex","model":"gpt-6.2-sol"}')`)
+	db.Close()
+	return f
+}
+
+// ask runs the program as the hook of an agent tool and returns its answer.
+func ask(t *testing.T, harness string, input any) (refused bool, answer string) {
+	t.Helper()
+	if testBinary == "" {
+		t.Fatal("test binary failed to build (see TestMain output)")
+	}
+	var raw []byte
+	if s, ok := input.(string); ok {
+		raw = []byte(s)
+	} else {
+		raw, _ = json.Marshal(input)
+	}
+	cmd := exec.Command(testBinary, "--start-check", harness, "--no-live-probe")
+	cmd.Stdin = bytes.NewReader(raw)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the hook must always exit 0: %v %s", err, stderr.String())
+	}
+	if !json.Valid(out) {
+		t.Fatalf("the answer is not JSON: %s", out)
+	}
+	answer = string(out)
+	return strings.Contains(answer, `"deny"`), answer
+}
+
+type m = map[string]any
+
+func call(tool string, args m) m {
+	return m{"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__" + tool, "tool_input": args}
+}
+
+func send(thread, text string) m {
+	return call("t3_thread_send", m{"threadId": thread, "message": text})
+}
+
+func expect(t *testing.T, wantRefused bool, input any, contains ...string) {
+	t.Helper()
+	refused, answer := ask(t, "claude", input)
+	if refused != wantRefused {
+		t.Fatalf("refused = %v, want %v: %s", refused, wantRefused, answer)
+	}
+	for _, c := range contains {
+		if !strings.Contains(answer, c) {
+			t.Errorf("answer lacks %q: %s", c, answer)
+		}
+	}
+}
+
+var plenty = left{session: 80, week: 80}
+
+func world(codex left) map[string]left {
+	return map[string]left{"codex": codex, "claude": plenty, gemini: plenty, hosted: plenty}
+}
+
+// The mistake of 2026-12-23: a coordinator saw 13% left on Codex and still sent a new PR
+// task to an existing Codex thread, because it did not count that as a launch.
+func TestStartCheckRefusesNewTaskToExistingCodexThreadAt13Percent(t *testing.T) {
+	startWorld(t, world(left{session: 13, week: 60}))
+	expect(t, true, send("codex-thread", "New task: build the settings page and open a new PR."),
+		"codex", "13%", "15%", "free again at", "claude", gemini)
+}
+
+func TestStartCheckLimits(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		quota   left
+		refused bool
+	}{
+		{"20 percent starts", left{session: 20, week: 60}, false},
+		{"exactly 15 percent is refused", left{session: 15, week: 60}, true},
+		{"just above 15 percent starts", left{session: 15.1, week: 60}, false},
+		{"exactly 10 percent of the week is refused", left{session: 90, week: 10}, true},
+		{"just above 10 percent of the week starts", left{session: 90, week: 10.1}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			startWorld(t, world(c.quota))
+			expect(t, c.refused, send("codex-thread", "New task"))
+			expect(t, c.refused, call("delegate_task", m{"task": "x", "target": m{"providerInstanceId": "codex", "model": "gpt-6.2-sol"}}))
+		})
+	}
+}
+
+// A task started at 20% goes on at 12%. The check only sees tool calls that start work,
+// so reading, waiting, and all other tools of the running task pass.
+func TestStartCheckNeverInterruptsRunningWork(t *testing.T) {
+	startWorld(t, world(left{session: 12, week: 60}))
+	for _, tool := range []string{"t3_thread_read", "t3_thread_wait", "task_status", "task_cancel", "t3_thread_interrupt",
+		"t3_pending_request", "pull_request_update", "t3_thread_list"} {
+		if refused, answer := ask(t, "codex", call(tool, m{"threadId": "codex-thread"})); refused {
+			t.Errorf("%s was refused: %s", tool, answer)
+		}
+	}
+	for _, tool := range []string{"Bash", "apply_patch", "Read"} {
+		if refused, answer := ask(t, "codex", m{"tool_name": tool, "tool_input": m{"command": "delegate_task"}}); refused {
+			t.Errorf("%s was refused: %s", tool, answer)
+		}
+	}
+	expect(t, false, send("codex-thread", "STOP. The owner changed the plan."))
+	expect(t, false, send("codex-thread", "STOP"))
+}
+
+func TestStartCheckStopIsNoLoophole(t *testing.T) {
+	startWorld(t, world(left{session: 12, week: 60}))
+	for _, text := range []string{"Please stop and build X", "stop", "STOPPED, now build X", "STOP " + strings.Repeat("and build X ", 60)} {
+		expect(t, true, send("codex-thread", text))
+	}
+	expect(t, true, call("delegate_task", m{"task": "STOP", "target": m{"providerInstanceId": "codex"}}))
+}
+
+// Owner, 2026-12-23: work for a subscription that is too low goes to another one. Only if
+// none is free, a follow-up of the running task may go through, and never quietly.
+func TestStartCheckFollowUp(t *testing.T) {
+	low := left{session: 13, week: 60}
+	followUp := "FOLLOW-UP: settings page, PR 12\nFix the two findings."
+
+	startWorld(t, world(low))
+	expect(t, true, send("codex-thread", followUp), "can start now")
+
+	f := startWorld(t, map[string]left{"codex": low, "claude": low, gemini: low, hosted: low})
+	expect(t, true, send("codex-thread", "Fix the two findings."), "FOLLOW-UP: <that task>")
+	expect(t, true, send("codex-thread", "FOLLOW-UP:\nBuild X"))
+	expect(t, true, call("delegate_task", m{"task": followUp, "target": m{"providerInstanceId": "codex"}}))
+	expect(t, true, call("t3_thread_send", m{"threadId": "codex-thread", "message": followUp, "freshContext": true}))
+	expect(t, false, send("codex-thread", followUp), "systemMessage", "settings page, PR 12")
+
+	log, err := os.ReadFile(filepath.Join(f.xdgCache, "t3-quota-mcp", "starts.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(string(log), "\n"); lines != 5 || !strings.Contains(string(log), `"kind":"follow-up"`) {
+		t.Errorf("want 4 refusals and 1 follow-up in the log: %s", log)
+	}
+	if strings.Contains(string(log), "Build X") || strings.Contains(string(log), "two findings") {
+		t.Errorf("the log must not hold task texts: %s", log)
+	}
+}
+
+func TestStartCheckMissingOrOldData(t *testing.T) {
+	refresh := func(text string) m {
+		return call("delegate_task", m{"task": text, "target": m{"providerInstanceId": "codex"}})
+	}
+	old := world(left{session: 80, week: 80, age: 61})
+	missing := world(plenty)
+	delete(missing, "codex")
+	for name, quota := range map[string]map[string]left{"old": old, "missing": missing} {
+		t.Run(name, func(t *testing.T) {
+			startWorld(t, quota)
+			expect(t, true, refresh("New task"), "QUOTA-REFRESH")
+			expect(t, true, refresh(refreshText+" Then build X."))
+			expect(t, false, refresh(refreshText), "systemMessage")
+			expect(t, false, send("codex-thread", "STOP"))
+		})
+	}
+	t.Run("59 minutes is fresh enough", func(t *testing.T) {
+		startWorld(t, world(left{session: 80, week: 80, age: 59}))
+		expect(t, false, refresh("New task"))
+	})
+	// Quota does not grow back before the reset, so an old low number is still low.
+	t.Run("old and low gets no refresh", func(t *testing.T) {
+		startWorld(t, world(left{session: 13, week: 80, age: 90}))
+		expect(t, true, refresh(refreshText), "13%")
+	})
+	// Mistral never reports quota, so missing data says nothing there.
+	t.Run("Mistral is allowed", func(t *testing.T) {
+		startWorld(t, world(plenty))
+		expect(t, false, call("delegate_task", m{"task": "x", "target": m{"providerInstanceId": "acpRegistry_mistral_vibe", "model": "zai-glm-5-3"}}))
+	})
+}
+
+func TestStartCheckCoversEveryWayToStart(t *testing.T) {
+	startWorld(t, world(left{session: 13, week: 60}))
+	codex := m{"providerInstanceId": "codex", "model": "gpt-6.2-sol"}
+	picked := m{"instanceId": "codex", "model": "gpt-6.2-sol"}
+	once := func(hours int) m {
+		return m{"type": "once", "runAt": time.Now().Add(time.Duration(hours) * time.Hour).UTC().Format(time.RFC3339)}
+	}
+	for _, c := range []struct {
+		name    string
+		input   m
+		refused bool
+	}{
+		{"new threads, one on codex", call("create_threads", m{"threads": []any{m{"prompt": "a", "target": m{"providerInstanceId": "claudeAgent"}}, m{"prompt": "b", "target": codex}}}), true},
+		{"new threads on claude", call("create_threads", m{"threads": []any{m{"prompt": "a"}}}), false},
+		{"unreadable list of threads", call("create_threads", m{}), true},
+		{"launch", call("t3_thread_launch", m{"title": "a", "message": "b", "modelSelection": picked}), true},
+		{"launch of an idle thread", call("t3_thread_launch", m{"title": "a", "modelSelection": picked}), false},
+		{"attachments", call("t3_thread_send_attachments", m{"threadId": "codex-thread", "attachments": []any{m{}}}), true},
+		{"thread that was switched to codex", send("switched-thread", "New task"), true},
+		{"thread on claude", send("claude-thread", "New task"), false},
+		{"switch a thread to codex", call("t3_thread_configure", m{"threadId": "claude-thread", "modelSelection": picked}), true},
+		{"read a thread's settings", call("t3_thread_configure", m{"threadId": "codex-thread"}), false},
+		{"replace a queued message", call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": "New task"}), true},
+		{"list the queue", call("t3_queue", m{"action": "list", "threadId": "codex-thread"}), false},
+		{"unknown thread", send("no-such-thread", "New task"), true},
+		{"thread with an unknown provider", send("odd-thread", "New task"), true},
+		{"unknown provider", call("delegate_task", m{"task": "x", "target": m{"providerInstanceId": "brand-new"}}), true},
+		{"run a schedule of a codex thread", call("run_scheduled_task_now", m{"taskId": "in-thread"}), true},
+		{"run a schedule on codex", call("run_scheduled_task_now", m{"taskId": "on-its-own"}), true},
+		{"schedule before the reset", call("schedule_task", m{"scheduledTaskId": "on-its-own", "schedule": once(1)}), true},
+		{"schedule after the reset", call("schedule_task", m{"scheduledTaskId": "on-its-own", "schedule": once(5)}), false},
+		{"pause a schedule", call("schedule_task", m{"scheduledTaskId": "on-its-own", "enabled": false}), false},
+	} {
+		t.Run(c.name, func(t *testing.T) { expect(t, c.refused, c.input) })
+	}
+}
+
+// Every agent tool writes tool names and answers in its own way.
+func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
+	low := left{session: 13, week: 60}
+	startWorld(t, map[string]left{"codex": low, "claude": low, gemini: low, hosted: plenty, "cursor": low, "muse": low})
+	args := m{"threadId": "codex-thread", "message": "New task"}
+	text, _ := json.Marshal(args)
+	for _, c := range []struct {
+		name, harness string
+		input         m
+		answer        string
+	}{
+		{"Claude", "claude", m{"tool_name": "mcp__t3-code__t3_thread_send", "tool_input": args}, `"permissionDecision":"deny"`},
+		{"Claude sub-agent", "claude", m{"tool_name": "Agent", "tool_input": m{"prompt": "x"}}, `"permissionDecision":"deny"`},
+		{"Claude message", "claude", m{"tool_name": "SendMessage", "tool_input": m{"to": "a", "message": "x"}}, `"permissionDecision":"deny"`},
+		{"Codex", "codex", m{"tool_name": "mcp__t3_code__t3_thread_send", "tool_input": args}, `"permissionDecision":"deny"`},
+		{"Codex sub-agent", "codex", m{"tool_name": "spawn_agent", "tool_input": m{"message": "x"}}, `"permissionDecision":"deny"`},
+		{"Antigravity", "antigravity", m{"toolCall": m{"name": "call_mcp_tool", "args": m{"ServerName": "t3-code", "ToolName": "t3_thread_send", "Arguments": args}}}, `"decision":"deny"`},
+		{"Antigravity, arguments as text", "antigravity", m{"toolCall": m{"name": "call_mcp_tool", "args": m{"ServerName": "t3-code", "ToolName": "t3_thread_send", "Arguments": string(text)}}}, `"decision":"deny"`},
+		{"Antigravity, direct tool", "antigravity", m{"toolCall": m{"name": "mcp_t3-code_t3_thread_send", "args": args}}, `"decision":"deny"`},
+		{"Antigravity sub-agent on Gemini", "antigravity", m{"modelName": "Gemini 4 Neon", "toolCall": m{"name": "invoke_subagent", "args": m{"Subagents": []any{m{"Prompt": "x"}}}}}, `"decision":"deny"`},
+		{"Antigravity sub-agent, unknown model", "antigravity", m{"toolCall": m{"name": "invoke_subagent", "args": m{}}}, `"decision":"deny"`},
+		{"T3 wrapper in Antigravity", "antigravity", m{"toolCall": m{"name": "mcp_t3-code_tool_call", "args": m{"name": "t3_thread_send", "arguments": args}}}, `"decision":"deny"`},
+		{"T3 wrapper inside call_mcp_tool", "antigravity", m{"toolCall": m{"name": "call_mcp_tool", "args": m{"ToolName": "tool_call", "Arguments": m{"name": "t3_thread_send", "arguments": args}}}}, `"decision":"deny"`},
+		{"T3 wrapper in Vibe", "vibe", m{"tool_name": "mcp_t3_code.tool_call", "tool_input": m{"name": "t3_thread_send", "arguments": string(text)}}, `"decision":"deny"`},
+		{"T3 wrapper without a readable tool", "vibe", m{"tool_name": "mcp_t3_code.tool_call", "tool_input": m{}}, `"decision":"deny"`},
+		{"Vibe", "vibe", m{"tool_name": "mcp_t3-code.t3_thread_send", "tool_input": args}, `"decision":"deny"`},
+		{"Cursor", "cursor", m{"tool_name": "MCP:t3_thread_send", "tool_input": string(text)}, `"permission":"deny"`},
+		{"Cursor sub-agent", "cursor", m{"tool_name": "Task", "tool_input": m{"prompt": "x"}}, `"permission":"deny"`},
+		{"Muse", "muse", m{"tool_name": "mcp__t3-code__t3_thread_send", "tool_input": args}, `"permissionDecision":"deny"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, answer := ask(t, c.harness, c.input); !strings.Contains(answer, c.answer) {
+				t.Errorf("want %s, got %s", c.answer, answer)
+			}
+		})
+	}
+	// The other pool of the same subscription has its own quota.
+	if refused, answer := ask(t, "antigravity", m{"modelName": "Claude Opus 5.5", "toolCall": m{"name": "invoke_subagent", "args": m{}}}); refused {
+		t.Errorf("the Claude pool has enough left: %s", answer)
+	}
+	if refused, answer := ask(t, "vibe", m{"tool_name": "mcp_t3_code.tool_call", "tool_input": m{"name": "t3_thread_read", "arguments": args}}); refused {
+		t.Errorf("reading through the wrapper is no start: %s", answer)
+	}
+	if refused, answer := ask(t, "vibe", m{"tool_name": "agents.spawn", "tool_input": m{"task": "x"}}); refused {
+		t.Errorf("Mistral never reports quota and is allowed: %s", answer)
+	}
+}
+
+func TestStartCheckRefusesWhatItCannotRead(t *testing.T) {
+	startWorld(t, world(plenty))
+	for _, raw := range []string{"", "not json", "[]", "{}", `{"tool_name":""}`} {
+		if refused, answer := ask(t, "codex", raw); !refused {
+			t.Errorf("%q was allowed: %s", raw, answer)
+		}
+	}
+	if refused, answer := ask(t, "brand-new-tool", send("claude-thread", "x")); !refused {
+		t.Errorf("an unknown agent tool was allowed: %s", answer)
+	}
+	// Without T3 Code's data nobody knows which subscription a thread uses.
+	newFixture(t)
+	expect(t, true, send("codex-thread", "New task"))
+}

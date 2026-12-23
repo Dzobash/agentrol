@@ -55,14 +55,14 @@ Wait for all seats. Then check each claim that matters for the decision against 
 
 ## 5. More rounds for hard questions
 
-Go on after round 1 if the owner said "deep" or named a number of rounds, or if good answers contradict each other on the point that decides the question and checking facts does not settle it. Otherwise go to section 6.
+Go on after round 1 if the owner said "deep" or named more than one round, or if good answers contradict each other on the point that decides the question and checking facts does not settle it. Otherwise go to section 6.
 
 1. Check the quota gate. Continue the seats that still have a useful answer with `t3_thread_send`.
 2. Send all of them the same list: the strongest points for each side that survived section 4. Leave out names, votes, and your own view.
 3. Ask: "Which point is wrong or weaker than it looks, and why? What is missing? Give your answer now, and say what changed your mind, if anything did. Agreeing only to agree does not help."
 4. Repeat section 4 for the new points.
 
-**Stop** after a round that brings no new point that matters, or after five rounds in total, or the number that the owner named. Agreement is not the goal: a clear remaining disagreement is a useful result.
+**Stop** after a round that brings no new point that matters, or when the limit is reached: five rounds in total, unless the owner named another number. Agreement is not the goal: a clear remaining disagreement is a useful result.
 
 ## 6. Answer
 

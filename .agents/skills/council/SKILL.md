@@ -10,7 +10,7 @@ Independent reviewers check one exact commit. You fix what is real and repeat un
 - **Core seats:** three premium models from three makers. They review in every round, and only their verdicts can approve.
 - **Extra seats:** one model from every other available maker. They are there for a different view, not a better one. They cannot approve, but a confirmed finding from them counts like any other.
 
-The owner's request approves these launches and the local fix commits. Run this only as the coordinator, because only it sees how busy each plan is. If a task lead built the change, it commits, reports back, and stops. The coordinator then takes over the branch, runs the council, and makes the fixes.
+The owner's request approves these launches and the local fix commits. Run this only as the coordinator, because only it sees how busy each plan is. If a task lead built the change, it keeps its branch: it commits, reports the SHA, and ends its turn. After each round, the coordinator sends it the confirmed fixes with `t3_thread_send`. The lead makes them, runs `make check`, commits, and reports the new SHA. It launches no reviewers itself.
 
 ## Prepare
 
@@ -31,13 +31,13 @@ The owner can change the size: "council, only the big three" leaves out the extr
 3. Never tell a seat what another seat found or answered. The only exceptions are the two checks by a core seat described below.
 4. Check every finding against the files yourself, above all those that only one seat reports. Merge duplicates and note who found what.
 5. Record every rejected or deferred finding with its reason.
-6. If the council is not done and [another round](#how-many-rounds) is allowed, fix the confirmed findings with the smallest change, run `make check`, and commit. Otherwise change nothing, so that the branch stays on the reviewed commit.
+6. If the council is not done and [another round](#how-many-rounds) is allowed, fix the confirmed findings and the improvements that count for this round with the smallest change, run `make check`, and commit. Otherwise change nothing, so that the branch stays on the reviewed commit.
 
 **Next rounds:** continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat whose maker wrote no part of the change to check that fix, without saying who found the problem.
 
 **Disputed finding:** if you think that a blocking finding of an extra seat is wrong, let a core seat whose maker wrote no part of the change decide. After that seat has reported its own round, ask it whether the problem is real, without saying who found it or what you think.
 
-**Fresh full review:** a high-risk, critical, or security change that was fixed after round 1 needs one more step. When every core seat says `FIX VERIFIED`, no seat has an open blocking finding, and no other round is needed, launch a new session on an independent premium route for a full review of the final SHA. This does not count as a round. If it finds something blocking, fix that, and let every core seat check the new SHA in a fix review. That extra check does not count as a round either. If every core seat says `FIX VERIFIED`, repeat this step once with another new session. Otherwise ask the owner. If the second fresh review still finds something blocking, ask the owner.
+**Fresh full review:** a high-risk, critical, or security change that was fixed after round 1 needs one more step. When every core seat says `FIX VERIFIED`, no seat has an open blocking finding, and no other round is needed, launch a new session for a full review of the final SHA, on an independent route from the high-risk row of the [routing table](../../routing.md#3-routing-table). This does not count as a round. If it finds something blocking, fix that, and let every core seat check the new SHA in a fix review. That extra check does not count as a round either. If every core seat says `FIX VERIFIED`, repeat this step once with another new session. Otherwise ask the owner. If the second fresh review still finds something blocking, ask the owner.
 
 ## Scores
 
@@ -70,11 +70,11 @@ The council is done when all of this is true for one exact SHA:
 
 - No blocking finding is open, and every other finding has a recorded outcome.
 - Every core seat says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that.
-- Every core seat reaches the target score, or named no improvement that you could confirm, or its improvement is recorded as rejected or deferred. A missing score does not hold up the council.
+- Every core seat reaches the target score, or named no improvement that you could confirm, or its improvement is recorded as rejected, or as deferred with a reason. A missing score does not hold up the council.
 - At least one `APPROVE` comes from a core seat or the fresh full review, from a maker that wrote no part of the change. A seat from an author's maker gives advice, but its approval does not count.
 - For a high-risk, critical, or security change that was fixed after round 1, that `APPROVE` comes from the fresh full review.
 
-Critical and security changes also need the second opinion from Section 7. A council seat, also an extra one, counts as one only if it is independent, has reviewed the final SHA, and is not the seat or session that gives the main `APPROVE`. Otherwise get a separate second opinion from the routing table.
+Critical and security changes also need the second opinion from Section 7. A council seat, also an extra one, counts as one only if it is independent, has reviewed the final SHA, and comes from another maker than the main `APPROVE`. Otherwise get a separate second opinion from the routing table.
 
 **Stop and ask the owner** when the last round ends without agreement, when two rounds in a row bring no new confirmed finding but the core seats still disagree, when a core seat keeps a blocking finding that you can disprove, or when fixes make the change clearly larger. Reaching the limit is not approval. A council never pushes.
 

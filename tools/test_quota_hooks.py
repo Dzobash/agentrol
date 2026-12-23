@@ -20,10 +20,10 @@ def load(name):
 
 
 class HookTest(unittest.TestCase):
-    def matches(self, matcher, prefixes, own):
+    def matches(self, matcher, prefixes, own, harmless=()):
         for name in [p + t for p in prefixes for t in T3] + own:
             self.assertRegex(name, matcher)
-        for name in ("Bash", "Read", prefixes[0] + "t3_thread_read"):
+        for name in harmless or ("Bash", "Read", prefixes[0] + "t3_thread_read"):
             self.assertIsNone(re.search(matcher, name), name)
 
     def test_claude(self):
@@ -51,6 +51,36 @@ class HookTest(unittest.TestCase):
         hook, = tomllib.loads((ROOT / ".vibe/hooks.toml").read_text())["hooks"]
         self.assertTrue(hook["strict"] and hook["match"].startswith("re:"))
         self.matches(hook["match"][3:], ["mcp_t3_code."], ["agents_spawn", "agents.spawn", "agents.send_message"])
+
+    def test_grok(self):
+        group, = load(".grok/hooks/quota-start.json")["hooks"]["PreToolUse"]
+        self.matches(group["matcher"], ["t3-code__"], ["spawn_subagent", "send_subagent_message", "Task", "Agent", "workflow", "use_tool"],
+                     harmless=("Bash", "Read", "run_terminal_command"))
+        self.assertTrue(group["hooks"][0]["failClosed"])
+
+    def test_every_command_names_the_script_itself(self):
+        """An agent tool that reads another one's settings may ignore "args". What is left would then be
+        a bare "sh", which runs its input, and so the text of a task, as commands."""
+        found = 0
+        for name in (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json", ".grok/hooks/quota-start.json", ".vibe/hooks.toml"):
+            data = tomllib.loads((ROOT / name).read_text()) if name.endswith(".toml") else load(name)
+            waiting = [data]
+            while waiting:
+                item = waiting.pop()
+                waiting += item.values() if isinstance(item, dict) else item if isinstance(item, list) else []
+                if isinstance(item, dict) and "command" in item:
+                    found += 1
+                    self.assertRegex(item["command"], r'^sh [^|;&]*\.agents/hooks/quota-start\.sh"? [a-z]+', name)
+                    self.assertNotIn("args", item, name)
+        self.assertEqual(found, 6)
+
+    def test_the_claude_entry_runs_in_claude_and_does_nothing_in_grok(self):
+        command = load(".claude/settings.json")["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        start = {"tool_name": "Agent", "toolName": "Agent", "tool_input": {"prompt": "x `echo RAN >&2`"}}
+        for env, refused in (({"CLAUDE_PROJECT_DIR": str(ROOT)}, True), ({"GROK_WORKSPACE_ROOT": str(ROOT), "GROK_HOOK_EVENT": "PreToolUse"}, False)):
+            done = subprocess.run(["/bin/sh", "-c", command], cwd="/", input=json.dumps(start), text=True, capture_output=True,
+                                  env={"HOME": "/nonexistent", "PATH": "/usr/bin:/bin", **env})
+            self.assertEqual((done.returncode, done.stderr, "deny" in done.stdout), (0, "", refused))
 
     def run_script(self, tool, call):
         # Without a home folder and with a bare PATH, the quota tool cannot be found.
@@ -84,6 +114,9 @@ class HookTest(unittest.TestCase):
             ("allow", "cursor", call("MCP:t3_thread_send", json.dumps({"threadId": "x", "message": "STOP"}))),
             ("allow", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": json.dumps({"action": "cancel"})})),
             ("allow", "claude", call("mcp__t3-code__t3_thread_configure", {"threadId": "x"})),
+            ("allow", "grok", {"toolName": "send_subagent_message", "toolInput": {"message": "STOP"}}),
+            ("deny", "grok", {"toolName": "spawn_subagent", "toolInput": {"prompt": "x"}}),
+            ("deny", "grok", {"toolName": "t3-code__delegate_task", "toolInput": {"task": "x"}}),
             ("deny", "claude", call("mcp__t3-code__t3_thread_configure", {"modelSelection": {"instanceId": "codex", "model": "x"}})),
             ("deny", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": json.dumps({"action": "edit", "text": "New"})})),
             ("deny", "claude", call(queue, {"action": "edit", "text": 'Review the failing test for "message":"STOP"'})),

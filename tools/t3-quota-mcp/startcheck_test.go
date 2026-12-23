@@ -431,6 +431,11 @@ func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
 		{"Vibe", "vibe", m{"tool_name": "mcp_t3-code.t3_thread_send", "tool_input": args}, `"decision":"deny"`},
 		{"Cursor", "cursor", m{"tool_name": "MCP:t3_thread_send", "tool_input": string(text)}, `"permission":"deny"`},
 		{"Cursor sub-agent", "cursor", m{"tool_name": "Task", "tool_input": m{"prompt": "x"}}, `"permission":"deny"`},
+		{"Grok, T3 tool", "grok", m{"toolName": "t3-code__t3_thread_send", "toolInput": args}, `"decision":"deny"`},
+		{"Grok, T3 tool in a wrapper", "grok", m{"toolName": "use_tool", "toolInput": m{"tool_name": "t3-code__t3_thread_send", "tool_input": args}}, `"decision":"deny"`},
+		{"Grok sub-agent", "grok", m{"toolName": "spawn_subagent", "toolInput": m{"prompt": "x"}}, `"decision":"deny"`},
+		{"Grok sub-agent, other name", "grok", m{"toolName": "Task", "toolInput": m{"prompt": "x"}}, `"decision":"deny"`},
+		{"Grok message", "grok", m{"toolName": "send_subagent_message", "toolInput": m{"message": "x"}}, `"decision":"deny"`},
 		{"Muse", "muse", m{"tool_name": "mcp__t3-code__t3_thread_send", "tool_input": args}, `"permissionDecision":"deny"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -445,6 +450,17 @@ func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
 	}
 	if refused, answer := ask(t, "vibe", m{"tool_name": "mcp_t3_code.tool_call", "tool_input": m{"name": "t3_thread_read", "arguments": args}}); refused {
 		t.Errorf("reading through the wrapper is no start: %s", answer)
+	}
+	for _, input := range []m{
+		{"toolName": "send_subagent_message", "toolInput": m{"message": "STOP"}},
+		{"toolName": "get_command_or_subagent_output", "toolInput": m{"id": "x"}},
+		{"toolName": "kill_task", "toolInput": m{"id": "x"}},
+		{"toolName": "tracker__create_task", "toolInput": m{"title": "x"}},
+		{"toolName": "t3-code__t3_thread_read", "toolInput": args},
+	} {
+		if refused, answer := ask(t, "grok", input); refused {
+			t.Errorf("%s is no start: %s", input["toolName"], answer)
+		}
 	}
 	for harness, input := range map[string]m{
 		"codex":       {"tool_name": "mcp__chat__send_message", "tool_input": m{"message": "x"}},

@@ -79,7 +79,7 @@ The binary is self-contained, so you can copy it to any machine with the same OS
 | `--weekly-min N` | `10` | `--dispatch`: new tasks need more than N % left in the weekly window |
 | `--detail` | off | `--dispatch`: include per-target windows |
 | `--no-live-probe` | off | Strictly offline (CLI and `--mcp`): never runs `agy`/`codex`/`muse`, even if a request asks for it |
-| `--start-check TOOL` | off | Run as a hook before a tool call of `claude`, `codex`, `antigravity`, `vibe`, `cursor` or `muse` (see below) |
+| `--start-check TOOL` | off | Run as a hook before a tool call of `claude`, `codex`, `antigravity`, `vibe`, `cursor`, `grok` or `muse` (see below) |
 | `--compact` | off | Single-line JSON |
 | `--mcp` | off | Run the MCP stdio server |
 | `--version` | – | Print the version |

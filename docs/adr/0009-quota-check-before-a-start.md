@@ -58,6 +58,10 @@ down, so more text alone does not prevent it.
 - Codex and Mistral Vibe skip the check without a warning in T3 Code until the owner has trusted it.
   In a worktree, Codex reads the settings from the main project folder, so a change to them counts
   only after the merge. On 2026-12-23 neither tool had refused a real start yet.
+- Agent tools read each other's settings. Grok runs the Claude entry too, and it is not documented
+  whether it passes on `args`. Without them, the first version of that entry was a bare `sh`, which would have run
+  the text of a task as commands. This was found on 2026-12-24 and never seen to happen. Since then
+  every entry is one complete command, and a test checks that.
 - An agent can still write a false `FOLLOW-UP:` line, but only when no other subscription is free,
   and the owner can see it in the log.
 - A message to an agent counts as a start even if it is only a report, because the check cannot tell

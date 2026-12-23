@@ -17,6 +17,8 @@ Where the last column does not say yes, only the written rule counts.
 
 **It does not see** a new task that an agent does itself, a timer that wakes the agent's own conversation, a scheduled task when it fires, an automation of the Codex app, or an agent that is started with a shell command.
 
+**It refuses every start on another machine,** because it cannot read the quota there. Start that work yourself in T3 Code.
+
 **It is strict when it cannot tell the model.** A Gemini workflow or a message to another Gemini agent needs enough quota in both Antigravity pools. A sub-agent whose message to its starter is refused puts the text in its final report instead, and its work goes on.
 
 Refusals and used exceptions are logged in `~/.cache/t3-quota-mcp/starts.log`, without the text of the tasks.

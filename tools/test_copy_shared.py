@@ -345,6 +345,39 @@ class CopyTest(unittest.TestCase):
             vibe = tomllib.loads((self.project / ".vibe/hooks.toml").read_text())["hooks"]
             self.assertEqual([h["command"] for h in vibe], ["ours", "sh .agents/hooks/quota-start.sh"])
 
+    def test_a_linked_hooks_folder_is_never_read(self):
+        self.add_check(1)
+        self.first_copy("links")
+        outside = self.base / "outside"
+        shutil.move(self.project / ".agents/hooks", outside)
+        (self.project / ".agents/hooks").symlink_to(outside)
+        self.save(self.project)
+        self.refused(".agents/hooks is a link")
+
+    def test_a_private_settings_file_stays_private(self):
+        self.add_check(1)
+        path = self.project / ".claude/settings.json"
+        self.put(self.project, ".claude/settings.json", "{}")
+        self.save(self.project)
+        path.chmod(0o600)
+        self.first_copy("links")
+        self.assertIn("quota-start.sh", path.read_text())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_other_line_ends_in_the_vibe_settings(self):
+        name = ".vibe/hooks.toml"
+        for change in (lambda t: t.rstrip("\n"), lambda t: t.replace("\n", "\r\n")):
+            self.setUp()
+            self.add_check(1)
+            self.first_copy("links")
+            path = self.project / name
+            path.write_bytes(change(path.read_text()).encode())
+            self.save(self.project)
+            self.add_check(2)
+            self.first_copy("links")
+            hook, = tomllib.loads(path.read_bytes().decode())["hooks"]
+            self.assertEqual(hook["match"], "start2")
+
     def test_an_entry_of_the_check_changed_in_the_project_stops_the_copy(self):
         for name in (".claude/settings.json", ".agents/hooks.json", ".vibe/hooks.toml"):
             with self.subTest(name):

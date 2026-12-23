@@ -206,6 +206,13 @@ func TestStartCheckFollowUp(t *testing.T) {
 	expect(t, false, send("codex-thread", followUp), "systemMessage", "settings page, PR 12")
 
 	expect(t, false, send("codex-thread", "STOP"))
+	t.Run("the caller's other pool is free", func(t *testing.T) {
+		startWorld(t, map[string]left{"codex": low, "claude": low, gemini: low, hosted: plenty})
+		if refused, answer := ask(t, "antigravity", m{"modelName": "Gemini 4 Neon", "toolCall": m{"name": "send_message",
+			"args": m{"Recipient": "a", "Message": followUp}}}); !refused || !strings.Contains(answer, hosted) {
+			t.Error(answer)
+		}
+	})
 
 	log, err := os.ReadFile(filepath.Join(f.xdgCache, "t3-quota-mcp", "starts.log"))
 	if err != nil {
@@ -263,9 +270,10 @@ func TestStartCheckMissingOrOldData(t *testing.T) {
 func TestStartCheckBooksOneRefreshAtATime(t *testing.T) {
 	startWorld(t, world(left{session: 80, week: 80, age: 61}))
 	results := make(chan bool, 8)
-	for range cap(results) {
+	for i := range cap(results) {
 		go func() {
-			_, ok := bookRefresh("codex", 1000)
+			// Each agent reads the clock before the others have finished, and not in order.
+			_, ok := bookRefresh("codex", func() float64 { return 1000 - float64(i)/10 })
 			results <- ok
 		}()
 	}
@@ -278,10 +286,10 @@ func TestStartCheckBooksOneRefreshAtATime(t *testing.T) {
 	if booked != 1 {
 		t.Errorf("%d refresh tasks were booked, want 1", booked)
 	}
-	if _, ok := bookRefresh("claude", 1000); !ok {
+	if _, ok := bookRefresh("claude", func() float64 { return 1000 }); !ok {
 		t.Error("another target has its own refresh")
 	}
-	if _, ok := bookRefresh("codex", 1000+refreshPauseSec); !ok {
+	if _, ok := bookRefresh("codex", func() float64 { return 1000 + refreshPauseSec }); !ok {
 		t.Error("after the pause a new refresh may start")
 	}
 }
@@ -363,6 +371,11 @@ func TestStartCheckCoversEveryWayToStart(t *testing.T) {
 		{"switch a thread to codex", call("t3_thread_configure", m{"threadId": "claude-thread", "modelSelection": picked}), true},
 		{"read a thread's settings", call("t3_thread_configure", m{"threadId": "codex-thread"}), false},
 		{"replace a queued message", call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": "New task"}), true},
+		{"deliver a queued message now", call("t3_queue", m{"action": "promote_to_steer", "threadId": "codex-thread"}), true},
+		{"task on another machine", call("delegate_task", m{"task": "x", "target": m{"providerInstanceId": "claudeAgent", "environmentId": "far"}}), true},
+		{"thread on another machine", call("t3_thread_launch", m{"message": "x", "environmentId": "far", "modelSelection": m{"instanceId": "claudeAgent", "model": "x"}}), true},
+		{"message to another machine", call("t3_thread_send", m{"threadId": "claude-thread", "environmentId": "far", "message": "New task"}), true},
+		{"stop on another machine", call("t3_thread_send", m{"threadId": "x", "environmentId": "far", "message": "STOP"}), false},
 		{"list the queue", call("t3_queue", m{"action": "list", "threadId": "codex-thread"}), false},
 		{"unknown thread", send("no-such-thread", "New task"), true},
 		{"thread with an unknown provider", send("odd-thread", "New task"), true},

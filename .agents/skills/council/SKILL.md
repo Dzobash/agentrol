@@ -10,7 +10,7 @@ Independent reviewers check one exact commit. You fix what is real and repeat un
 - **Core seats:** three premium models from three makers. They review in every round, and only their verdicts can approve.
 - **Extra seats:** one model from every other available maker. They are there for a different view, not a better one. They cannot approve, but a confirmed finding from them counts like any other.
 
-The owner's request approves these launches and the local fix commits. Run this only as the coordinator, because only it sees how busy each plan is. If a task lead built the change, it keeps its branch: it commits, reports the SHA, and ends its turn. Whenever this skill says to fix something, the coordinator sends the lead those confirmed fixes and improvements with `t3_thread_send`. The lead makes them, runs `make check`, commits, and reports the new SHA and the check results. It launches no reviewers itself.
+The owner's request approves these launches and the local fix commits. Run this only as the coordinator, because only it sees how busy each plan is. If a task lead built the change, it keeps its branch: it commits, reports the SHA, and ends its turn. Whenever this skill says to fix something, the coordinator sends the lead those confirmed fixes and improvements with `t3_thread_send`. If the lead's plan is too low, the [quota gate](../../../.agents/routing.md#quota-gate) says who makes them. The lead makes them, runs `make check`, commits, and reports the new SHA and the check results. It launches no reviewers itself.
 
 ## Prepare
 

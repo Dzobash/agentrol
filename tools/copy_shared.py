@@ -138,10 +138,11 @@ def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[b
     try:
         if name.endswith(".toml"):
             text = rest = own.decode()
+            line_end = "\r\n" if "\r\n" in text else "\n"
             for version in versions:
-                rest = rest.replace(version.decode().strip() + "\n", "")
+                rest = rest.replace(version.decode().strip().replace("\n", line_end), "")
             hooks = tomllib.loads(rest).get("hooks", [])
-            merged = (rest.rstrip() + "\n\n" if rest.strip() else "") + shared.decode()
+            merged = (rest.rstrip() + 2 * line_end if rest.strip() else "") + shared.decode().replace("\n", line_end)
             before, after = tomllib.loads(text), tomllib.loads(merged)
             old = [h for v in versions for h in tomllib.loads(v.decode())["hooks"]]
             if [h for h in before.pop("hooks", []) if h not in old] != hooks or after.pop("hooks")[:-1] != hooks or before != after:
@@ -186,7 +187,7 @@ def check_project(project: Path, root: Path) -> None:
     branch = git(project, "branch", "--show-current").decode().strip()
     if branch in ("", "main", "master"):
         raise Stop(f"the project is on {branch or 'no branch'}. Create a branch first")
-    folders = sorted({n.split("/")[0] for n in SETTINGS})
+    folders = sorted({n.split("/")[0] for n in SETTINGS} | {".agents/hooks"})
     for name in ("AGENTS.md", ".agents/routing.md", ".agents/skills", LINKS, *folders, *SETTINGS):
         if (project / name).is_symlink():
             raise Stop(f"{name} is a link in the project")
@@ -266,11 +267,17 @@ def skills_mode(project: Path, master: Master, wanted: str | None) -> str:
     raise Stop("the project has no shared skills yet. Choose --skills links, or copies if its checks refuse links")
 
 
-def write(path: Path, data: bytes, executable: bool = False) -> None:
+def write(path: Path, data: bytes, mode: int = 0o644) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)  # A new file, so that a hard link to another place is never written through.
+    path.touch(mode=0o600)
     path.write_bytes(data)
-    path.chmod(0o755 if executable else 0o644)
+    path.chmod(mode)
+
+
+def write_own(path: Path, data: bytes) -> None:
+    """Write a file that holds the project's own text, and keep who may read it."""
+    write(path, data, path.stat().st_mode & 0o777 if path.exists() else 0o644)
 
 
 def copy(master: Master, project: Path, wanted: str | None) -> str:
@@ -299,11 +306,11 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
             if not {project / SKILLS, project / LINKS} & set(parent.parents) or any(parent.iterdir()):
                 break
             parent.rmdir()
-    write(agents, master.agents + own, os.access(agents, os.X_OK))
+    write_own(agents, master.agents + own)
     for name, (data, executable) in master.files.items():
-        write(project / name, data, executable)
+        write(project / name, data, 0o755 if executable else 0o644)
     for name, data in settings.items():
-        write(project / name, data)
+        write_own(project / name, data)
     for skill in sorted(master.skills):
         place = project / LINKS / skill
         if place.is_symlink():

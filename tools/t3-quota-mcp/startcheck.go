@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,6 +27,9 @@ const (
 	maxReadingAgeSec = 60 * 60
 	// refreshPauseSec: one refresh task per target in this time, so that it stays one tiny task.
 	refreshPauseSec = 10 * 60
+
+	otherMachine = "the quota of the machine in environmentId cannot be read. For this machine, leave environmentId out. " +
+		"For another one, ask the owner"
 
 	refreshText = "QUOTA-REFRESH: Reply with OK only. Do nothing else."
 )
@@ -184,12 +188,13 @@ func endsWithTool(name, tool string) bool {
 // shortToolName removes the server prefix, which every agent tool writes differently:
 // mcp__t3-code__delegate_task, mcp_t3-code.delegate_task, MCP:delegate_task.
 func shortToolName(name string) string {
+	mcp := strings.HasPrefix(strings.ToLower(name), "mcp")
 	for _, t := range t3StartTools {
-		if endsWithTool(name, t) {
+		if endsWithTool(name, t) || mcp && strings.HasSuffix(name, t) {
 			return t
 		}
 	}
-	if strings.HasPrefix(strings.ToLower(name), "mcp") {
+	if mcp {
 		return "" // Another server's tool, which may have the name of an agent tool, such as send_message.
 	}
 	for _, t := range codexTools {
@@ -221,7 +226,19 @@ func poolOf(provider, model string) string {
 	return ""
 }
 
+// startsOf lists what the call starts. Another machine has its own quota data, which
+// cannot be read from here, so a start there is on an unknown subscription.
 func (c *startChecker) startsOf(call hookCall, own string) []workStart {
+	starts := c.localStartsOf(call, own)
+	if truthy(call.Args["environmentId"]) {
+		for i := range starts {
+			starts[i].Problem = otherMachine
+		}
+	}
+	return starts
+}
+
+func (c *startChecker) localStartsOf(call hookCall, own string) []workStart {
 	a := call.Args
 	self := func(text string) workStart {
 		return workStart{Provider: own, Pool: poolOf(own, call.Model), Text: text}
@@ -231,6 +248,9 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 		sel, bad := arguments(selection)
 		if bad {
 			return workStart{Problem: "the chosen provider and model cannot be read"}
+		}
+		if truthy(sel["environmentId"]) {
+			return workStart{Problem: otherMachine}
 		}
 		name := firstTruthy(sel, "providerInstanceId", "instanceId", "driverKind")
 		id, model := strOrEmpty(name), strOrEmpty(sel["model"])
@@ -307,12 +327,15 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 		s.Extra = extra(a)
 		return []workStart{s}
 	case "t3_queue":
-		if strOrEmpty(a["action"]) != "edit" {
-			return nil // The queued message was checked when it was sent.
+		switch strOrEmpty(a["action"]) {
+		case "edit":
+			s := toThread(strOrEmpty(a["text"]))
+			s.Extra = true // The attachments of the queued message stay.
+			return []workStart{s}
+		case "promote_to_steer": // starts the queued message now, and the quota may have dropped since
+			return []workStart{toThread("")}
 		}
-		s := toThread(strOrEmpty(a["text"]))
-		s.Extra = true // The attachments of the queued message stay.
-		return []workStart{s}
+		return nil
 	case "t3_thread_configure":
 		if !truthy(a["modelSelection"]) {
 			return nil // keeps the subscription
@@ -438,14 +461,14 @@ func (c *startChecker) states(providers []string) (map[string]targetState, error
 }
 
 // openTargets lists the subscriptions that could take the work over.
-func (c *startChecker) openTargets(except map[string]bool) ([]string, error) {
+func (c *startChecker) openTargets() ([]string, error) {
 	states, err := c.states([]string{"claude", "codex", "antigravity"})
 	if err != nil {
 		return nil, err
 	}
 	var open []string
 	for _, name := range takeoverTargets {
-		if s, ok := states[name]; ok && s.state == "ok" && !except[name] {
+		if s, ok := states[name]; ok && s.state == "ok" {
 			open = append(open, name)
 		}
 	}
@@ -464,7 +487,10 @@ func (c *startChecker) decide(s workStart) startDecision {
 			s.Problem = "the subscription is unknown"
 		}
 		d.Target = "unknown"
-		d.Reason = s.Problem + ". Name the provider and model in a new start instead."
+		d.Reason = s.Problem + "."
+		if s.Problem != otherMachine {
+			d.Reason += " Name the provider and model in a new start instead."
+		}
 		return d
 	}
 	states, err := c.states([]string{s.Provider})
@@ -476,11 +502,9 @@ func (c *startChecker) decide(s workStart) startDecision {
 	if s.Pool == "" && len(knownPools[s.Provider]) > 0 {
 		pools = knownPools[s.Provider]
 	}
-	tried := map[string]bool{}
 	var low, unknown []targetState
 	for _, pool := range pools {
 		name := targetName(s.Provider, pool)
-		tried[name] = true
 		st, ok := states[name]
 		if !ok {
 			st = targetState{state: "unknown", why: "there is no quota data"}
@@ -535,7 +559,7 @@ func (c *startChecker) decide(s workStart) startDecision {
 			return d
 		}
 	}
-	open, err := c.openTargets(tried)
+	open, err := c.openTargets()
 	if err != nil {
 		d.Reason = why + ". The other subscriptions cannot be read. Ask the owner."
 		return d
@@ -756,7 +780,7 @@ func logStarts(harness string, now float64, all []startDecision) {
 
 // bookRefresh allows one refresh task per target in refreshPauseSec, also when several
 // agents ask at the same moment. If it cannot keep count, it allows none.
-func bookRefresh(target string, now float64) (minutesAgo int, ok bool) {
+func bookRefresh(target string, clock func() float64) (minutesAgo int, ok bool) {
 	path, err := cacheFilePath()
 	if err != nil {
 		return 0, false
@@ -773,8 +797,9 @@ func bookRefresh(target string, now float64) (minutesAgo int, ok bool) {
 			booked = map[string]float64{} // A damaged file must not block every refresh.
 		}
 	}
-	if ago := now - booked[target]; ago >= 0 && ago < refreshPauseSec {
-		return int(ago / 60), false
+	now := clock() // Only now: while this waited for the lock, another agent may have booked.
+	if ago := now - booked[target]; math.Abs(ago) < refreshPauseSec {
+		return int(max(0, ago) / 60), false
 	}
 	booked[target] = now
 	data, err := json.Marshal(booked)
@@ -787,20 +812,20 @@ func bookRefresh(target string, now float64) (minutesAgo int, ok bool) {
 // runStartCheck is the --start-check mode. It always exits 0 with an answer, because
 // some agent tools let the call through when a hook fails.
 func runStartCheck(harness string, in io.Reader, out io.Writer, allowLiveProbe bool) int {
-	now := float64(time.Now().UnixNano()) / 1e9
+	clock := func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 	c := &startChecker{
 		// Never the cached result: the quota may have dropped since the last look.
 		collect:   func(p []string) (*Report, error) { return collectQuotasWithin(p, allowLiveProbe, nil, 0) },
 		thread:    t3Thread,
 		scheduled: t3ScheduledTask,
-		refresh:   func(target string) (int, bool) { return bookRefresh(target, now) },
+		refresh:   func(target string) (int, bool) { return bookRefresh(target, clock) },
 	}
 	raw, err := io.ReadAll(io.LimitReader(in, maxContentLength))
 	if err != nil {
 		raw = nil // refused as unreadable input
 	}
 	d, all := c.check(harness, raw)
-	logStarts(harness, now, all)
+	logStarts(harness, clock(), all)
 	answer, err := marshalNoEscape(hookAnswer(harness, d))
 	if err != nil {
 		return 1 // the launcher script turns this into a refusal

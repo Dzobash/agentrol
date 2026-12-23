@@ -27,24 +27,29 @@ allow() {
   exit 0
 }
 
-# Without the quota tool, look at the call as plain text. Some agent tools send the arguments
-# as text inside the text, so the backslashes go too. The order of the lines matters.
-flat=$(printf '%s' "$input" | tr -d ' \t\r\n\\' | tr '[:upper:]' '[:lower:]')
+# Without the quota tool, look at the call as plain text. Quotes inside a text are escaped in
+# JSON, so a pattern with a plain quote finds only real fields and never the text of a task.
+flat=$(printf '%s' "$input" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
 case $flat in
+  # Some agent tools send the arguments as one text, so take away one level of escaping.
+  *'"tool_input":"{'*|*'"arguments":"{'*|*'"args":"{'*) flat=$(printf '%s' "$flat" | sed 's/\\\(.\)/\1/g') ;;
+esac
+case $flat in # The order of the lines matters.
   # These always start something.
-  *delegate_task*|*create_threads*|*t3_thread_launch*|*t3_thread_send_attachments*|*schedule_task*|*run_scheduled_task_now*) ;;
-  *spawn_agent*|*invoke_subagent*|*run_workflow*|*agents_spawn*|*agents.spawn*|*'"spawn"'*) ;;
-  *'"agent"'*|*'"task"'*|*'"workflow"'*|*'"remotetrigger"'*) ;;
-  *'"swarm"'*'"action":"kill"'*|*'"swarm"'*'"action":"status"'*|*'"swarm"'*'"action":"models"'*) allow ;;
-  *'"swarm"'*) ;;
-  # A message passes only if it is the single word STOP: one message field, and nothing attached.
+  *delegate_task'"'*|*create_threads'"'*|*t3_thread_launch'"'*|*t3_thread_send_attachments'"'*) ;;
+  *schedule_task'"'*|*run_scheduled_task_now'"'*) ;;
+  *spawn_agent'"'*|*spawn_agents_on_csv'"'*|*invoke_subagent'"'*|*run_workflow'"'*|*agents_spawn'"'*|*agents.spawn'"'*) ;;
+  *'name":"agent"'*|*'name":"task"'*|*'name":"workflow"'*|*'name":"remotetrigger"'*|*'name":"spawn"'*) ;;
+  *'name":"swarm"'*'"action":"add"'*|*'"action":"add"'*'name":"swarm"'*) ;;
+  *'name":"swarm"'*'"action":"model"'*|*'"action":"model"'*'name":"swarm"'*) ;;
+  # These only start something with a new text, a waiting message, or another model.
+  *t3_queue'"'*'"action":"edit"'*|*'"action":"edit"'*t3_queue'"'*) ;;
+  *t3_queue'"'*'"action":"promote_to_steer"'*|*'"action":"promote_to_steer"'*t3_queue'"'*) ;;
+  *t3_thread_configure'"'*'"modelselection":'*|*'"modelselection":'*t3_thread_configure'"'*) ;;
+  # A message passes only if it is the single word STOP, with nothing attached.
   *'"attachments":'*|*'"outputschema":'*) ;;
-  *'"message":"'*'"message":"'*|*'"input":"'*'"input":"'*|*'"message":"'*'"input":"'*|*'"input":"'*'"message":"'*) ;;
   *'"message":"stop"'*|*'"message":"stop."'*|*'"message":"stop!"'*|*'"input":"stop"'*) allow ;;
-  *t3_thread_send*|*send_message*|*sendmessage*|*send_input*|*followup_task*) ;;
-  # These only start something with a new text or another model.
-  *t3_queue*'"action":"edit"'*|*'"action":"edit"'*t3_queue*) ;;
-  *t3_thread_configure*'"modelselection":'*|*'"modelselection":'*t3_thread_configure*) ;;
+  *t3_thread_send'"'*|*send_message'"'*|*'name":"sendmessage"'*|*send_input'"'*|*followup_task'"'*) ;;
   *) allow ;;
 esac
 

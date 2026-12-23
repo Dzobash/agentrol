@@ -198,7 +198,7 @@ Before launching a lead, builder, reviewer, or helper, look the task up here and
 
 - A refusal is final. Do what it says, and never look for another way to start the same work on that plan, such as a shell command.
 - **To refresh missing or old data,** send exactly `QUOTA-REFRESH: Reply with OK only. Do nothing else.` to one new agent on that plan, on its smallest model. Then check again. A plan gets one such task in 10 minutes. Until its data is fresh, the check refuses every other start there.
-- It cannot see a new task that an agent does itself, nor a scheduled task when it fires. There the rule counts alone, so the prompt of a scheduled task begins with the quota check.
+- It cannot see a new task that an agent does itself, nor a scheduled task when it fires. There the rule counts alone, so the prompt of a scheduled task begins with the quota check. It refuses every start on another machine, so ask the owner for that.
 - **If the quota tool is missing or fails, start nothing.** Ask the owner to repair it.
 
 `weekly_pace` is weekly % left minus % of the week left. Positive means quota would go unused, negative means it runs out early. It never blocks.

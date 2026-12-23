@@ -31,6 +31,7 @@ down, so more text alone does not prevent it.
 - **Missing data, or data older than 60 minutes, refuses the start.** Only one fixed tiny task in 10
   minutes may go through, because the owner's experience is that using a subscription refreshes its
   data. This has not been tested yet. Each Antigravity pool counts on its own. Mistral is always allowed.
+- **A start on another machine is refused,** because its quota cannot be read from here.
 - **The check reads the quota again every time** instead of reusing the result of the last minute.
 - **The check does not enforce a small model for the tiny task.** The rule asks for one. A list of
   model names in the tool would go out of date and then block every refresh, while a larger model

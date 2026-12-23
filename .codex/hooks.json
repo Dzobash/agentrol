@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^(.*(spawn_agent|spawn_agents_on_csv|send_input|send_message|followup_task)|mcp__.*__(delegate_task|create_threads|t3_thread_launch|t3_thread_send|t3_thread_send_attachments|t3_thread_configure|t3_queue|schedule_task|run_scheduled_task_now|tool_call))$",
+        "matcher": "^(.*(spawn_agent|spawn_agents_on_csv|send_input|send_message|followup_task)|mcp__.*(delegate_task|create_threads|t3_thread_launch|t3_thread_send|t3_thread_send_attachments|t3_thread_configure|t3_queue|schedule_task|run_scheduled_task_now|tool_call))$",
         "hooks": [
           {
             "type": "command",

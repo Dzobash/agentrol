@@ -152,14 +152,14 @@ Before launching a lead, builder, or reviewer, look the task up here and write t
 |---|---|
 | A bug that came back after a fix, has no clear cause, or a slowdown | `diagnose` |
 | Keyboard, screen reader, zoom, or contrast in a user interface | `accessibility-engineering` |
-| Services in containers on one computer | `podman` |
-| A Kubernetes or k3s cluster | `kubernetes` |
+| Services in containers on one computer, without a cluster | `podman` |
+| A Kubernetes or k3s cluster, also with one computer | `kubernetes` |
 | Home server or home network | `homelab` |
 | OpenTofu or Terraform files | `opentofu` |
 | Ansible files | `ansible` |
-| Shell scripts | `bash-scripts` |
+| Bash scripts, not plain `sh` | `bash-scripts` |
 | GitHub Actions | `secure-ci` |
-| Backups, or moving or upgrading something that stores data | `backup-restore` |
+| Backups, or adding, moving, or upgrading a service that stores data | `backup-restore` |
 | `AGENTS.md`, this file, or a skill | `writing-for-agents` |
 
 - **At most two** guides per brief. If more match, take the two where a mistake would do the most damage. If none match, write "none".
@@ -167,6 +167,7 @@ Before launching a lead, builder, or reviewer, look the task up here and write t
 - **The coordinator or a lead that builds the change itself** uses the same table. A lead passes the guides from its own brief on to its builder and reviewer.
 - **Guides are not extra rules for the review.** A reviewer uses them to know what to check. A finding still needs a real problem, not only a difference from the guide.
 - A guide gives no permission, and commands such as `council` never go in this table.
+- **Not in the table:** `incident`, because the coordinator handles that directly with the owner, and `leaving-pr-comments`, because other skills name it when they need it.
 
 ### Quota gate
 

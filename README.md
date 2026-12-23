@@ -9,15 +9,24 @@
 
 <p align="center">
   <b>Get the most out of the AI subscriptions you already pay for.</b><br>
-  agentrol spreads coding work evenly over all of them, so none runs dry in the middle of the day.
+  My rules, model routing, and skills for AI coding agents that share the work and check each other.
 </p>
 
 ## Why
 
 I pay for several small AI subscriptions. One long session could empty one of them
 by noon and leave nothing for a quick question, while the others sat unused until
-their weekly reset. agentrol is a set of rules and a small tool that make AI agents
-share the work.
+their weekly reset.
+
+Other people have also written good skills for AI agents: for reviews, finding bugs, or
+planning. But each collection comes with its own way of working, and some rules clash.
+
+agentrol brings this together. I copy the first three parts into each of my projects:
+
+- **Rules** that every agent follows, whichever company made it.
+- **Routing** that picks a model and a subscription for each task.
+- **Skills** for work that comes back often, many of them adapted from other people.
+- **A small tool** that shows agents how much quota is left.
 
 ## How it works
 
@@ -47,8 +56,45 @@ You
 | [HOW-TO.md](HOW-TO.md) | **Start here:** how to work with the coordinator, with example prompts |
 | [AGENTS.md](AGENTS.md) | The rules every agent follows |
 | [.agents/routing.md](.agents/routing.md) | Which model does what, and how a plan is chosen |
-| [.agents/skills/](.agents/skills/README.md) | Short commands, such as a council of several models |
+| [.agents/skills/](.agents/skills/README.md) | 28 skills: commands that you start, and guides that the coordinator picks for a task |
 | [tools/t3-quota-mcp](tools/t3-quota-mcp/README.md) | The tool that tells agents how much quota each plan has left |
+
+## Skills
+
+A skill is a short instruction file for one kind of work. There are two kinds:
+
+- **Commands** start only when I ask for them.
+- **Guides** explain how to do something well, such as Podman, Kubernetes, backups, or
+  accessibility. The coordinator looks up which ones fit a task and gives them to the agents
+  that work on it. A guide never gives permission for anything.
+
+These are the ones I expect to use most:
+
+| I say | What happens |
+|---|---|
+| "grill me" | Asks me questions until the plan is clear |
+| "council opinion" | One model from every available maker answers, and weak answers are removed |
+| "council" | Three strong models from three makers review a change, and it is fixed until they agree, for up to three rounds |
+| "full send" | Does the whole task up to a PR that I merge |
+| "diagnose this" | Finds the real cause of a bug before changing code |
+
+The [full list](.agents/skills/README.md) has all of them, and [HOW-TO.md](HOW-TO.md) says when to use which.
+
+### Where they come from
+
+Most of the skills are other people's ideas. I adapted them to these rules, for example so that
+agents never merge by themselves. Thank you to:
+
+| Author | Project | Used for |
+|---|---|---|
+| Theo Browne | [tstack](https://github.com/t3dotgg/tstack) | The review council, "full send", working with PRs, and more |
+| Matt Pocock | [skills](https://github.com/mattpocock/skills) | "grill me", diagnosing bugs, prototypes, wizards, and more |
+| Addy Osmani | [agent-skills](https://github.com/addyosmani/agent-skills) | Accessibility, and the summary at the end of "grill me" |
+| Lauren Tan | [how](https://github.com/poteto/how) | Explaining how code works |
+| Travis McDade, with a part from GitHub | [agent-engineering-baseline](https://github.com/thetechgy/agent-engineering-baseline) | Podman, Ansible, and safe CI |
+
+All of these use the MIT licence. The [notices](.agents/skills/LICENSE-third-party.md) list every
+source and the skills written for this project.
 
 ## My setup
 
@@ -61,21 +107,6 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Google Antigravity | Coordinator, long tasks, reviews |
 | Mistral Vibe | Small tasks, writing, second opinions |
 | Muse and Grok | Research and second opinions, for public material only |
-
-I start most work with a short sentence. These are the ones I expect to use most:
-
-| I say | What happens |
-|---|---|
-| "grill me" | Asks me questions until the plan is clear |
-| "council opinion" | One model from every maker answers, and weak answers are removed |
-| "council" | Three models from three makers review a change until they agree |
-| "full send" | Does the whole task up to a PR that I merge |
-| "diagnose this" | Finds the real cause of a bug before changing code |
-
-There are [more skills](.agents/skills/README.md), also for a homelab, containers, Kubernetes,
-OpenTofu, Ansible, CI, backups, and accessibility. Many are adapted from work by Theo Browne, Matt Pocock, Addy Osmani, Lauren Tan,
-Travis McDade, and GitHub. Thank you! The [notices](.agents/skills/LICENSE-third-party.md) list
-every source.
 
 ## Use it
 

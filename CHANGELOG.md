@@ -10,6 +10,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   the rules of the sister projects: coordinator and task leads, even use of all plans,
   a reserve of 15% (5 hours) and 10% (week), and reviews that match the risk.
 - A guide for the owner with example prompts (`HOW-TO.md`).
+- Ten shared skills in `.agents/skills/`, adapted from tstack: a review council of three
+  makers, a new opinion council of all makers, and "full send" up to a PR that is ready for
+  the owner to merge ([ADR 0005](docs/adr/0005-shared-skills.md)).
 - The quota tool `t3-quota-mcp`, with weekly pace, Muse usage, and limits that are
   remembered when a source stops answering.
 - Logo, colours, and brand guide.

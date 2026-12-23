@@ -33,7 +33,10 @@ class HookTest(unittest.TestCase):
 
     def test_codex(self):
         group, = load(".codex/hooks.json")["hooks"]["PreToolUse"]
-        self.matches(group["matcher"], ["mcp__t3_code__", "mcp__t3-code__"], ["spawn_agent", "send_input", "send_message", "followup_task"])
+        self.matches(group["matcher"], ["mcp__t3_code__", "mcp__t3-code__", "mcp__t3_code_direct__"],
+                     [space + name for space in ("", "collaboration", "multi_agent_v1")
+                      for name in ("spawn_agent", "spawn_agents_on_csv", "send_input", "send_message", "followup_task")])
+        self.assertEqual(group["hooks"][0]["onFailure"], "block")
 
     def test_antigravity(self):
         group, = load(".agents/hooks.json")["quota-start"]["PreToolUse"]

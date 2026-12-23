@@ -52,7 +52,8 @@ down, so more text alone does not prevent it.
   again, or all starts are refused.
 - T3 Code and the agent tools can rename their tools or change their data. A new way to start work
   is not covered until someone adds it. The first live test already found one: T3 Code gives some
-  agents a wrapper named `tool_call`.
+  agents a wrapper named `tool_call`. The lists for Gemini and Codex come from asking both agents
+  for their own tools, and the names that Codex gives to hooks come from its source code.
 - Codex and Mistral Vibe skip the check without a warning in T3 Code until the owner has trusted it.
   In a worktree, Codex reads the settings from the main project folder, so a change to them counts
   only after the merge. On 2026-12-23 neither tool had refused a real start yet.

@@ -130,7 +130,9 @@ func parseHookCall(raw []byte) (hookCall, error) {
 		call.Args, call.Bad = arguments(tc["args"])
 	}
 	if call.Tool == "call_mcp_tool" {
-		call.Tool = strOrEmpty(call.Args["ToolName"])
+		if call.Tool = strOrEmpty(call.Args["ToolName"]); call.Tool != "" {
+			call.Tool = "mcp_" + call.Tool
+		}
 		call.Args, call.Bad = arguments(call.Args["Arguments"])
 	}
 	// T3 Code gives some agent tools a wrapper, tool_call, with the real tool inside.
@@ -161,7 +163,7 @@ var t3StartTools = []string{
 // message sub-agents. They always use the subscription of the calling agent.
 var ownStartTools = map[string]bool{
 	"Agent": true, "Task": true, "Workflow": true, // Claude, Cursor
-	"spawn_agent":     true,                                      // Codex
+	"spawn_agent": true, "spawn_agents_on_csv": true, // Codex
 	"invoke_subagent": true, "run_workflow": true, "swarm": true, // Antigravity
 	"agents_spawn": true, "spawn": true, // Vibe
 }
@@ -169,6 +171,9 @@ var ownStartTools = map[string]bool{
 var ownMessageTools = map[string]bool{
 	"SendMessage": true, "send_message": true, "send_input": true, "followup_task": true,
 }
+
+// codexTools get their namespace in front without a separator: collaborationspawn_agent.
+var codexTools = []string{"spawn_agent", "spawn_agents_on_csv", "send_input", "send_message", "followup_task"}
 
 // endsWithTool reports whether name is this tool, with or without a server prefix.
 func endsWithTool(name, tool string) bool {
@@ -181,6 +186,14 @@ func endsWithTool(name, tool string) bool {
 func shortToolName(name string) string {
 	for _, t := range t3StartTools {
 		if endsWithTool(name, t) {
+			return t
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(name), "mcp") {
+		return "" // Another server's tool, which may have the name of an agent tool, such as send_message.
+	}
+	for _, t := range codexTools {
+		if strings.HasSuffix(name, t) {
 			return t
 		}
 	}

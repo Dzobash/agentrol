@@ -403,6 +403,9 @@ func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
 		{"Claude message", "claude", m{"tool_name": "SendMessage", "tool_input": m{"to": "a", "message": "x"}}, `"permissionDecision":"deny"`},
 		{"Codex", "codex", m{"tool_name": "mcp__t3_code__t3_thread_send", "tool_input": args}, `"permissionDecision":"deny"`},
 		{"Codex sub-agent", "codex", m{"tool_name": "spawn_agent", "tool_input": m{"message": "x"}}, `"permissionDecision":"deny"`},
+		{"Codex sub-agent in a namespace", "codex", m{"tool_name": "collaborationspawn_agent", "tool_input": m{"message": "x"}}, `"permissionDecision":"deny"`},
+		{"Codex task for a sub-agent", "codex", m{"tool_name": "collaborationfollowup_task", "tool_input": m{"target": "a", "message": "x"}}, `"permissionDecision":"deny"`},
+		{"Codex, direct tool", "codex", m{"tool_name": "mcp__t3_code_direct__delegate_task", "tool_input": m{"task": "x"}}, `"permissionDecision":"deny"`},
 		{"Antigravity", "antigravity", m{"toolCall": m{"name": "call_mcp_tool", "args": m{"ServerName": "t3-code", "ToolName": "t3_thread_send", "Arguments": args}}}, `"decision":"deny"`},
 		{"Antigravity, arguments as text", "antigravity", m{"toolCall": m{"name": "call_mcp_tool", "args": m{"ServerName": "t3-code", "ToolName": "t3_thread_send", "Arguments": string(text)}}}, `"decision":"deny"`},
 		{"Antigravity, direct tool", "antigravity", m{"toolCall": m{"name": "mcp_t3-code_t3_thread_send", "args": args}}, `"decision":"deny"`},
@@ -429,6 +432,14 @@ func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
 	}
 	if refused, answer := ask(t, "vibe", m{"tool_name": "mcp_t3_code.tool_call", "tool_input": m{"name": "t3_thread_read", "arguments": args}}); refused {
 		t.Errorf("reading through the wrapper is no start: %s", answer)
+	}
+	for harness, input := range map[string]m{
+		"codex":       {"tool_name": "mcp__chat__send_message", "tool_input": m{"message": "x"}},
+		"antigravity": {"toolCall": m{"name": "call_mcp_tool", "args": m{"ServerName": "chat", "ToolName": "send_message", "Arguments": m{"message": "x"}}}},
+	} {
+		if refused, answer := ask(t, harness, input); refused {
+			t.Errorf("another server's tool with the same name is no start: %s", answer)
+		}
 	}
 	if refused, answer := ask(t, "claude", m{"tool_name": "SendMessage", "tool_input": m{"to": "main", "message": "Done."}}); refused {
 		t.Errorf("a report to the main conversation is no start: %s", answer)

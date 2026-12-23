@@ -1,13 +1,13 @@
 ---
 name: how
-description: Explain how a whole feature or part of this project works, and optionally what is weak about it. Use when the owner says "how" with a feature name, "explain how X works", or "walk me through X". Answer small questions about one function directly instead.
+description: Explain how a whole feature or part of this project works, and optionally what is weak about it. Use when the owner says "explain how X works", or "walk me through X". Answer small questions about one function directly instead.
 ---
 
 # How
 
 Give the owner a picture of how something works that is good enough to make decisions with. This skill is read-only.
 
-The owner's request approves one read-only helper from the exploration row of [routing](../../routing.md#3-routing-table). Use it only when the topic spans many files, after the quota gate. Otherwise read the code yourself. If you are a child agent, never launch one.
+This command approves one read-only helper from the exploration row of [routing](../../routing.md#3-routing-table). Use it only when the topic spans many files, after the quota gate. Otherwise read the code yourself. If you are a child agent, never launch one.
 
 ## Explore
 

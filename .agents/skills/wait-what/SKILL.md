@@ -12,4 +12,4 @@ Your last message did not land. Say it again in a different way, not only shorte
 3. Add one concrete example.
 4. End with what you need from the owner: one question with your recommended answer, or "nothing".
 
-Do not add new topics, do more work, or defend the earlier message. If you notice that it was wrong, say that first.
+This command is read-only. Do not add new topics, do more work, or defend the earlier message. If you notice that it was wrong, say that first.

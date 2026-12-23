@@ -25,10 +25,10 @@ Syncing and RAID are not backups. They copy a deletion too.
 
 - Use one established tool that encrypts and checks its data, such as `restic` or `borg`. Do the dependency check in `AGENTS.md` Section 6 first, and install only from the distribution or another verified source.
 - **Databases:** use the database's own export, or stop the service first. Copying the files of a running database can give a broken backup.
-- **Podman volumes:** find out which hold real data. Test file ownership after a restore.
+- **Podman volumes:** find out which hold real data. Their files belong to mapped users, so a plain copy can fail or lose the owners. Stop the service, then use `podman volume export` or copy inside `podman unshare`. Test file ownership after a restore.
 - **Schedule:** a systemd timer with `Persistent=true`, so that a missed run is made up for.
 - **Failure must be noticed:** the owner gets a message when a backup fails, and also when none has succeeded for too long.
-- **The password** is kept in a password manager **and** somewhere outside this computer. Without it, the backup is worthless.
+- **The password,** and a separate key file if the tool uses one (such as an exported `borg` key), is kept in a password manager **and** somewhere outside this computer. Without them, the backup is worthless.
 - **Deleting old copies** starts as a dry run that the owner reads.
 
 ## Prove it

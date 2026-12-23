@@ -130,7 +130,7 @@ Before moving or upgrading ..... check my backups
 Work was slow or annoying ...... retro
 ```
 
-You don't have to remember these. When one clearly fits, the coordinator suggests it in one line, for example: "This would be a good moment for `council`." It never starts it without you.
+You don't have to remember these. When one clearly fits, the coordinator suggests it in one line, for example: "This would be a good moment for `council`." It never starts a command without you.
 
 **Examples**
 

@@ -27,6 +27,7 @@ _STAGE_INDEX=0
 ENV_FILE="${ENV_FILE:-.env}"
 WRITTEN_ENV=()    # KEYs written to ENV_FILE this run
 WRITTEN_SECRET=() # secret NAMEs set this run
+WRITTEN_VAR=()    # variable NAMEs set this run
 SKIPPED=()        # things we couldn't do (e.g. gh missing)
 
 # _clear wipes the terminal so only the current step is on screen. No-op when
@@ -85,7 +86,7 @@ pause() {
 # confirm "question" is a y/N gate; returns success on yes.
 confirm() {
   local reply=""
-  printf '  %s? %s [y/N] ' "$YELLOW" "$1"
+  printf '  %s? %s%s [y/N] ' "$YELLOW" "$1" "$RESET"
   read -r reply || true
   [[ "$reply" =~ ^[Yy] ]]
 }
@@ -105,10 +106,16 @@ _existing() {
   printf '%s' "$value"
 }
 
+# _explain_empty KEY EXISTING_RC says why a bare Enter was not accepted.
+_explain_empty() {
+  if (( $2 == 2 )); then warn "couldn't read the saved $1 in $ENV_FILE, so enter it again"
+  else warn "$1 needs a value (Ctrl-C stops the wizard)"; fi
+}
+
 # ask KEY "Prompt" reads a value into $KEY. Offers the existing .env value as
 # a default on re-runs (Enter keeps it). Visible input (non-secret), edited
-# with Readline. Fails at EOF with no input. A saved value it can't decode must
-# be typed again: a bare Enter re-prompts.
+# with Readline. Fails at EOF with no input. A bare Enter re-prompts when there
+# is no saved value, or when the saved value can't be decoded.
 ask() {
   local key="$1" prompt="$2" current input s=$'\001' e=$'\002' p rc=0 existing_rc=0
   current=$(_existing "$key") || existing_rc=$?
@@ -118,8 +125,8 @@ ask() {
   while :; do
     input=""
     read -e -r -p "$p" input || rc=1
-    (( existing_rc == 2 && !rc )) && [[ -z "$input" ]] || break
-    warn "couldn't read the saved $key in $ENV_FILE, so enter it again"
+    if (( rc )) || [[ -n "$input" || -n "$current" ]]; then break; fi
+    _explain_empty "$key" "$existing_rc"
   done
   if (( rc )) && [[ -z "$input" ]]; then return 1; fi
   [[ -z "$input" && -n "$current" ]] && input="$current"
@@ -139,8 +146,8 @@ ask_secret() {
     input=""
     read -rs input || rc=1
     printf '\n'
-    (( existing_rc == 2 && !rc )) && [[ -z "$input" ]] || break
-    warn "couldn't read the saved $key in $ENV_FILE, so enter it again"
+    if (( rc )) || [[ -n "$input" || -n "$current" ]]; then break; fi
+    _explain_empty "$key" "$existing_rc"
   done
   if (( rc )) && [[ -z "$input" ]]; then return 1; fi
   [[ -z "$input" && -n "$current" ]] && input="$current"
@@ -149,15 +156,16 @@ ask_secret() {
 
 # write_env KEY VALUE upserts KEY='VALUE' into ENV_FILE (replaces any existing
 # line) and sets $KEY. Idempotent. Creates ENV_FILE at mode 0600; writes through
-# a symlink and keeps an existing file's mode.
+# a symlink and keeps an existing file's mode. The other lines stay in memory, so
+# no copy of the secrets is left in a temporary file. Stops if it can't read them.
 write_env() {
-  local key="$1" value="$2" tmp sq="'\\''"
+  local key="$1" value="$2" rest rc=0 sq="'\\''"
   [[ -e "$ENV_FILE" ]] || (umask 077 && : > "$ENV_FILE")
-  tmp=$(mktemp)
-  grep -vE "^${key}=" "$ENV_FILE" > "$tmp" || true
-  printf "%s='%s'\n" "$key" "${value//\'/$sq}" >> "$tmp"
-  cat "$tmp" > "$ENV_FILE"
-  rm -f "$tmp"
+  rest=$(grep -vE "^${key}=" "$ENV_FILE") || rc=$?   # 1 only means: no other lines
+  if (( rc > 1 )); then warn "couldn't read $ENV_FILE, so nothing was changed"; exit 1; fi
+  { [[ -z "$rest" ]] || printf '%s\n' "$rest"
+    printf "%s='%s'\n" "$key" "${value//\'/$sq}"
+  } > "$ENV_FILE"
   printf -v "$key" '%s' "$value"
   WRITTEN_ENV+=("$key")
   printf '  %s✓ wrote%s %s → %s\n' "$GREEN" "$RESET" "$key" "$ENV_FILE"
@@ -173,9 +181,11 @@ set_secret() {
       printf '  %s✓ set%s GitHub secret %s\n' "$GREEN" "$RESET" "$name"
       return
     fi
+    warn "GitHub refused the secret $name; check your rights for this repository"
+  else
+    warn "skipped GitHub secret $name: gh is missing or not logged in"
   fi
   SKIPPED+=("GitHub secret $name (set it manually: gh secret set $name)")
-  warn "skipped GitHub secret $name: gh not ready; set it later"
 }
 
 # set_var NAME VALUE sets a GitHub Actions repo variable (non-secret).
@@ -183,12 +193,15 @@ set_var() {
   local name="$1" value="$2"
   if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     if gh variable set "$name" --body "$value" >/dev/null 2>&1; then
+      WRITTEN_VAR+=("$name")
       printf '  %s✓ set%s GitHub variable %s\n' "$GREEN" "$RESET" "$name"
       return
     fi
+    warn "GitHub refused the variable $name; check your rights for this repository"
+  else
+    warn "skipped GitHub variable $name: gh is missing or not logged in"
   fi
   SKIPPED+=("GitHub variable $name")
-  warn "skipped GitHub variable $name, gh not ready; set it later"
 }
 
 # finish clears, then shows a closing summary of everything configured.
@@ -197,6 +210,7 @@ finish() {
   printf '\n%s%s  ✓ Setup complete%s\n' "$BOLD" "$GREEN" "$RESET"
   (( ${#WRITTEN_ENV[@]} ))    && note "wrote ${#WRITTEN_ENV[@]} value(s) to $ENV_FILE: ${WRITTEN_ENV[*]}"
   (( ${#WRITTEN_SECRET[@]} )) && note "set ${#WRITTEN_SECRET[@]} GitHub secret(s): ${WRITTEN_SECRET[*]}"
+  (( ${#WRITTEN_VAR[@]} ))    && note "set ${#WRITTEN_VAR[@]} GitHub variable(s): ${WRITTEN_VAR[*]}"
   if (( ${#SKIPPED[@]} )); then
     printf '\n'; warn "still to do by hand:"
     for s in "${SKIPPED[@]}"; do note "  - $s"; done

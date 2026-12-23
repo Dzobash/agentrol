@@ -9,7 +9,7 @@ A wizard is a Bash script that opens each page, says exactly what to click, asks
 
 Use it for steps that only a person can do. If an agent is allowed to do a step, it is not part of the wizard.
 
-The owner's request approves writing the script. It does not approve running it or changing anything it touches.
+This command approves writing the script in `.tmp/wizards/` and the checks in step 3. It does not approve running the script or changing anything it touches.
 
 ## 1. Plan the steps
 
@@ -31,7 +31,7 @@ Copy [template.sh](template.sh) to `.tmp/wizards/<name>.sh`. Change only the par
 - one `stage` per step, with one small task each, and the right `TOTAL_STAGES`
 - `open_url` before asking for the value from that page
 - `ask_secret` for everything secret, `ask` for the rest
-- `write_env` for values the project needs locally, and `set_secret` only for those the workflows use
+- `write_env` for values the project needs locally, `set_secret` only for secrets the workflows use, and `set_var` for their public values
 - `confirm` before anything that cannot be undone
 
 Follow the rules for installs in `AGENTS.md` Section 6. Never put a real value, account name, or private address into the script.
@@ -39,7 +39,7 @@ Follow the rules for installs in `AGENTS.md` Section 6. Never put a real value, 
 ## 3. Check it
 
 - `bash -n <script>`, and `shellcheck` if it is available
-- `git check-ignore <settings file>` confirms that the file with the secrets can never be committed. If it is not ignored, fix that first.
+- `git check-ignore <settings file>` confirms that the file with the secrets can never be committed. If it is not ignored, stop and ask the owner. Changing `.gitignore` is a normal reviewed change.
 - Read through it: every planned value is asked once and saved in the planned place, and each secret name matches its use in the workflows.
 
 Do not run it. Report the run as `NOT RUN`.

@@ -1,13 +1,13 @@
 ---
 name: prototype
-description: Build a quick throwaway version to answer one design question. Use when the owner says "prototype", or wants to try out or compare designs or behaviour before the real work.
+description: Build a quick throwaway version to answer one design question. Use when the owner says "prototype", or asks for a throwaway version or clickable demo.
 ---
 
 # Prototype
 
 A prototype is throwaway code that answers **one question**. It is never the first version of the real thing.
 
-The owner's request approves building it locally. It approves no push, no new dependency, and no change to the real code.
+This command approves creating files in `.tmp/prototypes/` only. Anything else, such as a branch, a new dependency, a push, or a change to the app's code, needs the owner's OK first.
 
 ## Start
 
@@ -30,8 +30,8 @@ One HTML file with everything inside, which the owner opens with a double-click.
 
 Three variants that differ in **structure**: layout, order, or main action. Different colours alone are not variants.
 
-- Best place: the existing page in the real app, on a separate branch `prototype/<name>` in its own worktree, with a small switcher to flip between variants.
-- If the app is hard to run, use one HTML file as above.
+- Normally use one HTML file as above, `.tmp/prototypes/<name>.html`, with a small switcher to flip between variants.
+- If they can only be judged inside the real app, suggest a separate branch `prototype/<name>` in its own worktree, and wait for the owner's OK.
 - Follow the project's brand guide and components. Variants only show data and never change it.
 
 ## Rules for both
@@ -45,4 +45,4 @@ Three variants that differ in **structure**: layout, order, or main action. Diff
 
 Tell the owner how to open it and what to try. Mixed answers are normal: "the header from B with the list from C".
 
-When the question is answered, write the decision and reason into the issue or plan, or into an ADR if it is architectural. The real version is a new task with tests and review. Ask before deleting the prototype file or branch.
+When the question is answered, write the decision and reason into the plan, or into a Proposed ADR if it is architectural. Ask before posting to an issue. The real version is a new task with tests and review. Ask before deleting the prototype file or branch.

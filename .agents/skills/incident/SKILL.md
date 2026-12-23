@@ -33,11 +33,11 @@ Once it runs again, use the `diagnose` skill for the cause.
 
 ## Break-in
 
-1. **Cut the connection, keep the evidence.** Disconnect the computer from the network. Do not delete files, reinstall, or restart it yet, unless damage continues.
+1. **Cut the connection, keep the evidence.** Disconnect the computer from the network. For a remote server, block its traffic in the provider's firewall and use the provider's console, so that the owner is not locked out. Do not delete files, reinstall, or restart it yet, unless damage continues.
 2. **Use another, clean device** for everything that follows.
 3. **Block access:** first the email account and password manager, then keys, tokens, and passwords that were on that computer. Cancel the old ones instead of only making new ones, and end open sessions.
 4. **Leaked secret in Git:** cancel it first. Deleting the commit does not help, because others may already have a copy.
-5. **Find the extent:** logins, new users or keys, scheduled jobs, and unknown changes, from the logs of the services.
+5. **Find the extent:** logins, new users or keys, scheduled jobs, and unknown changes, first from logs outside that computer, such as the provider, the router, or GitHub. An intruder can change the logs on the computer itself.
 6. **Rebuild:** install fresh, and restore data from before the break-in. A cleaned system cannot be trusted.
 7. **Tell others:** if data of other people may be affected, there can be a legal duty to report it quickly, in the EU often within 72 hours. Suggest getting legal advice. Do not guess.
 

@@ -11,9 +11,9 @@ GitHub changes these rules from time to time. Check its official docs before you
 
 ## Check in this order
 
-1. **Who can start it?** `pull_request` from a fork normally gets a read-only token and no secrets, so running its code there is acceptable on GitHub's own runners. `pull_request_target`, `workflow_run`, `issue_comment`, and `issues` can be started by strangers and still have the repository's rights and secrets.
+1. **Who can start it?** `pull_request` from a fork normally gets a read-only token and no secrets, so running its code there is acceptable on GitHub's own runners. Others can be started by strangers and still have the repository's rights and secrets, such as `pull_request_target`, `workflow_run`, `issues`, `issue_comment`, and the review and discussion triggers.
 
-2. **Do strangers' files run with those rights?** Those four triggers must never check out and run code from a fork, and that includes installing its packages. Split the work: one workflow without rights builds and tests, a second one with rights uses only the result, as data.
+2. **Do strangers' files run with those rights?** A workflow with such a trigger must never check out and run code from a fork, and that includes installing its packages. Split the work: one workflow without rights builds and tests, a second one with rights uses only the result, as data.
 
 3. **Is foreign text pasted into a command?** `${{ … }}` is inserted before the shell starts. A PR title, branch name, issue text, comment, or commit message can therefore become a command. Pass it as a variable:
 

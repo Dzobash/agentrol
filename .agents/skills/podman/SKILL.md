@@ -44,7 +44,7 @@ Read [quadlet.md](quadlet.md) when you write or debug a Quadlet file, or convert
 
 ## Before it counts as done
 
-1. The files generate without errors, and `systemd-analyze verify` finds nothing wrong.
+1. The files generate without errors, and `systemd-analyze --user --generators=true verify <name>.service` finds nothing wrong. The owner runs this on the target.
 2. The service is healthy, and what should be private cannot be reached from another device.
 3. Data survives when the container is created again, and the service returns after a reboot.
 4. Backup and restore are planned. See the `backup-restore` skill.

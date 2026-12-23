@@ -1,6 +1,6 @@
 ---
 name: accessibility-engineering
-description: Check whether an existing app or page works with keyboard, screen reader, zoom, and good contrast, and fix what does not. Use when the owner asks for an accessibility check, or before a user interface is released.
+description: Check whether an existing app or page works with keyboard, screen reader, zoom, and good contrast, and how to fix what does not. Use when the owner asks for an accessibility check, or before a user interface is released.
 ---
 
 # Accessibility Engineering

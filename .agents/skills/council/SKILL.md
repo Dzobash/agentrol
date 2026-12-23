@@ -24,7 +24,7 @@ The owner can change the size: "council, only the big three" leaves out the extr
 
 1. In round 1, launch the seats together with `delegate_task` (a seat without a free slot follows as soon as it can): `role: "review"`, `isolation: "shared"`, fresh sessions, the same brief. Later rounds [continue those sessions](#next-rounds). Then end your turn. Do not edit until every seat has reported.
 2. Use the brief template in `routing.md` and add:
-   - the exact SHA, the scope, and its starting SHA
+   - the exact SHA, the scope with its starting SHA, and the risk level
    - how to read that SHA, if it [is not checked out](#a-change-in-another-worktree) in your checkout
    - the intent in one or two sentences, and what is out of scope
    - "Read-only. Do not start agents. Read the surrounding code. Report real bugs, broken callers, rule violations, and mismatches with the intent. Name code or tests that are not needed. Ask for a new test only if you can name the realistic failure it would catch."
@@ -38,7 +38,7 @@ The owner can change the size: "council, only the big three" leaves out the extr
 
 Seats open your checkout. If the change is on a lead's branch in its own worktree, that checkout holds other files. Every brief and message to a seat, also for the fresh full review, must then say:
 
-- `<sha>` is not checked out here. Read the change with `git diff <base> <sha>`, and whole files with `git show <sha>:<path>`. Do not switch branches.
+- `<sha>` is not checked out here. Read the change with `git diff <base> <sha>`, and whole files with `git show <sha>:<path>`. Do not switch branches. (`<base>` is the starting SHA of the scope: for a fix review, the last SHA that this seat reviewed.)
 - Do not run `make check` here, because it would test other files. Report it as `NOT RUN`, and add the lead's result for `<sha>`: `<result>`.
 
 Check findings against `<sha>` in the same way yourself. The branch stays frozen until every seat has reported.
@@ -47,9 +47,18 @@ Check findings against `<sha>` in the same way yourself. The branch stays frozen
 
 Continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat whose maker wrote no part of the change to check that fix, without saying who found the problem.
 
-**Disputed finding:** if you think that a blocking finding of an extra seat is wrong, let a core seat whose maker wrote no part of the change decide. After that seat has reported its own round, ask it whether the problem is real, without saying who found it or what you think.
+### Disputed findings
 
-**Fresh full review:** a high-risk, critical, or security change that was fixed after round 1 needs one more step. When every core seat says `FIX VERIFIED`, no seat has an open blocking finding, and no other round is needed, launch a new session for a full review of the final SHA, on an independent route from the high-risk row of the [routing table](../../routing.md#3-routing-table). This does not count as a round. If it finds something blocking, fix that, and let every core seat check the new SHA in a fix review. That extra check does not count as a round either. If every core seat says `FIX VERIFIED`, repeat this step once with another new session. Otherwise ask the owner. If the second fresh review still finds something blocking, ask the owner.
+Do this when you think that a blocking finding is wrong. It does not count as a round, and the SHA stays the same.
+
+- **From an extra seat:** let a core seat whose maker wrote no part of the change decide. After that seat has reported its own round, ask it whether the problem is real, without saying who found it or what you think.
+- **From a core seat or the fresh full review:** send that seat your evidence once with `t3_thread_send`, and ask it to withdraw or keep the finding and to repeat its verdict and score for the same SHA. If it withdraws the finding, record it as rejected and use the new verdict. If it keeps it, ask the owner to decide. If the owner rejects the finding, record that decision. The seat then no longer holds up the council, but its verdict is not an `APPROVE`. After a fresh full review, launch another new session for it.
+
+Settle disputes before you fix anything else from that round.
+
+### Fresh full review
+
+A high-risk, critical, or security change that was fixed after round 1 needs one more step. When every core seat says `FIX VERIFIED` (or the owner rejected its last blocking finding), no seat has an open blocking finding, and no other round is needed, launch a new session for a full review of the final SHA, on an independent route from the high-risk row of the [routing table](../../routing.md#3-routing-table). This does not count as a round. If it finds something blocking that you can confirm, fix that, and let every core seat check the new SHA in a fix review. That extra check does not count as a round either. If every core seat says `FIX VERIFIED`, repeat this step once with another new session. Otherwise ask the owner. If the second fresh review still finds something blocking that you can confirm, ask the owner.
 
 ## Scores
 
@@ -81,14 +90,14 @@ Every seat scores the whole change in every round:
 The council is done when all of this is true for one exact SHA:
 
 - No blocking finding is open, and every other finding has a recorded outcome.
-- Every core seat says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that.
+- Every core seat says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that. The only exception is a seat whose last blocking finding [the owner rejected](#disputed-findings).
 - Every core seat reaches the target score, or named no improvement that you could confirm, or its improvement is recorded as rejected, or as deferred with a reason. A missing score does not hold up the council.
 - At least one `APPROVE` comes from a core seat or the fresh full review, from a maker that wrote no part of the change. A seat from an author's maker gives advice, but its approval does not count.
 - For a high-risk, critical, or security change that was fixed after round 1, that `APPROVE` comes from the fresh full review.
 
 Critical and security changes also need the second opinion from Section 7. A council seat, also an extra one, counts as one only if it is independent, has reviewed the final SHA, and comes from another maker than the main `APPROVE`. Otherwise get a separate second opinion from the routing table.
 
-**Stop and ask the owner** when the last round ends without agreement, when two rounds in a row bring no new confirmed finding but the core seats still disagree, when a core seat keeps a blocking finding that you can disprove, or when fixes make the change clearly larger. Reaching the limit is not approval. A council never pushes.
+**Stop and ask the owner** when the last round ends without agreement, when two rounds in a row bring no new confirmed finding but the core seats still disagree, when a core seat or the fresh full review keeps a [disputed finding](#disputed-findings), or when fixes make the change clearly larger. Reaching the limit is not approval. A council never pushes.
 
 ## Report
 

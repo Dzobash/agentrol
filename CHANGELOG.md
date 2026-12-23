@@ -17,6 +17,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   guides for hard bugs, accessibility, homelabs, Podman, Kubernetes, OpenTofu, Ansible, Bash,
   GitHub Actions, backups, incidents, and writing rules for agents. The coordinator may suggest a fitting command in one line
   ([ADR 0006](docs/adr/0006-more-skills-and-guides.md)).
+- A table in `.agents/routing.md` that tells the coordinator which guides to give to the builder
+  and the reviewer of a task.
 - The quota tool `t3-quota-mcp`, with weekly pace, Muse usage, and limits that are
   remembered when a source stops answering.
 - Logo, colours, and brand guide.

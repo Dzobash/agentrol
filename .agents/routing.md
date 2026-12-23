@@ -144,6 +144,31 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 - **Full plan:** a seat whose plan has no free slot waits. Launch it as soon as a slot is free, and tell the owner that it is waiting. The round ends when every seat has reported.
 - **Opinion seats are helpers.** Their answers are never a main review.
 
+### Guides for a task
+
+Before launching a lead, builder, or reviewer, look the task up here and write the matching [guides](skills/README.md#guides) in the brief. The builder and the reviewer get the same ones.
+
+| The task is about | Guide |
+|---|---|
+| A bug that came back after a fix, has no clear cause, or a slowdown | `diagnose` |
+| Keyboard, screen reader, zoom, or contrast in a user interface | `accessibility-engineering` |
+| Services in containers on one computer, without a cluster | `podman` |
+| A Kubernetes or k3s cluster, also with one computer | `kubernetes` |
+| Home server or home network | `homelab` |
+| OpenTofu or Terraform files | `opentofu` |
+| Ansible files | `ansible` |
+| Bash scripts, not plain `sh` | `bash-scripts` |
+| GitHub Actions | `secure-ci` |
+| Backups, or adding, moving, or upgrading a service that stores data | `backup-restore` |
+| `AGENTS.md`, this file, or a skill | `writing-for-agents` |
+
+- **At most two** guides per brief. If more match, take the two where a mistake would do the most damage. If none match, write "none".
+- **Look at the work, not at words.** A text that only mentions Kubernetes needs no guide.
+- **The coordinator or a lead that builds the change itself** uses the same table. A lead passes the guides from its own brief on to its builder and reviewer.
+- **Guides are not extra rules for the review.** A reviewer uses them to know what to check. A finding still needs a real problem, not only a difference from the guide.
+- A guide gives no permission, and commands such as `council` never go in this table.
+- **Not in the table:** `incident`, because the coordinator handles that directly with the owner, and `leaving-pr-comments`, because other skills name it when they need it.
+
 ### Quota gate
 
 Coordinators and task leads call the `t3-agent-quotas` tool `check_dispatch_eligibility` with its default thresholds: more than **15% of the 5-hour window** and more than **10% of the weekly window** must be left.
@@ -193,6 +218,7 @@ Also offer a fresh thread after each milestone, or once the thread passes about 
    Goal:
    Branch / base commit:
    Files to read/edit:
+   Guides to open first: <up to two paths from "Guides for a task", such as .agents/skills/podman/SKILL.md, or "none">
    Do not touch: <restrictions from AGENTS.md and this task>
    Allowed commands and approval gates:
    Public-only data scope: <scope and any owner approval per Section 6, or "not used">

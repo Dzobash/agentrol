@@ -97,7 +97,7 @@ Say one of these in your message to the coordinator.
 | "wizard" | Writes a script that leads you through accounts, keys, or website settings. Agents never see your secrets. | You run it |
 | "retro" | Looks back at this thread and suggests up to five improvements. | You pick |
 
-**For special topics.** The coordinator and task leads may also open these guides by themselves:
+**For special topics.** You do not have to ask for these guides. The coordinator looks up which ones fit the task and gives the same ones to the builder and the reviewer. In an incident, it helps you directly:
 
 | You say | What it is for |
 |---|---|

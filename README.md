@@ -62,9 +62,9 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Mistral Vibe | Small tasks, writing, second opinions |
 | Muse and Grok | Research and second opinions, for public material only |
 
-I start most work with a short command. These are the ones I expect to use most:
+I start most work with a short sentence. These are the ones I expect to use most:
 
-| Command | What it does |
+| I say | What happens |
 |---|---|
 | "grill me" | Asks me questions until the plan is clear |
 | "council opinion" | One model from every maker answers, and weak answers are removed |

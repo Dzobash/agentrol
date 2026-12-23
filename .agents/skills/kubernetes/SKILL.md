@@ -19,7 +19,7 @@ The Kubernetes version, the distribution, and what handles network, incoming tra
 - Image with version and digest, never `latest`.
 - `requests` for CPU and memory, and a memory `limit`, based on real use.
 - `readinessProbe`: can it take traffic? `livenessProbe` only if a restart really helps. It must not test other services, or one failure restarts everything.
-- Security: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true` where possible, `capabilities: drop: ["ALL"]`, and `seccompProfile: RuntimeDefault`.
+- Security: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true` where possible, `capabilities: drop: ["ALL"]`, and `seccompProfile: {type: RuntimeDefault}`.
 - `automountServiceAccountToken: false` unless the app talks to the cluster. Give only the rights it needs, never `cluster-admin`.
 - A `NetworkPolicy` that blocks by default. It has no effect if the network plugin does not support it, so test it.
 

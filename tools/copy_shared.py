@@ -29,7 +29,7 @@ SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills", ".agents/hooks")
 # Settings of the agent tools belong to the project. Only the entry of the quota check is shared (ADR 0009).
 SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json",
             ".grok/hooks/quota-start.json", ".vibe/hooks.toml")
-CHECK_USE = re.compile(r"\.agents/hooks/quota-start\.sh(?![\w.-])")
+CHECK_USE = re.compile(r"quota-start\.sh(?![\w.-])")  # under any path
 SECTION_9 = re.compile(rb"^## 9\. ", re.M)
 
 

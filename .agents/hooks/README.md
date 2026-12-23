@@ -9,12 +9,12 @@
 | Codex | `.codex/hooks.json` | Open `codex` in the main project folder, type `/hooks`, and trust `quota-start.sh`. Repeat this when the entry changes. Until then Codex skips the check | **No.** In a worktree, Codex reads this file from the main project folder, so it works at the earliest after the merge |
 | Mistral Vibe | `.vibe/hooks.toml` | Open `vibe` in the project and trust the folder. Until then Vibe skips the check | **No.** T3 Code does not show when Vibe [skips the settings of a folder](https://github.com/pingdotgg/t3code/issues/60088) |
 | Grok | `.grok/hooks/quota-start.json` | Open `grok` in the project and type `/hooks-trust` | Not tested. Its documentation does not name its tools, so the check goes by names that look like a start |
-| Cursor | `.cursor/hooks.json` | Unknown | Not tested. Grok shows an error for this file, because it does not use it |
+| Cursor | `.cursor/hooks.json` | Unknown | Not tested. On 2026-12-24 Grok showed an error for this file and did not use it |
 | Muse | None yet | | No, so only the written rule counts there |
 
 Where the last column does not say yes, only the written rule counts.
 
-**An entry is one complete command** that names the script. Never split it into `command` and `args`: a tool that ignores `args` would run a bare `sh`, and that runs the text of a task as commands. Grok also reads the Claude entry, and there the script does nothing.
+**An entry is one complete command** that names the script. Never split it into `command` and `args`: a tool that ignores `args` would run a bare `sh`, and that runs the text of a task as commands. Grok also lists the Claude entry. If it runs it, the script checks the call as one of Grok.
 
 **It covers** new threads, delegated tasks, messages to threads, a switch to another subscription, scheduled tasks when they are saved or run by hand, and the built-in sub-agents of each tool.
 

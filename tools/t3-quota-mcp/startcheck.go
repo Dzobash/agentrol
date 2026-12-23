@@ -147,7 +147,7 @@ func parseHookCall(raw []byte) (hookCall, error) {
 		}
 		inner := call.Args
 		call.Tool = strOrEmpty(firstTruthy(inner, "name", "toolName", "tool_name", "tool"))
-		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input"))
+		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input", "toolInput"))
 	}
 	if call.Tool == "" {
 		return hookCall{}, errors.New("the hook input names no tool")
@@ -210,22 +210,32 @@ func shortToolName(name string) string {
 }
 
 var (
-	grokStart    = regexp.MustCompile(`(?i)(agent|task|workflow|schedul)`)
-	grokHarmless = regexp.MustCompile(`(?i)(^|_)(get|list|read|wait|kill|stop|cancel|delete|status|output)(_|$)`)
+	camelCase    = regexp.MustCompile(`([a-z])([A-Z])`)
+	grokStart    = regexp.MustCompile(`agent|task|workflow|schedul`)
+	grokMessage  = regexp.MustCompile(`message|send_input`)
+	grokHarmless = regexp.MustCompile(`(^|_)(get|list|read|wait|kill|stop|cancel|delete|status|output)(_|$)`)
 )
 
 // grokTool returns the kind of a tool of Grok itself. Its documentation does not name these
 // tools, so every name that looks like a start counts as one.
 func grokTool(name string) string {
+	short := shortToolName(name)
+	if slices.Contains(t3StartTools, short) {
+		return short
+	}
+	if strings.Contains(name, "__") {
+		return "" // another MCP server
+	}
+	words := strings.ToLower(camelCase.ReplaceAllString(name, "${1}_$2"))
 	switch {
-	case slices.Contains(t3StartTools, name), strings.Contains(name, "__"): // of an MCP server
-		return name
-	case name == "send_subagent_message":
+	case grokHarmless.MatchString(words):
+		return ""
+	case grokMessage.MatchString(words):
 		return "send_message"
-	case grokStart.MatchString(name) && !grokHarmless.MatchString(name):
+	case grokStart.MatchString(words):
 		return "Agent"
 	}
-	return ""
+	return short
 }
 
 // ---------------------------------------------------------------------------
@@ -317,7 +327,7 @@ func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart 
 
 	tool := shortToolName(call.Tool)
 	if harness == "grok" {
-		tool = grokTool(tool)
+		tool = grokTool(call.Tool)
 	}
 	if call.Bad && (slices.Contains(t3StartTools, tool) || ownStartTools[tool] || ownMessageTools[tool] || tool == "RemoteTrigger") {
 		return []workStart{{Problem: "the arguments cannot be read"}}
@@ -410,7 +420,7 @@ func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart 
 		return []workStart{self(strOrEmpty(firstTruthy(a, "prompt", "message", "task")))}
 	}
 	if ownMessageTools[tool] {
-		text := strOrEmpty(firstTruthy(a, "message", "Message", "input"))
+		text := strOrEmpty(firstTruthy(a, "message", "Message", "input", "text", "prompt"))
 		if text == "" && truthy(a["notify_when_idle"]) {
 			return nil // asks for a notice only
 		}

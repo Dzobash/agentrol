@@ -345,6 +345,28 @@ class CopyTest(unittest.TestCase):
             vibe = tomllib.loads((self.project / ".vibe/hooks.toml").read_text())["hooks"]
             self.assertEqual([h["command"] for h in vibe], ["ours", "sh .agents/hooks/quota-start.sh"])
 
+    def test_the_first_unsafe_claude_entry_is_replaced_or_stops_the_copy(self):
+        name = ".claude/settings.json"
+        entry = lambda **hook: json.dumps({"hooks": {"PreToolUse": [{"matcher": "start", "hooks": [{"type": "command", **hook}]}]}})
+        for path, known in (("x/.agents/hooks/quota-start.sh", True), ("x/.agents/hooks/./quota-start.sh", False)):
+            with self.subTest(path):
+                self.setUp()
+                self.add_check(1)
+                self.put(self.master, name, entry(command="sh", args=["x/.agents/hooks/quota-start.sh"]))
+                self.save(self.master)
+                self.put(self.master, name, entry(command="sh x/.agents/hooks/quota-start.sh"))
+                self.put(self.master, ".grok/hooks/quota-start.json", entry(command="sh x/.agents/hooks/quota-start.sh grok"))
+                self.save(self.master)
+                self.put(self.project, name, entry(command="sh", args=[path]))
+                self.save(self.project)
+                if not known:
+                    self.refused(f"changed the entry of the quota check in {name}", "--skills", "links")
+                    continue
+                self.first_copy("links")
+                self.assertEqual((self.project / name).read_text().count("quota-start.sh"), 1)
+                self.assertNotIn("args", (self.project / name).read_text())
+                self.assertTrue((self.project / ".grok/hooks/quota-start.json").is_file())
+
     def test_a_linked_hooks_folder_is_never_read(self):
         self.add_check(1)
         self.first_copy("links")

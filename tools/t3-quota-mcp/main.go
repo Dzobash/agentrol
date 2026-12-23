@@ -46,7 +46,7 @@ func run(argv []string) int {
 	sessionMin := fs.Float64("session-min", defaultSessionMin, "--dispatch: new tasks need MORE than this % left in the 5h session window")
 	weeklyMin := fs.Float64("weekly-min", defaultWeeklyMin, "--dispatch: new tasks need MORE than this % left in the weekly window")
 	detail := fs.Bool("detail", false, "--dispatch: include per-target window details")
-	startCheck := fs.String("start-check", "", "Run as a hook before a tool call of this agent tool (claude, codex, antigravity, vibe, cursor, muse) and refuse a start on a subscription that is too low")
+	startCheck := fs.String("start-check", "", "Run as a hook before a tool call of this agent tool (claude, codex, antigravity, vibe, cursor, grok, muse) and refuse a start on a subscription that is too low")
 	noLiveProbe := fs.Bool("no-live-probe", false, "Strictly offline: read local disk caches/SQLite only; never call vendor CLIs")
 	compact := fs.Bool("compact", false, "Emit single-line compact JSON instead of pretty-printed JSON")
 	version := fs.Bool("version", false, "Print version and exit")

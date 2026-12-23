@@ -45,7 +45,7 @@ Check findings against `<sha>` in the same way yourself. The branch stays frozen
 
 ### Next rounds
 
-Continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat whose maker wrote no part of the change to check that fix, without saying who found the problem.
+Check the [quota gate](../../../.agents/routing.md#quota-gate), then continue the same seats with `t3_thread_send` for a fix review. A seat whose plan is too low is [missing](../../../.agents/routing.md#councils) in this round. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat whose maker wrote no part of the change to check that fix, without saying who found the problem.
 
 ### Disputed findings
 

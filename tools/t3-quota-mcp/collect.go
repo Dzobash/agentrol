@@ -454,7 +454,7 @@ func collectQuotasWithin(providers []string, allowLiveProbe bool, nowOverride *f
 		if ok && snap.FetchedEpoch != nil {
 			fetched = *snap.FetchedEpoch
 		}
-		if !ok || snap.Format != snapshotFormat || now-fetched >= ttl {
+		if !ok || snap.Format != snapshotFormat || ttl <= 0 || now-fetched >= ttl {
 			needsRefresh = append(needsRefresh, p)
 		}
 	}

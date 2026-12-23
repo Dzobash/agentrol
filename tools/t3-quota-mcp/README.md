@@ -4,12 +4,13 @@ On-demand quota & usage inspector for the agent harnesses used by T3 Code
 (Claude, Codex, Antigravity, Grok, OpenCode, Mistral Vibe, Cursor, Muse).
 The [routing rules](../../.agents/routing.md) use it to decide where a new task may start.
 
-It runs **only on demand**: there is no daemon, no cron job and no polling loop. It has two modes:
+It runs **only on demand**: there is no daemon, no cron job and no polling loop. It has three modes:
 
 | Mode | What it does |
 |---|---|
 | CLI | Prints a JSON snapshot (or a routing recommendation) and exits |
 | MCP (`--mcp`) | JSON-RPC 2.0 MCP server over stdio, with tools `get_provider_quotas`, `recommend_available_providers` and `check_dispatch_eligibility` |
+| Start check (`--start-check`) | Runs before an agent's tool call and refuses a start on a subscription that is too low ([details](#start-check---start-check)) |
 
 ---
 

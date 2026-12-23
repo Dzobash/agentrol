@@ -98,7 +98,7 @@ func mcpTools() []any {
 					{"detail", obj{
 						{"type", "boolean"},
 						{"default", false},
-						{"description", "Include per-target windows. Leave false for cheap periodic checks."},
+						{"description", "Include per-target windows and the age of the data. Set it before a start."},
 					}},
 					{"allow_live_cli_probe", obj{{"type", "boolean"}, {"default", true}}},
 				}},
@@ -111,7 +111,7 @@ func mcpTools() []any {
 // mcpInstructions is sent in the initialize result; MCP clients show it to
 // every agent that has these tools.
 const mcpInstructions = "Quota gate for every agent that starts work. Right before each start, " +
-	"call check_dispatch_eligibility. A NEW task for an existing thread is a start too. " +
+	"call check_dispatch_eligibility with detail: true. A NEW task for an existing thread is a start too. " +
 	"Only start new tasks on targets listed in can_start, or on Mistral Vibe, which never reports quota. " + refreshRule +
 	"The gate only filters: your project's own routing order still decides among eligible targets. " +
 	"Prefer more headroom (can_start is sorted best first) only between otherwise equal options. " +

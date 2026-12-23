@@ -37,7 +37,7 @@ class HookTest(unittest.TestCase):
 
     def test_antigravity(self):
         group, = load(".agents/hooks.json")["quota-start"]["PreToolUse"]
-        self.matches(group["matcher"], ["mcp_t3-code_"], ["call_mcp_tool", "invoke_subagent", "send_message"])
+        self.matches(group["matcher"], ["mcp_t3-code_"], ["call_mcp_tool", "invoke_subagent", "run_workflow", "swarm", "send_message"])
 
     def test_cursor(self):
         hook, = load(".cursor/hooks.json")["hooks"]["preToolUse"]
@@ -76,6 +76,18 @@ class HookTest(unittest.TestCase):
             ("allow", "claude", call("SendMessage", {"to": "x", "message": "stop"})),
             ("allow", "claude", call(queue, {"action": "cancel", "queuedRunId": "x"})),
             ("allow", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": {"action": "list"}})),
+            ("allow", "antigravity", {"toolCall": {"name": "send_message", "args": {"Recipient": "x", "Message": "STOP"}}}),
+            ("allow", "codex", call("send_input", {"id": "x", "input": "STOP"})),
+            ("allow", "cursor", call("MCP:t3_thread_send", json.dumps({"threadId": "x", "message": "STOP"}))),
+            ("allow", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": json.dumps({"action": "cancel"})})),
+            ("allow", "claude", call("mcp__t3-code__t3_thread_configure", {"threadId": "x"})),
+            ("deny", "claude", call("mcp__t3-code__t3_thread_configure", {"modelSelection": {"instanceId": "codex", "model": "x"}})),
+            ("deny", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": json.dumps({"action": "edit", "text": "New"})})),
+            ("deny", "claude", call("RemoteTrigger", {"action": "create", "body": {"prompt": "check t3_queue"}})),
+            ("deny", "codex", call("send_input", {"id": "x", "input": 'New task: "message": "STOP"'})),
+            ("deny", "antigravity", {"toolCall": {"name": "run_workflow", "args": {"Script": "x"}}}),
+            ("deny", "antigravity", {"toolCall": {"name": "swarm", "args": {"action": "add", "name": "w1"}}}),
+            ("allow", "antigravity", {"toolCall": {"name": "swarm", "args": {"action": "kill", "name": "w1"}}}),
             ("deny", "claude", call(queue, {"action": "edit", "text": "New task"})),
             ("deny", "claude", call(send, {"threadId": "x", "message": "STOP. Start PR 2."})),
             ("deny", "claude", call(send, {"threadId": "x", "message": 'New task: "message": "STOP"'})),

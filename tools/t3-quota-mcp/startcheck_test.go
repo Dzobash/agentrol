@@ -369,6 +369,9 @@ func TestStartCheckCoversEveryWayToStart(t *testing.T) {
 		{"thread that was switched to an unknown provider", send("lost-thread", "New task"), true},
 		{"schedule on an unknown provider", call("run_scheduled_task_now", m{"taskId": "lost"}), true},
 		{"unreadable provider", call("delegate_task", m{"task": "x", "target": "codex"}), true},
+		{"unreadable provider name", call("delegate_task", m{"task": "x", "target": m{"providerInstanceId": []any{"codex"}}}), true},
+		{"unreadable new thread", call("create_threads", m{"threads": []any{"codex"}}), true},
+		{"launch with an unreadable message", call("t3_thread_launch", m{"message": []any{"x"}, "modelSelection": picked}), true},
 		{"unreadable thread", call("t3_thread_send", m{"threadId": m{}, "message": "New task"}), true},
 		{"unreadable arguments", m{"tool_name": "mcp__t3-code__t3_thread_send", "tool_input": "{broken"}, true},
 		{"unreadable arguments in the wrapper", call("tool_call", m{"name": "t3_thread_send", "arguments": "{broken"}), true},
@@ -427,8 +430,83 @@ func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
 	if refused, answer := ask(t, "vibe", m{"tool_name": "mcp_t3_code.tool_call", "tool_input": m{"name": "t3_thread_read", "arguments": args}}); refused {
 		t.Errorf("reading through the wrapper is no start: %s", answer)
 	}
+	if refused, answer := ask(t, "claude", m{"tool_name": "SendMessage", "tool_input": m{"to": "main", "message": "Done."}}); refused {
+		t.Errorf("a report to the main conversation is no start: %s", answer)
+	}
 	if refused, answer := ask(t, "vibe", m{"tool_name": "agents.spawn", "tool_input": m{"task": "x"}}); refused {
 		t.Errorf("Mistral never reports quota and is allowed: %s", answer)
+	}
+}
+
+// Antigravity can start agents on another model, and so on its other pool.
+func TestStartCheckAntigravityOwnTools(t *testing.T) {
+	startWorld(t, map[string]left{"codex": plenty, "claude": plenty, gemini: {session: 13, week: 60}, hosted: plenty})
+	const onHosted, onGemini = "Claude Opus 5.5", "Gemini 4 Neon"
+	for _, c := range []struct {
+		name, caller, tool string
+		args               m
+		refused            bool
+	}{
+		{"sub-agent on the caller's model", onHosted, "invoke_subagent", m{"Prompt": "x"}, false},
+		{"inherited model", onHosted, "invoke_subagent", m{"Prompt": "x", "Model": "inherit"}, false},
+		{"sub-agent on the low pool", onHosted, "invoke_subagent", m{"Prompt": "x", "Model": "Gemini Neon (High)"}, true},
+		{"sub-agent on a tier of the low pool", onHosted, "invoke_subagent", m{"Prompt": "x", "Model": "flash_lite"}, true},
+		{"sub-agent on an unknown model", onHosted, "invoke_subagent", m{"Prompt": "x", "Model": "Brand New"}, true},
+		{"list with one sub-agent on the low pool", onHosted, "invoke_subagent", m{"Subagents": []any{m{"Prompt": "x"}, m{"Prompt": "x", "Model": "pro"}}}, true},
+		{"workflow, its models are unknown", onHosted, "run_workflow", m{"Script": "x"}, true},
+		{"new worker", onGemini, "swarm", m{"action": "add", "name": "w", "brief": "x"}, true},
+		{"new worker on the other pool", onGemini, "swarm", m{"action": "add", "name": "w", "model": "Claude Opus 5.5"}, false},
+		{"move workers to the low pool", onHosted, "swarm", m{"action": "model", "name": "all", "model": "Gemini Helium (High)"}, true},
+		{"unknown swarm action", onGemini, "swarm", m{"action": m{}}, true},
+		{"stop a worker", onGemini, "swarm", m{"action": "kill", "name": "w"}, false},
+		{"message to an agent on an unknown model", onHosted, "send_message", m{"Recipient": "a", "Message": "x"}, true},
+		{"stop message", onGemini, "send_message", m{"Recipient": "a", "Message": "STOP"}, false},
+		{"list sub-agents", onGemini, "manage_subagents", m{"Action": "list"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			refused, answer := ask(t, "antigravity", m{"modelName": c.caller, "toolCall": m{"name": c.tool, "args": c.args}})
+			if refused != c.refused {
+				t.Errorf("refused = %v, want %v: %s", refused, c.refused, answer)
+			}
+		})
+	}
+	t.Run("refresh", func(t *testing.T) {
+		startWorld(t, map[string]left{gemini: {session: 80, week: 80, age: 90}})
+		if refused, answer := ask(t, "antigravity", m{"modelName": onGemini, "toolCall": m{"name": "invoke_subagent", "args": m{"Prompt": refreshText}}}); refused {
+			t.Error(answer)
+		}
+	})
+}
+
+// If the pool is unknown, planned work must wait for the last pool, and for missing data.
+func TestStartCheckLaterStartOnAnUnknownPool(t *testing.T) {
+	at := func(minutes float64) *string { s := epochToISO(1e6 + minutes*60); return &s }
+	pool := func(id string, percent float64, reset *string) Window {
+		age, p := int64(60), pyFloat(percent)
+		return Window{ID: id, RemainingPercent: &p, ResetsAt: reset, age: &age}
+	}
+	later := 1e6 + 180*60.0
+	for _, c := range []struct {
+		name    string
+		windows []Window
+		allow   bool
+	}{
+		{"after both resets", []Window{pool("gemini-5h", 13, at(120)), pool("3p-5h", 13, at(150))}, true},
+		{"before the first pool resets", []Window{pool("gemini-5h", 13, at(240)), pool("3p-5h", 13, at(120))}, false},
+		{"before the second pool resets", []Window{pool("gemini-5h", 13, at(120)), pool("3p-5h", 13, at(240))}, false},
+		{"a reset is unknown", []Window{pool("gemini-5h", 13, nil), pool("3p-5h", 13, at(120))}, false},
+		{"a pool has no data", []Window{pool("gemini-5h", 13, at(120))}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			snaps := newProviderMap()
+			snaps.Set("antigravity", Snapshot{Provider: "antigravity", Windows: c.windows})
+			checker := &startChecker{collect: func([]string) (*Report, error) {
+				return &Report{GeneratedAt: epochToISO(1e6), Providers: snaps}, nil
+			}}
+			if d := checker.decide(workStart{Provider: "antigravity", Later: &later}); d.Allow != c.allow {
+				t.Errorf("allow = %v, want %v: %s", d.Allow, c.allow, d.Reason)
+			}
+		})
 	}
 }
 

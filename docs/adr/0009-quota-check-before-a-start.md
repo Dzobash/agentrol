@@ -58,5 +58,8 @@ down, so more text alone does not prevent it.
   only after the merge. On 2026-12-23 neither tool had refused a real start yet.
 - An agent can still write a false `FOLLOW-UP:` line, but only when no other subscription is free,
   and the owner can see it in the log.
+- A message to an agent counts as a start even if it is only a report, because the check cannot tell
+  them apart. Only a Claude sub-agent's message to its main conversation is recognised. Work never
+  stops because of this: the text goes into the final report.
 - The check cannot see a new task that an agent does itself, a scheduled task when it fires, or an
   agent started with a shell command.

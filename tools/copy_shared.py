@@ -186,17 +186,17 @@ def check_project(project: Path, root: Path) -> None:
     branch = git(project, "branch", "--show-current").decode().strip()
     if branch in ("", "main", "master"):
         raise Stop(f"the project is on {branch or 'no branch'}. Create a branch first")
-    folders = sorted({n.split("/")[0] for n in SETTINGS} | {".agents/hooks"})
+    folders = sorted({n.split("/")[0] for n in SETTINGS})
     for name in ("AGENTS.md", ".agents/routing.md", ".agents/skills", LINKS, *folders, *SETTINGS):
         if (project / name).is_symlink():
             raise Stop(f"{name} is a link in the project")
     if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS, *SETTINGS).strip():
         raise Stop("the project has uncommitted or ignored files in the shared places")
-    for entry in git(project, "ls-files", "-s", "-z", "--", "AGENTS.md", ".agents", ".claude").split(b"\0"):
+    for entry in git(project, "ls-files", "-s", "-z", "--", "AGENTS.md", *folders).split(b"\0"):
         meta, _, name = entry.partition(b"\t")
         place = os.fsdecode(name)
         # A submodule above, at, or below a shared place. Others, such as .claude/other, are fine.
-        if meta.startswith(b"160000 ") and any(f"{s}/".startswith(f"{place}/") or place.startswith(f"{s}/") for s in (*SHARED, LINKS)):
+        if meta.startswith(b"160000 ") and any(f"{s}/".startswith(f"{place}/") or place.startswith(f"{s}/") for s in (*SHARED, LINKS, *SETTINGS)):
             raise Stop(f"{place} is a Git submodule in the project")
 
 

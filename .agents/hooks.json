@@ -2,7 +2,7 @@
   "quota-start": {
     "PreToolUse": [
       {
-        "matcher": "^(call_mcp_tool|invoke_subagent|send_message|mcp_.*_(delegate_task|create_threads|t3_thread_launch|t3_thread_send|t3_thread_send_attachments|t3_thread_configure|t3_queue|schedule_task|run_scheduled_task_now|tool_call))$",
+        "matcher": "^(call_mcp_tool|invoke_subagent|run_workflow|swarm|send_message|mcp_.*_(delegate_task|create_threads|t3_thread_launch|t3_thread_send|t3_thread_send_attachments|t3_thread_configure|t3_queue|schedule_task|run_scheduled_task_now|tool_call))$",
         "hooks": [
           {
             "type": "command",

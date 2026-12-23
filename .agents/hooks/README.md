@@ -15,6 +15,8 @@ Where the last column does not say yes, only the written rule counts.
 
 **It covers** new threads, delegated tasks, messages to threads, a switch to another subscription, scheduled tasks when they are saved or run by hand, and the built-in sub-agents of each tool.
 
-**It does not see** a new task that an agent does itself, a scheduled task when it fires, or an agent that is started with a shell command.
+**It does not see** a new task that an agent does itself, a timer that wakes the agent's own conversation, a scheduled task when it fires, or an agent that is started with a shell command.
+
+**It is strict when it cannot tell the model.** A Gemini workflow or a message to another Gemini agent needs enough quota in both Antigravity pools. A sub-agent whose message to its starter is refused puts the text in its final report instead, and its work goes on.
 
 Refusals and used exceptions are logged in `~/.cache/t3-quota-mcp/starts.log`, without the text of the tasks.

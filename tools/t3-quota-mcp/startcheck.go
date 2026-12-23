@@ -161,7 +161,8 @@ var t3StartTools = []string{
 // message sub-agents. They always use the subscription of the calling agent.
 var ownStartTools = map[string]bool{
 	"Agent": true, "Task": true, "Workflow": true, // Claude, Cursor
-	"spawn_agent": true, "invoke_subagent": true, // Codex, Antigravity
+	"spawn_agent":     true,                                      // Codex
+	"invoke_subagent": true, "run_workflow": true, "swarm": true, // Antigravity
 	"agents_spawn": true, "spawn": true, // Vibe
 }
 
@@ -199,7 +200,7 @@ func poolOf(provider, model string) string {
 	}
 	m := strings.ToLower(model)
 	switch {
-	case strings.Contains(m, "gemini"):
+	case strings.Contains(m, "gemini"), strings.HasPrefix(m, "orchestrator"), m == "pro", m == "flash", m == "flash_lite":
 		return "gemini"
 	case strings.Contains(m, "claude"), strings.Contains(m, "gpt"):
 		return "claude-gpt"
@@ -218,8 +219,11 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 		if bad {
 			return workStart{Problem: "the chosen provider and model cannot be read"}
 		}
-		id := strOrEmpty(firstTruthy(sel, "providerInstanceId", "instanceId", "driverKind"))
-		model := strOrEmpty(sel["model"])
+		name := firstTruthy(sel, "providerInstanceId", "instanceId", "driverKind")
+		id, model := strOrEmpty(name), strOrEmpty(sel["model"])
+		if id == "" && name != nil {
+			return workStart{Problem: "the chosen provider cannot be read"}
+		}
 		if id == "" {
 			s := self(text)
 			if model != "" {
@@ -267,7 +271,10 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 	case "create_threads":
 		var out []workStart
 		for _, item := range asList(a["threads"]) {
-			t, _ := asMap(item)
+			t, ok := asMap(item)
+			if !ok {
+				return []workStart{{Problem: "the list of new threads cannot be read"}}
+			}
 			out = append(out, chosen(t["target"], strOrEmpty(t["prompt"])))
 		}
 		if out == nil {
@@ -276,7 +283,7 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 		return out
 	case "t3_thread_launch":
 		text := strOrEmpty(a["message"])
-		if text == "" && len(asList(a["attachments"])) == 0 {
+		if !truthy(a["message"]) && !truthy(a["attachments"]) {
 			return nil // An idle thread does nothing until a message arrives, and that is checked.
 		}
 		s := chosen(a["modelSelection"], text)
@@ -309,20 +316,52 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 		}
 		return nil
 	}
-	if ownStartTools[tool] {
-		s := self(strOrEmpty(firstTruthy(a, "prompt", "message", "task")))
-		if subs := asList(a["Subagents"]); len(subs) == 1 { // Antigravity
-			s.Text = strOrEmpty(looseMap(subs[0])["Prompt"])
+	// onModel is a start of the agent tool itself that may name another model, and so another pool.
+	onModel := func(model any, text string) workStart {
+		s := self(text)
+		if truthy(model) && model != "inherit" {
+			s.Pool = poolOf(own, strOrEmpty(model))
 		}
+		return s
+	}
+	switch tool {
+	case "invoke_subagent":
+		if subs := asList(a["Subagents"]); len(subs) > 0 { // Some versions take a list.
+			var out []workStart
+			for _, item := range subs {
+				sub := looseMap(item)
+				out = append(out, onModel(sub["Model"], strOrEmpty(sub["Prompt"])))
+			}
+			return out
+		}
+		return []workStart{onModel(a["Model"], strOrEmpty(a["Prompt"]))}
+	case "run_workflow": // The script chooses the models, so every pool must have enough left.
+		return []workStart{{Provider: own}}
+	case "swarm":
+		switch strOrEmpty(a["action"]) {
+		case "status", "models", "kill", "title":
+			return nil
+		}
+		s := onModel(a["model"], strOrEmpty(a["brief"]))
+		s.Extra = truthy(a["n"]) || truthy(a["tasks"]) || truthy(a["fork"])
 		return []workStart{s}
+	}
+	if ownStartTools[tool] {
+		return []workStart{self(strOrEmpty(firstTruthy(a, "prompt", "message", "task")))}
 	}
 	if ownMessageTools[tool] {
 		text := strOrEmpty(firstTruthy(a, "message", "Message", "input"))
 		if text == "" && truthy(a["notify_when_idle"]) {
 			return nil // asks for a notice only
 		}
+		if own == "claude" && a["to"] == "main" {
+			return nil // A sub-agent reports to the conversation that started it.
+		}
 		s := self(text)
 		s.Message = true
+		if own == "antigravity" {
+			s.Pool = "" // The other agent may run on another model, and the call does not say which.
+		}
 		return []workStart{s}
 	}
 	return nil
@@ -425,7 +464,7 @@ func (c *startChecker) decide(s workStart) startDecision {
 		pools = knownPools[s.Provider]
 	}
 	tried := map[string]bool{}
-	worst := targetState{state: "ok"}
+	var low, unknown []targetState
 	for _, pool := range pools {
 		name := targetName(s.Provider, pool)
 		tried[name] = true
@@ -433,16 +472,22 @@ func (c *startChecker) decide(s workStart) startDecision {
 		if !ok {
 			st = targetState{state: "unknown", why: "there is no quota data"}
 		}
-		if st.state == "low" || (st.state == "unknown" && worst.state == "ok") {
-			worst, d.Target = st, name
+		st.target.Target = name
+		switch st.state {
+		case "low":
+			low = append(low, st)
+		case "unknown":
+			unknown = append(unknown, st)
 		}
 	}
 
-	switch worst.state {
-	case "ok":
-		d.Allow = true
-		return d
-	case "unknown":
+	if len(low) == 0 {
+		if len(unknown) == 0 {
+			d.Allow = true
+			return d
+		}
+		worst := unknown[0]
+		d.Target = worst.target.Target
 		if text == refreshText && !s.Message && !s.Extra {
 			if s.Several {
 				d.Reason = worst.why + ". Send the refresh text in a call of its own."
@@ -462,9 +507,16 @@ func (c *startChecker) decide(s workStart) startDecision {
 		return d
 	}
 
-	// Too low.
-	until := worst.target.EligibleAgainAt
-	if s.Later != nil && until != nil {
+	// Too low. If the pool is unknown, the work may use any of them, so all of them count.
+	var names, whys []string
+	var resets []*string
+	for _, st := range low {
+		names, whys = append(names, st.target.Target), append(whys, st.why)
+		resets = append(resets, st.target.EligibleAgainAt)
+	}
+	d.Target = strings.Join(names, ", ")
+	why, until := strings.Join(whys, "; "), latestReset(resets)
+	if s.Later != nil && until != nil && len(unknown) == 0 {
 		if free, ok := parseTimestamp(*until); ok && *s.Later > free {
 			d.Allow = true
 			return d
@@ -472,12 +524,12 @@ func (c *startChecker) decide(s workStart) startDecision {
 	}
 	open, err := c.openTargets(tried)
 	if err != nil {
-		d.Reason = worst.why + ". The other subscriptions cannot be read. Ask the owner."
+		d.Reason = why + ". The other subscriptions cannot be read. Ask the owner."
 		return d
 	}
 	if m := followUpLine.FindStringSubmatch(text); m != nil && s.Message && len(open) == 0 {
 		d.Kind, d.Allow = "follow-up", true
-		d.Note = fmt.Sprintf("Quota check: %s is too low (%s), and no other subscription is free.", d.Target, worst.why)
+		d.Note = fmt.Sprintf("Quota check: %s is too low (%s), and no other subscription is free.", d.Target, why)
 		d.Label = "Sent as a follow-up to: " + firstRunes(m[1], 200)
 		return d
 	}
@@ -485,7 +537,7 @@ func (c *startChecker) decide(s workStart) startDecision {
 	if until != nil {
 		free = "at " + *until
 	}
-	d.Reason = fmt.Sprintf("%s. It is free again %s.", worst.why, free)
+	d.Reason = fmt.Sprintf("%s. It is free again %s.", why, free)
 	switch {
 	case len(open) > 0:
 		d.Reason += fmt.Sprintf(" These can start now: %s. Give the work to one that your routing rules allow, or wait and tell the owner.", strings.Join(open, ", "))

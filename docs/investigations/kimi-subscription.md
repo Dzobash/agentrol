@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Investigated, not added |
 | **Facts checked on** | 2026-12-23. Prices, terms, scores, and versions change, so check the sources again |
-| **Tracked in** | [Issue #6](https://github.com/Dzobash/agentrol/issues/6) |
+| **Tracked in** | Issue #6 of this repository |
 
 This page is about one narrow use: a coordinator agent starts Kimi for short, read-only second
 opinions, on a personal subscription. It is not a general review of Kimi, and nothing was
@@ -18,12 +18,14 @@ are [already in use](../../.agents/routing.md), and some questions are still ope
 1. **Terms:** subscriptions are ["for personal interactive use only"](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html),
    not for "non-interactive automation". Third-party coding tools are allowed. We found nothing
    that says if tasks started by another agent count as interactive. Only Moonshot can answer that.
-2. **Benefit:** the opinion council already has models from eight makers. Kimi scores well
-   below the models we use for main reviews.
-3. **Privacy:** the [policy](https://platform.kimi.ai/docs/agreement/userprivacy) allows training
-   on prompts and files, with an opt-out on request. Under our rules, Kimi could therefore see
-   only public material.
-4. **Security:** we could not confirm a fix for two published flaws (see below).
+2. **Benefit:** the opinion council already has models from six makers, and two more for public
+   material. Kimi scores well below the models we use for main reviews.
+3. **Privacy:** Kimi's [general privacy policy](https://platform.kimi.ai/docs/agreement/userprivacy)
+   allows training on prompts and files, with an opt-out on request. It does not name Kimi Code
+   subscriptions used through other tools, so we could not confirm what applies there. Until that
+   is clear, we would give Kimi only public material.
+4. **Security:** for two published flaws, we could not confirm if the current version is
+   affected or fixed (see below).
 5. **Quota:** [`t3-quota-mcp`](../../tools/t3-quota-mcp/README.md) does not support Kimi or
    monthly limits, so the quota gate would never offer it.
 
@@ -40,8 +42,8 @@ It has a context of 1M tokens and the effort levels `low`, `high`, and `max`.
 | [Gemini Helium xhigh](https://artificialanalysis.ai/models/gemini-helium) | 55 |
 | **[Kimi K3.2 Flash max](https://artificialanalysis.ai/models/kimi-k3-2-flash)** | **43** |
 | [Kimi K3.1 Pro max](https://artificialanalysis.ai/models/kimi-k3-1-pro) | 43 |
-| [DeepSeek V4.1 Flash max](https://artificialanalysis.ai/models/deepseek-v4-1-flash) | 38 |
 | [Muse Ember 1.1 max](https://artificialanalysis.ai/models/muse-ember-1-1) | 37 |
+| [DeepSeek V4.1 Flash 1017 max](https://artificialanalysis.ai/models/deepseek-v4-1-flash-1017) (the version we use) | 31 |
 | [Mistral Large 4 high](https://artificialanalysis.ai/models/mistral-large-4) | 24 |
 
 **Plan:** [Plus costs $19 a month](https://www.kimi.ai/help/membership/membership-pricing)
@@ -59,11 +61,11 @@ has an MIT licence. These flaws were already public:
 |---|---|
 | [CVE-2026-17534](https://www.cve.org/CVERecord?id=CVE-2026-17534) | Fixed in 0.27.0 |
 | [CVE-2026-95660](https://www.cve.org/CVERecord?id=CVE-2026-95660) | Fixed in 0.31.1 |
-| [CVE-2026-126757](https://www.cve.org/CVERecord?id=CVE-2026-126757) | Listed up to 2.5.2. We found no confirmed fix |
-| [CVE-2026-139889](https://www.cve.org/CVERecord?id=CVE-2026-139889) | Listed up to 2.5.2. The [linked fix](https://github.com/MoonshotAI/kimi-code/pull/4761) was not merged yet |
+| [CVE-2026-126757](https://www.cve.org/CVERecord?id=CVE-2026-126757) | Listed for versions up to 2.5.2. We could not confirm the state of 2.10.2 |
+| [CVE-2026-139889](https://www.cve.org/CVERecord?id=CVE-2026-139889) | Listed for versions up to 2.5.2. We could not confirm the state of 2.10.2. One [proposed fix](https://github.com/MoonshotAI/kimi-code/pull/4761) was not merged yet |
 
-The last one matters most here: disabled tools can become available again, and a read-only
-helper depends on them staying disabled.
+The last one matters most here: in affected versions, disabled tools can become available again,
+and a read-only helper depends on them staying disabled.
 
 ## What the other models said
 
@@ -81,7 +83,8 @@ results.
 
 ## When to look again
 
-Look again when the terms are clear **and** both open flaws are fixed. An offer of Kimi through a
+Look again when the terms are clear **and** it is confirmed that the version to be installed has
+fixes for both unconfirmed flaws. An offer of Kimi through a
 plan that is already in use would also be a reason.
 
 A trial would then be one month, read-only, and with public material only. It needs a decision on

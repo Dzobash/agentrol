@@ -60,6 +60,7 @@ class Master:
         self.root = root
         self.commit = git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
         self.files: dict[str, tuple[bytes, bool]] = {}
+        self.known: dict[str, set[str]] = {}
         for entry in git(root, "ls-tree", "-r", "-z", self.commit, "--", *SHARED).split(b"\0"):
             if not entry:
                 continue
@@ -68,10 +69,12 @@ class Master:
             if mode not in ("100644", "100755"):
                 raise Stop(f"{name.decode()} is not a regular file in the master copy")
             self.files[name.decode()] = (git(root, "cat-file", "blob", sha), mode == "100755")
+            self.known.setdefault(name.decode(), set()).add(sha)
         self.agents, _ = split_agents(self.files.pop("AGENTS.md", (b"", False))[0], "the master copy")
-        self.known: dict[str, set[str]] = {}
-        history = git(root, "log", "--full-history", "-m", "--root", "--raw", "-z", "--no-abbrev",
-                      "--no-renames", "--format=", self.commit, "--", *SHARED).split(b"\0")
+        # rev-list and diff-tree, because the output of "git log" changes with personal Git settings.
+        commits = git(root, "rev-list", "--full-history", self.commit, "--", *SHARED)
+        history = git(root, "diff-tree", "--stdin", "--no-commit-id", "-r", "-m", "--root", "--raw", "-z", "--no-abbrev",
+                      "--no-renames", "--", *SHARED, data=commits).split(b"\0")
         for meta, name in zip(history, history[1:]):
             field = meta.decode(errors="replace").split()
             if len(field) == 5 and field[0].startswith(":") and field[1] in ("100644", "100755"):
@@ -116,6 +119,8 @@ def check_project(project: Path, root: Path) -> None:
             raise Stop(f"{name} is a link in the project")
     if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS).strip():
         raise Stop("the project has uncommitted or ignored files in the shared places")
+    if any(entry.startswith(b"160000 ") for entry in git(project, "ls-files", "-s", "-z", "--", *SHARED, LINKS).split(b"\0")):
+        raise Stop("the project has a Git submodule in the shared places")
 
 
 def check_targets(project: Path, names: list[str]) -> None:
@@ -249,7 +254,8 @@ def try_copy(master: Master, project: Path, wanted: str | None) -> int:
         if tools.is_dir() and not tools.is_symlink():
             shutil.rmtree(clone / ".tools", ignore_errors=True)
             shutil.copytree(project / ".tools", clone / ".tools", symlinks=True)
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "MAKE", "MFLAGS"))}
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("GIT_", "MAKE", "MFLAGS")) and k not in ("TO", "REF", "SKILLS")}
         result = subprocess.run(["make", "check"], cwd=clone, env=env).returncode
     print("try: the project's checks " + ("passed" if result == 0 else "FAILED, see above") + ". The project itself is unchanged")
     return 1 if result else 0

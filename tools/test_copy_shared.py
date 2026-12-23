@@ -164,6 +164,7 @@ class CopyTest(unittest.TestCase):
         for title, (name, make) in cases.items():
             with self.subTest(title):
                 self.setUp()
+                self.update_master()
                 outside = self.base / "outside.txt"
                 path = self.project / name
                 if name.startswith(".claude"):
@@ -238,7 +239,8 @@ class CopyTest(unittest.TestCase):
         for value in (f"`touch {marker}`", f"$(shell touch {marker})", "/tmp/project$1", f"\";touch {marker};\"", "-dash", "a b'\"c", ""):
             for target in ("copy", "copy-try"):
                 with self.subTest(value=value, target=target):
-                    result = run("make", "--no-print-directory", "-C", str(self.master), target, "TO=" + value, "REF=" + (value or "x"))
+                    result = run("make", "--no-print-directory", "-C", str(self.master), target, "TO=" + value,
+                                 "REF=" + (value or "x"), "SKILLS=" + value)
                     self.assertFalse(marker.exists())
                     if "$" in value:
                         self.assertIn("dollar sign", result.stderr)
@@ -247,6 +249,38 @@ class CopyTest(unittest.TestCase):
                     sent = ast.literal_eval(result.stdout)
                     self.assertEqual(sent[-2:], ["--", value])
                     self.assertIn("--ref=" + (value or "x"), sent)
+                    self.assertEqual([a for a in sent if a.startswith("--skills")], ["--skills=" + value] if value else [])
+
+    def test_personal_git_settings_do_not_hide_old_versions(self):
+        self.first_copy("copies")
+        # A stand-in for a signing program, so that Git shows a signature block for a commit.
+        signer = self.base / "signer"
+        signer.write_text("#!/bin/sh\ncat >/dev/null\ncase \"$*\" in *--verify*) echo 'Good signature' >&2;; *)\n"
+                          "echo '[GNUPG:] SIG_CREATED ' >&2\n"
+                          "printf '%s\\n' '-----BEGIN PGP SIGNATURE-----' '' 'x' '-----END PGP SIGNATURE-----';; esac\n")
+        signer.chmod(0o755)
+        for key, value in (("gpg.program", str(signer)), ("commit.gpgSign", "true"), ("log.showSignature", "true"),
+                           ("diff.noprefix", "true"), ("color.ui", "always")):
+            git(self.master, "config", key, value)
+        for text in ("second", "third"):  # The second copy has to recognise the version of the first one.
+            self.put(self.master, "AGENTS.md", f"# Rules\n\n{text}\n\n## 9. Master only\n")
+            self.save(self.master)
+            code, out = self.copy()
+            self.assertEqual(code, 0, out)
+            self.save(self.project)
+        self.assertIn("Good signature", git(self.master, "log", "-1").stdout)
+        self.put(self.master, ".agents/skills/aaa/SKILL.md", "shared\n")
+        self.save(self.master)
+        self.put(self.project, ".agents/skills/aaa/SKILL.md", "ours\n")
+        self.save(self.project)
+        self.refused(".agents/skills/aaa/SKILL.md")
+
+    def test_a_submodule_in_the_shared_places_is_refused(self):
+        commit = git(self.master, "rev-parse", "HEAD").stdout.strip()
+        git(self.project, "update-index", "--add", "--cacheinfo", f"160000,{commit},.claude/skills/podman")
+        git(self.project, "commit", "-m", "chore: submodule")
+        (self.project / ".claude/skills/podman").mkdir()
+        self.refused("submodule", "--skills", "links")
 
     def test_a_missing_project_is_refused(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -261,13 +295,14 @@ class CopyTest(unittest.TestCase):
     def test_a_trial_runs_the_checks_and_leaves_the_project_alone(self):
         for command, expected in (("grep -q podman .agents/skills/podman/SKILL.md", 0), ("false", 1)):
             with self.subTest(command):
-                self.put(self.project, "Makefile", f"check:\n\t@{command}\n")
+                self.put(self.project, "Makefile", f"check:\n\t@test -z \"$$TO$$REF$$SKILLS\"\n\t@{command}\n")
                 self.save(self.project)
                 script = Path(copy_shared.__file__)
                 (self.master / "tools").mkdir(exist_ok=True)
                 shutil.copy(script, self.master / "tools" / script.name)
-                result = run("python3", str(self.master / "tools" / script.name), str(self.project),
-                             "--ref", "main", "--skills", "links", "--try")
+                with mock.patch.dict(os.environ, TO="a", REF="b", SKILLS="c"):
+                    result = run("python3", str(self.master / "tools" / script.name), str(self.project),
+                                 "--ref", "main", "--skills", "links", "--try")
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
                 self.assertIn("checks " + ("FAILED" if expected else "passed"), result.stdout)
                 self.assertEqual(git(self.project, "status", "--porcelain").stdout, "")

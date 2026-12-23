@@ -1,10 +1,10 @@
 # 0006: More skills, guides, and suggestions
 
-Status: Proposed
+Status: Accepted (owner, 2026-12-23)
 
 The owner chose the skills on 2026-12-23 and left the selection for infrastructure work to the
-coordinator. Later that day the owner added OpenTofu, Ansible, Bash, Kubernetes, and homelab. The
-rule for guides below still needs the owner's OK.
+coordinator. Later that day the owner added OpenTofu, Ansible, Bash, Kubernetes, and homelab, and
+accepted the rule for guides below.
 
 ## Context
 
@@ -30,9 +30,10 @@ Only text was adapted, plus one Bash script for `wizard`. Nothing is installed.
 
 - Add eighteen skills. `backup-restore`, `incident`, `opentofu`, `bash-scripts`, `kubernetes`, and
   `homelab` are written for this project.
-- **Commands and guides.** Commands start only when the owner asks. Guides, such as `podman`, only
-  explain how to do a kind of work, so agents may open them when the task fits. Guides never give
-  permission for anything.
+- **Commands and guides.** Commands start only when the owner asks, or from a command that the owner
+  started. Guides, such as `podman`, only explain how to do a kind of work, so the coordinator or a
+  task lead may open them when the task fits. Guides never give permission for anything. Containers
+  still run only through the audited runner.
 - **Suggestions are a rule, not a program.** The coordinator may suggest one command in one line.
 - One file holds the notices for all sources.
 

@@ -25,3 +25,5 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - Logo, colours, and brand guide.
 - `make check`, and Git hooks that look for private data in every commit and push.
 - A list of [known gaps](docs/known-gaps.md).
+- An investigation of a [Kimi subscription](docs/investigations/kimi-subscription.md), with the
+  conclusion not to add one now.

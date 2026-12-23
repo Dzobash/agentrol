@@ -119,8 +119,12 @@ def check_project(project: Path, root: Path) -> None:
             raise Stop(f"{name} is a link in the project")
     if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS).strip():
         raise Stop("the project has uncommitted or ignored files in the shared places")
-    if any(entry.startswith(b"160000 ") for entry in git(project, "ls-files", "-s", "-z", "--", *SHARED, LINKS).split(b"\0")):
-        raise Stop("the project has a Git submodule in the shared places")
+    for entry in git(project, "ls-files", "-s", "-z", "--", "AGENTS.md", ".agents", ".claude").split(b"\0"):
+        meta, _, name = entry.partition(b"\t")
+        place = os.fsdecode(name)
+        # A submodule above, at, or below a shared place. Others, such as .claude/other, are fine.
+        if meta.startswith(b"160000 ") and any(f"{s}/".startswith(f"{place}/") or place.startswith(f"{s}/") for s in (*SHARED, LINKS)):
+            raise Stop(f"{place} is a Git submodule in the project")
 
 
 def check_targets(project: Path, names: list[str]) -> None:

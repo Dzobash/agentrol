@@ -276,11 +276,22 @@ class CopyTest(unittest.TestCase):
         self.refused(".agents/skills/aaa/SKILL.md")
 
     def test_a_submodule_in_the_shared_places_is_refused(self):
-        commit = git(self.master, "rev-parse", "HEAD").stdout.strip()
-        git(self.project, "update-index", "--add", "--cacheinfo", f"160000,{commit},.claude/skills/podman")
-        git(self.project, "commit", "-m", "chore: submodule")
-        (self.project / ".claude/skills/podman").mkdir()
-        self.refused("submodule", "--skills", "links")
+        for place, refused in ((".agents", True), (".claude", True), (".agents/skills", True), (".claude/skills", True),
+                               (".agents/skills/podman", True), (".claude/skills/podman", True), (".claude/other", False)):
+            with self.subTest(place):
+                self.setUp()
+                commit = git(self.master, "rev-parse", "HEAD").stdout.strip()
+                git(self.project, "rm", "-rq", "--ignore-unmatch", place)
+                shutil.rmtree(self.project / place, ignore_errors=True)
+                git(self.project, "update-index", "--add", "--cacheinfo", f"160000,{commit},{place}")
+                self.assertEqual(git(self.project, "commit", "-m", "chore: submodule").returncode, 0)
+                (self.project / place).mkdir(parents=True)
+                if refused:
+                    self.refused(f"{place} is a Git submodule", "--skills", "links")
+                    self.assertEqual(list((self.project / place).iterdir()), [])
+                else:
+                    code, out = self.copy("--skills", "links")
+                    self.assertEqual(code, 0, out)
 
     def test_a_missing_project_is_refused(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:

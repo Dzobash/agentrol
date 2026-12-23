@@ -47,6 +47,7 @@ You
 | [HOW-TO.md](HOW-TO.md) | **Start here:** how to work with the coordinator, with example prompts |
 | [AGENTS.md](AGENTS.md) | The rules every agent follows |
 | [.agents/routing.md](.agents/routing.md) | Which model does what, and how a plan is chosen |
+| [.agents/skills/](.agents/skills/README.md) | Short commands, such as a council of several models |
 | [tools/t3-quota-mcp](tools/t3-quota-mcp/README.md) | The tool that tells agents how much quota each plan has left |
 
 ## Use it
@@ -57,7 +58,7 @@ subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
 1. Build the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code.
 2. Make your own copy of this repository, and edit the tables in `.agents/routing.md` so
    they list only the plans you have. That copy is your master.
-3. Copy `AGENTS.md` and `.agents/routing.md` from it into each project. Rewrite only
+3. Copy `AGENTS.md`, `.agents/`, and `.claude/skills/` from it into each project. Rewrite only
    Section 9 of `AGENTS.md` there.
 4. Start a thread and follow [HOW-TO.md](HOW-TO.md).
 

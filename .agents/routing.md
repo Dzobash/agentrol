@@ -110,7 +110,7 @@ Every change has a lead and a review. Read-only work needs only a helper.
 
 1. fails [Section 6](#6-hard-rules);
 2. is on a plan the quota gate blocks;
-3. is on a plan that already runs two tasks, counting the coordinator (more only if the owner asks);
+3. is on a plan that already runs two tasks, counting the coordinator (more only if the owner asks, or for the seats of an [opinion council](#councils));
 4. for reviews: comes from a maker that wrote any part of the change;
 5. is an overflow route (`haiku`), unless nothing else in the row is left.
 
@@ -128,6 +128,20 @@ Count a plan without a pace entry as 0 in every step.
 **Only the coordinator chooses plans.** It alone sees every running task. It reserves a plan for each builder and reviewer in the lead's brief, and a reserved slot counts as a running task until the lead reports. A lead that needs another plan, because its reserved one is blocked or failing, asks the coordinator by reporting back (see [Coordinator stop](#coordinator-stop) for the format). It never switches plans on its own. Another allowed route on the same reserved plan is fine.
 
 If nothing remains, wait for a running task to finish, or tell the owner which plan becomes eligible first and when. For reviews, only then consider the same-maker exception in [Section 5](#5-exact-sha-reviews).
+
+### Councils
+
+The owner starts a council with the [`council`](skills/council/SKILL.md) or [`council-opinion`](skills/council-opinion/SKILL.md) skill. A council uses **every** seat below instead of choosing one route, so pace and task counts do not decide. Section 6 and the quota gate still do.
+
+| Council | Seats, one per maker |
+|---|---|
+| Review (`council`) | `opus@high`, `astra@high`, `neon@high` |
+| Opinion (`council-opinion`) | `opus@medium`, `astra@medium`, `neon@medium`, `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `ember@high`, `grok@medium` |
+
+- **Quota:** check once before each round. Leave out a seat whose plan is blocked, and name it in the report.
+- **Missing review seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The other two have no stand-in. With two seats left, continue only if at least one is from a maker that wrote no part of the change. With one seat, use a normal review.
+- **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. If other tasks run there, wait until they finish. Every other plan keeps the limit of two running tasks, so its seat waits too.
+- **Opinion seats are helpers.** Their answers are never a main review.
 
 ### Quota gate
 

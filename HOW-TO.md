@@ -68,6 +68,36 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
 > Plan OK, go. / Push #123 and open the draft PR.
 
+## Skills: short commands
+
+Say one of these in your message to the coordinator:
+
+| You say | What happens | Where it stops |
+|---|---|---|
+| **"council"** | Opus, Astra, and Neon review a change. The coordinator fixes real problems until they agree, in at most 3 rounds. | Before the push |
+| **"council opinion"** | One model from every AI company answers your question. The coordinator checks the answers, removes weak ones, and gives one recommendation. | After the answer. Nothing is changed |
+| **"sol loop"** | One reviewer checks a change until it is approved. This is Sol, unless an OpenAI model wrote the change. | Before the push |
+| **"full send"** or "do this full stop" | The whole task without you: build, review, push, and PR. | PR is ready. You squash and merge |
+| "file a PR" | Pushes the reviewed branch and opens a draft PR. | Draft PR |
+| "babysit the PR" | Watches checks and comments, and fixes real problems. | PR is ready |
+| "modernize #12" | Brings an old PR up to date, or shows that you no longer need it. | Before the push, unless its PR was already approved |
+| "take over #12" | Finishes work that someone else started. | Asks for your OK on the plan |
+| "catch me up" | A 15-second summary of an old thread. | After the summary |
+
+**Examples**
+
+> council opinion: should the quota tool stay in Go or move to Rust?
+
+> small council, high: is this plan for the settings page good enough?
+
+> full send: fix issue #123.
+
+"small council" asks only the three big models and saves quota. "high" makes them think harder.
+
+**When you dictate,** prefer "full send". "Full stop" can look like punctuation, so the coordinator may ask what you meant.
+
+Meta's and xAI's models join an opinion only when everything they can reach is public.
+
 ## How reviews work
 
 1. The first review always reads the whole change.
@@ -132,6 +162,7 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 
 - [ ] **Muse:** open `muse`, type `/settings`, and turn **Contributor mode** off. Otherwise Meta may train on your code. Then tell the coordinator it is off.
 - [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents still use Grok only for public material.
+- [ ] **Old skills:** remove personal copies of the tstack skills. In Claude Code a personal skill wins over the project's skill with the same name, and the old `full-send` merges by itself.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
 
 ## Use these files in another project
@@ -139,5 +170,6 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 This repository is the master copy. For each project:
 
 1. Copy `.agents/routing.md` unchanged.
-2. Copy `AGENTS.md`, and rewrite only **Section 9** for that project.
-3. Make later changes here first, then copy them out again.
+2. Copy the folders `.agents/skills/` and `.claude/skills/` unchanged. The second one holds only links, so use `cp -a`. Keep skills that the project already has.
+3. Copy `AGENTS.md`, and rewrite only **Section 9** for that project.
+4. Make later changes here first, then copy them out again.

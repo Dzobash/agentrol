@@ -1,0 +1,57 @@
+---
+name: council
+description: Review a change with three premium models from three makers and fix it until they agree. Use when the owner says "council" about code, docs, a branch, or a PR. For a question or decision without a change to review, use council-opinion.
+---
+
+# Council
+
+Three independent reviewers check one exact commit. You fix what is real and repeat until they are satisfied.
+
+The owner's request approves these launches. Run this only as the coordinator, or as a task lead whose brief lists the council and reserves its seats. Any other agent reports back instead.
+
+## Prepare
+
+1. Handle known findings, run `make check`, and commit. Skip fixes to code that is about to be replaced.
+2. Set the risk level under `AGENTS.md` Section 7.
+3. Seat one route per maker as [routing: Councils](../../routing.md#councils) describes, after the quota gate. Tell the owner which seats run and which are missing.
+
+## Each round
+
+1. Launch all seats together with `delegate_task`: `role: "review"`, `isolation: "shared"`, fresh sessions, the same brief. Then end your turn. Do not edit until every seat has reported.
+2. Use the brief template in `routing.md` and add:
+   - the exact SHA, the scope, and its starting SHA
+   - the intent in one or two sentences, and what is out of scope
+   - "Read-only. Do not start agents. Read the surrounding code. Report real bugs, broken callers, rule violations, and mismatches with the intent. Name code or tests that are not needed. Ask for a new test only if you can name the realistic failure it would catch."
+   - the review output format from `AGENTS.md` Section 7
+3. Never tell a seat what another seat found or answered.
+4. Check every finding against the files yourself, above all those that only one seat reports. Merge duplicates and note who found what.
+5. Fix the confirmed findings with the smallest change, run `make check`, and commit. Record every rejected or deferred finding with its reason.
+
+**Next rounds:** continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA.
+
+**Scores** are optional. Ask for a score out of 10 only if the owner wants one, for example "council 9". A score never replaces the verdict. Write `no score` if a seat gives none.
+
+## Finish
+
+The council is done when all of this is true for one exact SHA:
+
+- No blocking finding is open, and every other finding has a recorded outcome.
+- Every seat says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that.
+- At least one `APPROVE` comes from a maker that wrote no part of the change. A seat from an author's maker gives advice, but its approval does not count.
+- For a high-risk, critical, or security change that was fixed after round 1, that `APPROVE` is a full review of the final SHA in a fresh session, from an independent premium route.
+
+Critical and security changes also need the second opinion from Section 7. An independent council seat counts as one.
+
+**Stop and ask the owner** after three rounds without agreement, when a seat keeps a blocking finding that you can disprove, or when fixes make the change clearly larger. Reaching the limit is not approval. A council never pushes.
+
+## Report
+
+Give the final SHA, what was fixed, and what was rejected and why. Add this table, also to the evidence block when a PR is opened or updated:
+
+```markdown
+## Council review
+
+| Seat | Round 1 | Round 2 |
+|---|---|---|
+| <route> | CHANGES, 2 blocking | APPROVE |
+```

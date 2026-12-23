@@ -8,8 +8,8 @@ Ready-made ways of working that the owner starts with a short phrase. [`AGENTS.m
 
 | Skill | The owner says | Result |
 |---|---|---|
-| [council](council/SKILL.md) | "council" | Three makers review a change, and it is fixed until they agree |
-| [council-opinion](council-opinion/SKILL.md) | "council opinion", "ask all models" | Every maker answers a question once, and weak answers are removed |
+| [council](council/SKILL.md) | "council" | Every maker reviews a change, and it is fixed until the three strongest models agree |
+| [council-opinion](council-opinion/SKILL.md) | "council opinion", "ask all models" | Every maker answers a question, and weak answers are removed. Hard questions get more rounds |
 | [sol-loop](sol-loop/SKILL.md) | "sol loop" | One independent reviewer checks a change until it is approved |
 | [full-stop](full-stop/SKILL.md) | "full send", "do this full stop" | The task is done up to a PR that is ready for the owner to merge |
 | [file-pr](file-pr/SKILL.md) | "file a PR" | A draft PR with review evidence |

@@ -18,8 +18,8 @@ are [already in use](../../.agents/routing.md), and some questions are still ope
 1. **Terms:** subscriptions are ["for personal interactive use only"](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html),
    not for "non-interactive automation". Third-party coding tools are allowed. We found nothing
    that says if tasks started by another agent count as interactive. Only Moonshot can answer that.
-2. **Benefit:** the opinion council already has models from eight makers. Main reviews need a
-   higher score than Kimi has today.
+2. **Benefit:** the opinion council already has models from eight makers. Kimi scores well
+   below the models we use for main reviews.
 3. **Privacy:** the [policy](https://platform.kimi.ai/docs/agreement/userprivacy) allows training
    on prompts and files, with an opt-out on request. Under our rules, Kimi could therefore see
    only public material.

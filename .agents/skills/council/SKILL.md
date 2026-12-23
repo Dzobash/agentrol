@@ -10,7 +10,7 @@ Independent reviewers check one exact commit. You fix what is real and repeat un
 - **Core seats:** three premium models from three makers. They review in every round, and only their verdicts can approve.
 - **Extra seats:** one model from every other available maker. They are there for a different view, not a better one. They cannot approve, but a confirmed finding from them counts like any other.
 
-The owner's request approves these launches and the local fix commits. Run this only as the coordinator, because only it sees how busy each plan is. If a task lead built the change, it keeps its branch: it commits, reports the SHA, and ends its turn. After each round, the coordinator sends it the confirmed fixes with `t3_thread_send`. The lead makes them, runs `make check`, commits, and reports the new SHA. It launches no reviewers itself.
+The owner's request approves these launches and the local fix commits. Run this only as the coordinator, because only it sees how busy each plan is. If a task lead built the change, it keeps its branch: it commits, reports the SHA, and ends its turn. Whenever this skill says to fix something, the coordinator sends the lead those confirmed fixes and improvements with `t3_thread_send`. The lead makes them, runs `make check`, commits, and reports the new SHA and the check results. It launches no reviewers itself.
 
 ## Prepare
 
@@ -22,18 +22,30 @@ The owner can change the size: "council, only the big three" leaves out the extr
 
 ## Each round
 
-1. Launch the seats of this round together with `delegate_task` (a seat without a free slot follows as soon as it can): `role: "review"`, `isolation: "shared"`, fresh sessions, the same brief. Then end your turn. Do not edit until every seat has reported.
+1. In round 1, launch the seats together with `delegate_task` (a seat without a free slot follows as soon as it can): `role: "review"`, `isolation: "shared"`, fresh sessions, the same brief. Later rounds [continue those sessions](#next-rounds). Then end your turn. Do not edit until every seat has reported.
 2. Use the brief template in `routing.md` and add:
    - the exact SHA, the scope, and its starting SHA
+   - how to read that SHA, if it [is not checked out](#a-change-in-another-worktree) in your checkout
    - the intent in one or two sentences, and what is out of scope
    - "Read-only. Do not start agents. Read the surrounding code. Report real bugs, broken callers, rule violations, and mismatches with the intent. Name code or tests that are not needed. Ask for a new test only if you can name the realistic failure it would catch."
    - the review output format from `AGENTS.md` Section 7, and the [score](#scores) table with "Add the line `Score: <n>/10`, and name the one change that would raise it most, or `none`."
 3. Never tell a seat what another seat found or answered. The only exceptions are the two checks by a core seat described below.
 4. Check every finding against the files yourself, above all those that only one seat reports. Merge duplicates and note who found what.
 5. Record every rejected or deferred finding with its reason.
-6. If the council is not done and [another round](#how-many-rounds) is allowed, fix the confirmed findings and the improvements that count for this round with the smallest change, run `make check`, and commit. Otherwise change nothing, so that the branch stays on the reviewed commit.
+6. If the council is not done and [another round](#how-many-rounds) is allowed, fix the confirmed findings and the improvements that count for the [next round](#how-many-rounds) with the smallest change, run `make check`, and commit. Otherwise change nothing, so that the branch stays on the reviewed commit.
 
-**Next rounds:** continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat whose maker wrote no part of the change to check that fix, without saying who found the problem.
+### A change in another worktree
+
+Seats open your checkout. If the change is on a lead's branch in its own worktree, that checkout holds other files. Every brief and message to a seat, also for the fresh full review, must then say:
+
+- `<sha>` is not checked out here. Read the change with `git diff <base> <sha>`, and whole files with `git show <sha>:<path>`. Do not switch branches.
+- Do not run `make check` here, because it would test other files. Report it as `NOT RUN`, and add the lead's result for `<sha>`: `<result>`.
+
+Check findings against `<sha>` in the same way yourself. The branch stays frozen until every seat has reported.
+
+### Next rounds
+
+Continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat whose maker wrote no part of the change to check that fix, without saying who found the problem.
 
 **Disputed finding:** if you think that a blocking finding of an extra seat is wrong, let a core seat whose maker wrote no part of the change decide. After that seat has reported its own round, ask it whether the problem is real, without saying who found it or what you think.
 
@@ -88,5 +100,5 @@ Give the final SHA, what was fixed, what was rejected and why, and which confirm
 | Seat | Round 1 | Round 2 |
 |---|---|---|
 | <core route> | CHANGES, 2 blocking, 5/10 | APPROVE, 9/10 |
-| <extra route> | CHANGES, 1 blocking, 5/10 | not needed |
+| <extra route> | APPROVE, 8/10 | not needed |
 ```

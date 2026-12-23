@@ -2,7 +2,7 @@
 
 Ready-made ways of working that the owner starts with a short phrase. [`AGENTS.md`](../../AGENTS.md) and [`routing.md`](../routing.md) govern every skill. If a skill and those files disagree, those files win.
 
-**Commands** start only when the owner asks for them, or from a command that the owner started. **Guides** explain how to do a kind of work. An agent may also open a guide by itself when its task is about that topic, but a guide never gives permission for anything.
+**Commands** start only when the owner asks for them, or from a command that the owner started. **Guides** explain how to do a kind of work. The coordinator or a task lead may also open a guide without being asked, when the task is about that topic. Builders, reviewers, and helpers open one only if their brief names it. A guide never gives permission for anything.
 
 ## Commands
 

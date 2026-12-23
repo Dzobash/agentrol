@@ -31,7 +31,7 @@ The state file links the code to the real things, and it can contain passwords i
 
 ## Check
 
-Without credentials: `tofu fmt -check`, and `tofu validate` after `tofu init -backend=false`. `init` downloads providers, so it needs the owner's OK the first time.
+Without credentials: `tofu fmt -check`, and `tofu validate` after `tofu init -backend=false`. Agents run these only if `AGENTS.md` allows them (Section 1 or 9), otherwise with the owner's OK. `init` needs that OK every time it would download providers.
 
 ## Before an apply
 

@@ -667,7 +667,7 @@ class PatternsTest(unittest.TestCase):
 
     def test_ipv6_addresses(self):
         flagged = [
-            "fd12:3456" + ":789a::" + "1",      # a unique-local address
+            "fd12:34" + "56:789a" + "::1",      # a unique-local address
             "fe80:0:0:0:" + "0:0:0:1",          # a link-local address, written out
             "2a00:1450:4000" + "::1",
             "fe80::" + "1",                     # short link-local (two groups)
@@ -711,6 +711,14 @@ class PatternsTest(unittest.TestCase):
         ]
         for value in not_addresses:
             self.assertNotIn("IPv6 address", check.check_private("code " + value + " end"), value)
+
+    def test_device_ids_and_ports_that_look_like_them(self):
+        """The sister projects refuse these, so a shared file with one could not be copied there."""
+        kind = "device id, or a port example that looks like one"
+        for value in ("1a2b:" + "3c4d", "ID 1A2B:" + "3C4D", "127.0.0.1:8080:" + "8080", "8080:" + "8080/tcp"):
+            self.assertIn(kind, check.check_private("use " + value + " here"), value)
+        for value in ("127.0.0.1:18080:8080", "8080:80", "12:34:56", "2001:db8::1234:5678", "2001:db8:1234:5678::1", "2a00:1450:4000"):
+            self.assertNotIn(kind, check.check_private("use " + value + " here"), value)
 
     def test_github_pat_tokens(self):
         self.assertIn("key or token", check.check_private("run with github_pat_" + "A" * 40))

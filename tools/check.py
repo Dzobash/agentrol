@@ -36,6 +36,12 @@ SAFE6 = (ipaddress.IPv6Address("::"), ipaddress.IPv6Address("::1"))
 REAL_SHORT6 = [ipaddress.ip_network(n) for n in ("2000::/3", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8")]
 DOTTED_NUMBERS = re.compile(r"\d+(?:\.\d+)+")
 IPV6_TOKEN = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f:]+(?![0-9A-Za-z])")
+# Two groups of four hex digits, such as a USB vendor and product id. The sister projects refuse these too,
+# so a port example that looks like one has to fail here, before the shared files are copied.
+# Longer runs of such groups are parts of an IPv6 address.
+DEVICE_ID = re.compile(
+    r"(?<![0-9A-Fa-f])(?<![0-9A-Fa-f]{4}:)[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}(?![0-9A-Fa-f])(?!:[0-9A-Fa-f])"
+)
 PNG_CHUNKS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"pHYs", b"sRGB", b"gAMA"}
 KEYS = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY"
@@ -127,6 +133,8 @@ def check_private(text: str) -> list[str]:
     for value in IPV6_TOKEN.findall(text):
         parsed = parse_ipv6(value)
         if not parsed:
+            if DEVICE_ID.search(value):
+                errors.append("device id, or a port example that looks like one")
             continue
         address, groups = parsed
         if address in DOC6_NET or address in SAFE6:

@@ -36,7 +36,7 @@ Description=Example app
 Image=registry.example.com/app@sha256:<digest>
 Network=app.network
 NetworkAlias=app
-PublishPort=127.0.0.1:8080:8080
+PublishPort=127.0.0.1:18080:8080
 Volume=app-data.volume:/var/lib/app
 Secret=app-secret,type=mount
 NoNewPrivileges=true

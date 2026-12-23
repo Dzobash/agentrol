@@ -31,7 +31,7 @@ The owner can change the size: "council, only the big three" leaves out the extr
    - the review output format from `AGENTS.md` Section 7, and the [score](#scores) table with "Add the line `Score: <n>/10`, and name the one change that would raise it most, or `none`."
 3. Never tell a seat what another seat found or answered. The only exceptions are the two checks by a core seat described below.
 4. Check every finding against the files yourself, above all those that only one seat reports. Merge duplicates and note who found what.
-5. Record every rejected or deferred finding with its reason.
+5. Record every rejected or deferred finding with its reason. Never reject a blocking finding on your own: follow [Disputed findings](#disputed-findings).
 6. If the council is not done and [another round](#how-many-rounds) is allowed, fix the confirmed findings and the improvements that count for the [next round](#how-many-rounds) with the smallest change, run `make check`, and commit. Otherwise change nothing, so that the branch stays on the reviewed commit.
 
 ### A change in another worktree
@@ -101,7 +101,7 @@ Every seat scores the whole change in every round:
 The council is done when all of this is true for one exact SHA:
 
 - No blocking finding is open, and every other finding has a recorded outcome.
-- Every core seat says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that. The only exception is a seat whose last blocking finding [the owner rejected](#disputed-findings).
+- Every core seat that takes part in the last round says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that. The only exception is a seat whose remaining blocking findings [the owner rejected](#disputed-findings).
 - Every core seat reaches the target score, or named no improvement that you could confirm, or its improvement is recorded as rejected, or as deferred with a reason. A missing score does not hold up the council.
 - At least one `APPROVE` comes from a core seat or the fresh full review, from a maker that wrote no part of the change. A seat from an author's maker gives advice, but its approval does not count.
 - For a high-risk, critical, or security change that got a new commit after round 1, that `APPROVE` comes from the fresh full review.

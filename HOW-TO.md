@@ -217,9 +217,22 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 
 ## Use these files in another project
 
-This repository is the master copy. For each project:
+This repository is the master copy. Make changes here first, then copy them out. Agents need your OK for this, because it touches another project.
 
-1. Copy `.agents/routing.md` unchanged.
-2. Copy the folders `.agents/skills/` and `.claude/skills/` unchanged. The second one holds only links, so use `cp -a`. If the project's checks refuse links, put exact copies of the skill folders there instead. Keep the project's own skills and list them in its Section 9. If a shared skill was removed or renamed here, delete the old folder and link there.
-3. Copy `AGENTS.md`, and rewrite only **Section 9** for that project.
-4. Make later changes here first, then copy them out again.
+**Before you merge a change to the shared files,** try it on each project. This works in a temporary copy, runs that project's own checks, and changes nothing in the project. The checks run on your computer, so use it only for your own projects:
+
+```bash
+make copy-try TO=~/path/to/project
+```
+
+**To copy the merged files,** create a new branch in the project, then run this here:
+
+```bash
+git fetch origin
+make copy TO=~/path/to/project
+```
+
+- **The first time,** the project needs an `AGENTS.md`. Copy it by hand once, and rewrite only **Section 9** for that project. Then add `SKILLS=links`, or `SKILLS=copies` if the project's checks refuse links. After that, the command remembers it.
+- **It keeps** the project's Section 9 and its own skills. List those skills in Section 9.
+- **It stops without copying anything** if the project changed a shared file itself. Bring that change here first.
+- **It writes the version** to `.agents/skills/shared.json`, removes shared skills that no longer exist, and never commits. Run the project's checks and get a review as usual.

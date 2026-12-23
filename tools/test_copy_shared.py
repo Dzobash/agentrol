@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Tests for tools/copy_shared.py. Uses temporary Git repositories and made-up files."""
+
+import ast
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copy_shared  # noqa: E402
+from test_check import git, run  # noqa: E402
+
+OWN = "## 9. Project rules\n\nonly ours\n"
+
+
+class CopyTest(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp(prefix="copytest-")).resolve()
+        self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        self.master, self.project = self.base / "master", self.base / "project"
+        for repo in (self.master, self.project):
+            repo.mkdir()
+            git(repo, "init", "-b", "main")
+            git(repo, "config", "user.name", "Test Builder")
+            git(repo, "config", "user.email", "builder@example.com")
+        self.put(self.master, "AGENTS.md", "# Rules\n\nfirst\n\n## 9. Master only\n")
+        self.put(self.master, ".agents/routing.md", "routes 1\n")
+        self.put(self.master, ".agents/skills/README.md", "table 1\n")
+        self.put(self.master, ".agents/skills/podman/SKILL.md", "podman 1\n")
+        self.put(self.master, ".agents/skills/retired/SKILL.md", "retired\n")
+        self.save(self.master)
+        self.put(self.project, "AGENTS.md", "# Rules\n\nfirst\n\n" + OWN)
+        self.put(self.project, ".agents/skills/wrap-up/SKILL.md", "ours\n")
+        self.put(self.project, ".claude/skills/new/SKILL.md", "ours too\n")
+        self.save(self.project)
+        git(self.project, "switch", "-c", "sync")
+
+    def put(self, repo, name, text):
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def save(self, repo):
+        git(repo, "add", "-A")
+        self.assertEqual(git(repo, "commit", "-m", "chore: save").returncode, 0)
+
+    def copy(self, *args):
+        out = io.StringIO()
+        with mock.patch.object(copy_shared, "ROOT", self.master), contextlib.redirect_stdout(out):
+            code = copy_shared.main([str(self.project), "--ref", "main", *args])
+        return code, out.getvalue()
+
+    def refused(self, text, *args):
+        before = git(self.project, "status", "--porcelain", "--ignored").stdout
+        code, out = self.copy(*args)
+        self.assertEqual(code, 1, out)
+        self.assertIn(text, out)
+        self.assertEqual(git(self.project, "status", "--porcelain", "--ignored").stdout, before)
+
+    def first_copy(self, mode):
+        code, out = self.copy("--skills", mode)
+        self.assertEqual(code, 0, out)
+        self.save(self.project)
+
+    def update_master(self):
+        self.put(self.master, "AGENTS.md", "# Rules\n\nsecond\n\n## 9. Master only\n")
+        self.put(self.master, ".agents/skills/podman/SKILL.md", "podman 2\n")
+        self.put(self.master, ".agents/skills/fresh/run.sh", "echo hi\n")
+        (self.master / ".agents/skills/fresh/run.sh").chmod(0o755)
+        git(self.master, "rm", "-rq", ".agents/skills/retired")
+        self.save(self.master)
+
+    def test_first_copy_and_update_in_both_modes(self):
+        for mode in ("links", "copies"):
+            with self.subTest(mode):
+                self.setUp()
+                self.first_copy(mode)
+                self.update_master()
+                code, out = self.copy()  # the mode is found from the project
+                self.assertEqual(code, 0, out)
+                self.assertEqual((self.project / "AGENTS.md").read_text(), "# Rules\n\nsecond\n\n" + OWN)
+                self.assertEqual((self.project / ".agents/skills/wrap-up/SKILL.md").read_text(), "ours\n")
+                self.assertEqual((self.project / ".claude/skills/new/SKILL.md").read_text(), "ours too\n")
+                for folder in (".agents/skills", ".claude/skills"):
+                    self.assertEqual((self.project / folder / "podman/SKILL.md").read_text(), "podman 2\n")
+                    self.assertTrue(os.access(self.project / folder / "fresh/run.sh", os.X_OK))
+                    self.assertFalse(os.path.lexists(self.project / folder / "retired"))
+                self.assertEqual((self.project / ".claude/skills/podman").is_symlink(), mode == "links")
+                record = json.loads((self.project / copy_shared.RECORD).read_text())
+                self.assertEqual(record["commit"], git(self.master, "rev-parse", "HEAD").stdout.strip())
+                self.assertEqual(record["claude_skills"], mode)
+
+    def test_a_shared_file_changed_in_the_project_stops_the_copy(self):
+        self.first_copy("copies")
+        self.update_master()
+        for name in ("AGENTS.md", ".agents/routing.md", ".agents/skills/README.md",
+                     ".agents/skills/podman/SKILL.md", ".claude/skills/podman/SKILL.md",
+                     ".agents/skills/podman/extra.md", ".agents/skills/retired/SKILL.md"):
+            with self.subTest(name):
+                path = self.project / name
+                old = path.read_text() if path.exists() else ""
+                self.put(self.project, name, "local change\n" + old)
+                self.save(self.project)
+                self.refused(name)
+                git(self.project, "revert", "--no-edit", "HEAD")
+
+    def test_an_old_version_with_the_same_content_as_another_file_is_known(self):
+        self.put(self.master, ".agents/skills/twin/SKILL.md", "podman 1\n")
+        self.save(self.master)
+        self.first_copy("copies")
+        self.update_master()
+        self.put(self.master, ".agents/skills/twin/SKILL.md", "twin 2\n")
+        self.save(self.master)
+        code, out = self.copy()
+        self.assertEqual(code, 0, out)
+
+    def test_an_own_skill_with_a_shared_name_is_not_overwritten(self):
+        self.put(self.project, ".agents/skills/podman/SKILL.md", "our own podman\n")
+        self.save(self.project)
+        self.refused(".agents/skills/podman/SKILL.md", "--skills", "links")
+
+    def test_unsafe_places_are_refused(self):
+        self.refused("no shared skills yet")
+        self.put(self.project, ".agents/skills/draft/SKILL.md", "not saved\n")
+        self.refused("uncommitted", "--skills", "links")
+        shutil.rmtree(self.project / ".agents/skills/draft")
+        git(self.project, "switch", "main")
+        self.refused("Create a branch first", "--skills", "links")
+        git(self.project, "switch", "sync")
+        outside = self.base / "outside"
+        outside.mkdir()
+        shutil.rmtree(self.project / ".claude")
+        (self.project / ".claude").symlink_to(outside)
+        self.save(self.project)
+        self.refused(".claude is a link", "--skills", "links")
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_the_master_copy_itself_is_refused(self):
+        self.project = self.master
+        self.refused("master copy itself", "--skills", "links")
+        self.refused("master copy itself", "--skills", "links", "--try")
+
+    def test_wrong_kinds_of_files_stop_the_copy_before_it_writes(self):
+        outside = self.base / "outside.txt"
+        record, table = copy_shared.RECORD, ".agents/skills/README.md"
+        cases = {
+            "record links outside": (record, lambda p: p.symlink_to(outside)),
+            "record is a folder": (record, lambda p: self.put(p, "x", "x")),
+            "record of another tool": (record, lambda p: p.write_text("{}")),
+            "table is a broken link": (table, lambda p: p.symlink_to(outside)),
+            "table is a folder": (table, lambda p: self.put(p, "x", "x")),
+            "routing is a folder": (".agents/routing.md", lambda p: self.put(p, "x", "x")),
+            "skill file is an empty folder": (".agents/skills/podman/SKILL.md", lambda p: p.mkdir()),
+            "links folder is a file": (".claude/skills", lambda p: p.write_text("x")),
+            "links parent is a file": (".claude", lambda p: p.write_text("x")),
+        }
+        for title, (name, make) in cases.items():
+            with self.subTest(title):
+                self.setUp()
+                self.update_master()
+                outside = self.base / "outside.txt"
+                path = self.project / name
+                if name.startswith(".claude"):
+                    shutil.rmtree(self.project / ".claude")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                make(path)
+                if git(self.project, "status", "--porcelain").stdout:  # Git does not see an empty folder.
+                    self.save(self.project)
+                self.refused(name, "--skills", "links")
+                self.assertFalse(outside.exists())
+                self.assertIn("first", (self.project / "AGENTS.md").read_text())
+
+    def test_a_detached_checkout_is_refused_but_a_worktree_works(self):
+        git(self.project, "switch", "--detach")
+        self.refused("no branch", "--skills", "links")
+        git(self.project, "worktree", "add", "-b", "other", str(self.base / "tree"))
+        self.project = self.base / "tree"
+        code, out = self.copy("--skills", "links")
+        self.assertEqual(code, 0, out)
+
+    def test_unusual_file_names_are_recognised(self):
+        for name in ('.agents/skills/q"s/SKILL.md', ".agents/skills/podman/a\tb\u00e4.md",
+                     ".agents/skills/podman/.claude/skills/nested.md"):
+            self.put(self.master, name, "odd 1\n")
+        self.save(self.master)
+        self.put(self.project, '.agents/skills/q"s/SKILL.md', "ours\n")
+        self.save(self.project)
+        self.refused('q"s', "--skills", "copies")
+        git(self.project, "rm", "-rq", '.agents/skills/q"s')
+        self.save(self.project)
+        self.first_copy("copies")
+        self.update_master()
+        code, out = self.copy()
+        self.assertEqual(code, 0, out)
+
+    def test_the_mode_is_remembered_and_a_mix_needs_a_choice(self):
+        self.first_copy("copies")
+        shutil.rmtree(self.project / ".claude")
+        self.save(self.project)
+        code, out = self.copy()
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.project / ".claude/skills/podman").is_symlink())
+        shutil.rmtree(self.project / ".claude/skills/podman")
+        (self.project / ".claude/skills/podman").symlink_to("../../.agents/skills/podman")
+        (self.project / copy_shared.RECORD).unlink()
+        self.save(self.project)
+        self.refused("both links and copies")
+
+    def test_a_hard_link_to_another_place_is_not_written_through(self):
+        self.first_copy("copies")
+        outside = self.base / "outside.md"
+        os.link(self.project / ".agents/routing.md", outside)
+        self.put(self.master, ".agents/routing.md", "routes 2\n")
+        self.save(self.master)
+        self.assertEqual(self.copy()[0], 0)
+        self.assertEqual(outside.read_text(), "routes 1\n")
+
+    def test_a_trial_works_with_its_own_branch_name_and_tracked_tools(self):
+        self.put(self.project, ".tools/scan", "tracked\n")
+        self.put(self.project, "Makefile", "check:\n\t@test -f .tools/scan\n")
+        self.save(self.project)
+        git(self.project, "switch", "-c", "copy-try")
+        code, out = self.copy("--skills", "links", "--try")
+        self.assertEqual(code, 0, out)
+
+    def test_make_never_runs_or_changes_the_values(self):
+        makefile = Path(copy_shared.__file__).resolve().parent.parent / "Makefile"
+        (self.master / "tools").mkdir()
+        self.put(self.master, "tools/copy_shared.py", "import sys\nprint(sys.argv[1:])\n")
+        shutil.copy(makefile, self.master / "Makefile")
+        marker = self.base / "marker"
+        for value in (f"`touch {marker}`", f"$(shell touch {marker})", "/tmp/project$1", f"\";touch {marker};\"", "-dash", "a b'\"c", ""):
+            for target in ("copy", "copy-try"):
+                with self.subTest(value=value, target=target):
+                    result = run("make", "--no-print-directory", "-C", str(self.master), target, "TO=" + value,
+                                 "REF=" + (value or "x"), "SKILLS=" + value)
+                    self.assertFalse(marker.exists())
+                    if "$" in value:
+                        self.assertIn("dollar sign", result.stderr)
+                        continue
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    sent = ast.literal_eval(result.stdout)
+                    self.assertEqual(sent[-2:], ["--", value])
+                    self.assertIn("--ref=" + (value or "x"), sent)
+                    self.assertEqual([a for a in sent if a.startswith("--skills")], ["--skills=" + value] if value else [])
+
+    def test_personal_git_settings_do_not_hide_old_versions(self):
+        self.first_copy("copies")
+        # A stand-in for a signing program, so that Git shows a signature block for a commit.
+        signer = self.base / "signer"
+        signer.write_text("#!/bin/sh\ncat >/dev/null\ncase \"$*\" in *--verify*) echo 'Good signature' >&2;; *)\n"
+                          "echo '[GNUPG:] SIG_CREATED ' >&2\n"
+                          "printf '%s\\n' '-----BEGIN PGP SIGNATURE-----' '' 'x' '-----END PGP SIGNATURE-----';; esac\n")
+        signer.chmod(0o755)
+        for key, value in (("gpg.program", str(signer)), ("commit.gpgSign", "true"), ("log.showSignature", "true"),
+                           ("diff.noprefix", "true"), ("color.ui", "always")):
+            git(self.master, "config", key, value)
+        for text in ("second", "third"):  # The second copy has to recognise the version of the first one.
+            self.put(self.master, "AGENTS.md", f"# Rules\n\n{text}\n\n## 9. Master only\n")
+            self.save(self.master)
+            code, out = self.copy()
+            self.assertEqual(code, 0, out)
+            self.save(self.project)
+        self.assertIn("Good signature", git(self.master, "log", "-1").stdout)
+        self.put(self.master, ".agents/skills/aaa/SKILL.md", "shared\n")
+        self.save(self.master)
+        self.put(self.project, ".agents/skills/aaa/SKILL.md", "ours\n")
+        self.save(self.project)
+        self.refused(".agents/skills/aaa/SKILL.md")
+
+    def test_a_submodule_in_the_shared_places_is_refused(self):
+        for place, refused in ((".agents", True), (".claude", True), (".agents/skills", True), (".claude/skills", True),
+                               (".agents/skills/podman", True), (".claude/skills/podman", True), (".claude/other", False)):
+            with self.subTest(place):
+                self.setUp()
+                commit = git(self.master, "rev-parse", "HEAD").stdout.strip()
+                git(self.project, "rm", "-rq", "--ignore-unmatch", place)
+                shutil.rmtree(self.project / place, ignore_errors=True)
+                git(self.project, "update-index", "--add", "--cacheinfo", f"160000,{commit},{place}")
+                self.assertEqual(git(self.project, "commit", "-m", "chore: submodule").returncode, 0)
+                (self.project / place).mkdir(parents=True)
+                if refused:
+                    self.refused(f"{place} is a Git submodule", "--skills", "links")
+                    self.assertEqual(list((self.project / place).iterdir()), [])
+                else:
+                    code, out = self.copy("--skills", "links")
+                    self.assertEqual(code, 0, out)
+
+    def test_a_missing_project_is_refused(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(copy_shared.main([""]), 1)
+        self.assertIn("name the project folder", out.getvalue())
+
+    def test_only_committed_files_of_the_master_are_copied(self):
+        self.put(self.master, ".agents/routing.md", "not committed\n")
+        self.first_copy("links")
+        self.assertEqual((self.project / ".agents/routing.md").read_text(), "routes 1\n")
+
+    def test_a_trial_runs_the_checks_and_leaves_the_project_alone(self):
+        for command, expected in (("grep -q podman .agents/skills/podman/SKILL.md", 0), ("false", 1)):
+            with self.subTest(command):
+                self.put(self.project, "Makefile", f"check:\n\t@test -z \"$$TO$$REF$$SKILLS\"\n\t@{command}\n")
+                self.save(self.project)
+                script = Path(copy_shared.__file__)
+                (self.master / "tools").mkdir(exist_ok=True)
+                shutil.copy(script, self.master / "tools" / script.name)
+                with mock.patch.dict(os.environ, TO="a", REF="b", SKILLS="c"):
+                    result = run("python3", str(self.master / "tools" / script.name), str(self.project),
+                                 "--ref", "main", "--skills", "links", "--try")
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertIn("checks " + ("FAILED" if expected else "passed"), result.stdout)
+                self.assertEqual(git(self.project, "status", "--porcelain").stdout, "")
+                self.assertFalse((self.project / ".agents/routing.md").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

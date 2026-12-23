@@ -29,7 +29,7 @@ The owner's request approves these launches and the local fix commits. Run this 
 
 **Next rounds:** continue the same seats with `t3_thread_send` for a fix review. Send each seat only its own open findings, your evidence, and the new SHA.
 
-**Fresh full review:** a high-risk, critical, or security change that was fixed after round 1 needs one more step. When every seat says `FIX VERIFIED`, launch a new session on an independent premium route for a full review of the final SHA. This does not count as one of the three rounds. If it finds something blocking, fix that, let every seat check the new SHA in a fix review, and then repeat this step once with another new session. That extra seat check does not count as a round either. If the second fresh review still finds something blocking, ask the owner.
+**Fresh full review:** a high-risk, critical, or security change that was fixed after round 1 needs one more step. When every seat says `FIX VERIFIED`, launch a new session on an independent premium route for a full review of the final SHA. This does not count as one of the three rounds. If it finds something blocking, fix that, and let every seat check the new SHA in a fix review. That extra seat check does not count as a round either. If every seat says `FIX VERIFIED`, repeat this step once with another new session. Otherwise ask the owner. If the second fresh review still finds something blocking, ask the owner.
 
 **Scores** are optional. Ask for a score out of 10 only if the owner wants one, for example "council 9". A score never replaces the verdict. Write `no score` if a seat gives none.
 

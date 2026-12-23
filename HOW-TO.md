@@ -70,7 +70,9 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
 ## Skills: short commands
 
-Say one of these in your message to the coordinator:
+Say one of these in your message to the coordinator.
+
+**For changes and reviews**
 
 | You say | What happens | Where it stops |
 |---|---|---|
@@ -83,6 +85,52 @@ Say one of these in your message to the coordinator:
 | "modernize #12" | Brings an old PR up to date, or shows that you no longer need it. | Before the push, unless you already approved opening its PR |
 | "take over #12" | Finishes work that someone else started. | Asks for your OK on the plan |
 | "catch me up" | A 15-second summary of an old thread. | After the summary |
+
+**For thinking and understanding**
+
+| You say | What happens | Where it stops |
+|---|---|---|
+| **"grill me"** | Asks you about a plan or idea, with its own advice for each question. You can answer "yes to all". | After a summary that you confirm |
+| **"prototype"** | Builds something quick to click on, or three different designs. | You choose. The real version is a new task |
+| "explain how X works" | One page about a feature. Add "and what is weak about it" for criticism. | After the answer |
+| "wait, what?" | Explains the last message again in simpler words. | After the answer |
+| "wizard" | Writes a script that leads you through accounts, keys, or website settings. Agents never see your secrets. | You run it |
+| "retro" | Looks back at this thread and suggests up to five improvements. | You pick |
+
+**For special topics.** The coordinator and task leads may also open these guides by themselves:
+
+| You say | What it is for |
+|---|---|
+| "diagnose this" | A bug that is hard to find, or something that is slow |
+| "check accessibility" | Can everyone use this app or page? |
+| "set this up with Podman" | Services in containers on your own computer or server |
+| "add this to my homelab" | Home server, home network, and remote access |
+| "write this in OpenTofu" | Creating servers and networks from code, also with Terraform |
+| "make a playbook for this" | Setting up computers with Ansible |
+| "check my Kubernetes files" | Clusters, such as k3s |
+| "write a script for this" | Bash scripts that fail safely |
+| "is my CI safe?" | GitHub Actions |
+| "check my backups" | Backups, and testing that they can be restored |
+| "incident" or "it's down" | A service is broken now, or someone may have broken in |
+| "improve this skill" | Rules and skills for agents |
+
+### Which one, and when?
+
+```text
+Idea is still vague ............ grill me
+Not sure how it should look .... prototype
+Hard decision .................. council opinion
+Clear task, you are away ....... full send
+Bug that comes back ............ diagnose this
+Risky change is finished ....... council
+Normal change is finished ...... nothing: a review always happens
+PR is open ..................... babysit the PR
+Back after a few days .......... catch me up
+Before moving or upgrading ..... check my backups
+Work was slow or annoying ...... retro
+```
+
+You don't have to remember these. When one clearly fits, the coordinator suggests it in one line, for example: "This would be a good moment for `council`." It never starts a command without you.
 
 **Examples**
 

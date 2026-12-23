@@ -50,6 +50,33 @@ You
 | [.agents/skills/](.agents/skills/README.md) | Short commands, such as a council of several models |
 | [tools/t3-quota-mcp](tools/t3-quota-mcp/README.md) | The tool that tells agents how much quota each plan has left |
 
+## My setup
+
+This is what I use. The exact models are in the [routing tables](.agents/routing.md).
+
+| Subscription | Main job |
+|---|---|
+| Claude | Coordinator, hard engineering, reviews |
+| Codex | Coordinator, standard and hard engineering, reviews |
+| Google Antigravity | Coordinator, long tasks, reviews |
+| Mistral Vibe | Small tasks, writing, second opinions |
+| Muse and Grok | Research and second opinions, for public material only |
+
+I start most work with a short command. These are the ones I expect to use most:
+
+| Command | What it does |
+|---|---|
+| "grill me" | Asks me questions until the plan is clear |
+| "council opinion" | One model from every maker answers, and weak answers are removed |
+| "council" | Three models from three makers review a change until they agree |
+| "full send" | Does the whole task up to a PR that I merge |
+| "diagnose this" | Finds the real cause of a bug before changing code |
+
+There are [more skills](.agents/skills/README.md), also for a homelab, containers, Kubernetes,
+OpenTofu, Ansible, CI, backups, and accessibility. Many are adapted from work by Theo Browne, Matt Pocock, Addy Osmani, Lauren Tan,
+Travis McDade, and GitHub. Thank you! The [notices](.agents/skills/LICENSE-third-party.md) list
+every source.
+
 ## Use it
 
 You need [T3 Code](https://github.com/pingdotgg/t3code) and at least two AI

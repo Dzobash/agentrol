@@ -36,6 +36,7 @@ SAFE6 = (ipaddress.IPv6Address("::"), ipaddress.IPv6Address("::1"))
 REAL_SHORT6 = [ipaddress.ip_network(n) for n in ("2000::/3", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8")]
 DOTTED_NUMBERS = re.compile(r"\d+(?:\.\d+)+")
 IPV6_TOKEN = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f:]+(?![0-9A-Za-z])")
+DEVICE_ID = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}(?![0-9A-Fa-f])")
 PNG_CHUNKS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"pHYs", b"sRGB", b"gAMA"}
 KEYS = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY"
@@ -307,6 +308,24 @@ def check_stored(name: str, mode: str, data: bytes) -> list[str]:
     return errors
 
 
+def check_copyable(name: str, text: str) -> list[str]:
+    """Find what stops a shared file from working as a copy in a sister project.
+
+    Their hooks refuse device ids, and some keep copies of the skills in .claude/skills/ instead of links.
+    Only for the current files. Old commits are never copied, and some hold such a port example.
+    """
+    errors, parts = [], PurePosixPath(name).parts
+    if (name == "AGENTS.md" or parts[0] == ".agents") and DEVICE_ID.search(text):
+        errors.append("device id, or a port example that looks like one")
+    if parts[:2] == (".agents", "skills") and len(parts) > 3 and name.endswith(".md"):
+        folder = ROOT.joinpath(".claude", *parts[1:-1])
+        for target in re.findall(r"\]\((\.\./[^)#\s]*)", text):
+            dest = Path(os.path.normpath(folder / target))
+            if not (dest.is_relative_to(ROOT) and dest.exists()):
+                errors.append("link that would break in a copy under .claude/skills/")
+    return errors
+
+
 def files() -> list[Path]:
     out = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     found = []
@@ -339,7 +358,7 @@ def check_working() -> tuple[list[str], str]:
             except OSError:
                 found = check_private(name) + ["file could not be read"]
             else:
-                found = check_stored(name, "100644", data)
+                found = check_stored(name, "100644", data) + check_copyable(name, data.decode("utf-8", "replace"))
                 if name.endswith(".md"):
                     found += check_links(path, data.decode("utf-8", "replace"))
         label = safe_label(name)

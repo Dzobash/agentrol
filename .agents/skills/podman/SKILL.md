@@ -20,7 +20,7 @@ This guide gives no extra permissions. Agents write and check files. Containers 
 | User | Rootless, and a normal user inside the container where the image allows it |
 | Permanent services | Quadlet files, managed by systemd. Compose only for development, or if the owner wants it |
 | Image | Full name and digest: `registry.example.com/app@sha256:…`, with the version in a comment. A pinned image needs a plan for updates |
-| Ports | Only what must be reachable. `127.0.0.1:8080:8080` unless other devices need it. Databases get no port |
+| Ports | Only what must be reachable. `127.0.0.1:18080:8080` unless other devices need it. Databases get no port |
 | Networks | One named network per group of containers that must talk to each other. No host network |
 | Rights | `NoNewPrivileges=true`, `DropCapability=all`, and add back only what the app proves it needs |
 | Files | `ReadOnly=true` where the app supports it, with named volumes for its data |

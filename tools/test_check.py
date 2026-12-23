@@ -206,6 +206,16 @@ class PushTest(RepoTest):
         push = git(self.repo, "push", "origin", "feature")
         self.assertEqual(push.returncode, 0, self.output(push))
 
+    def test_an_old_commit_with_a_port_example_does_not_block_a_new_branch(self):
+        guide = self.repo / ".agents" / "guide.md"
+        guide.parent.mkdir()
+        guide.write_text("use 8080:" + "8080\n")
+        self.assertEqual(self.commit("docs: add a guide").returncode, 0)
+        guide.write_text("use 18080:8080\n")
+        self.assertEqual(self.commit("docs: change the port").returncode, 0)
+        push = git(self.repo, "push", "origin", "main")
+        self.assertEqual(push.returncode, 0, self.output(push))
+
     def test_deleting_a_remote_branch_is_not_checked(self):
         self.start()
         git(self.repo, "switch", "-c", "feature")
@@ -460,6 +470,32 @@ class WorkingTest(RepoTest):
         result = run("python3", "tools/check.py", cwd=self.repo)
         self.assertEqual(result.returncode, 1)
         self.assertIn("IP address", result.stdout)
+
+    def test_a_shared_file_that_other_projects_would_refuse_is_caught(self):
+        guide = self.repo / ".agents" / "guide.md"
+        guide.parent.mkdir()
+        for value in ("127.0.0.1:8080:" + "8080", "-p8080:" + "8080", "1a2b:" + "3C4D", "0003:" + "1A2B:3C4D.0001"):
+            guide.write_text(f"use {value} here\n")
+            result = run("python3", "tools/check.py", cwd=self.repo)
+            self.assertEqual(result.returncode, 1, value)
+            self.assertIn(".agents/guide.md: device id", result.stdout)
+            self.assertNotIn(value, result.stdout)
+        guide.write_text("use 127.0.0.1:18080:8080 or 8080:80 at 12:34:56 on 2001:db8::1\n")
+        (self.repo / "notes.md").write_text("8080:" + "8080 is fine in a file that is not shared\n")
+        result = run("python3", "tools/check.py", cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_a_skill_link_that_breaks_in_a_copy_is_caught(self):
+        skill = self.repo / ".agents" / "skills" / "demo" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        (self.repo / ".agents" / "routing.md").write_text("# Routing\n")
+        skill.write_text("[routing](../../routing.md)\n")
+        result = run("python3", "tools/check.py", cwd=self.repo)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("SKILL.md: link that would break in a copy", result.stdout)
+        skill.write_text("[routing](../../../.agents/routing.md)\n")
+        result = run("python3", "tools/check.py", cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_broken_link_and_missing_heading_never_print_private_values(self):
         (self.repo / "other.md").write_text("# Clean Heading\n")

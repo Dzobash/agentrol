@@ -148,7 +148,7 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 
 ### Guides for a task
 
-Before launching a lead, builder, or reviewer, look the task up here and write the matching [guides](skills/README.md#guides) in the brief. The builder and the reviewer get the same ones.
+Before launching a lead, builder, reviewer, or helper, look the task up here and write the matching [guides](skills/README.md#guides) in the brief. The builder and the reviewer get the same ones.
 
 | The task is about | Guide |
 |---|---|

@@ -7,7 +7,7 @@ description: Finish work that someone else started in a PR, branch, or agent thr
 
 Finish the original goal. Do not defend an implementation only because it already exists.
 
-**Replacing a coordinator is different.** If the owner points to a coordinator handoff file, follow [routing: Coordinator stop](../../routing.md#coordinator-stop) instead of this skill.
+**Replacing a coordinator is different.** If the owner points to a coordinator handoff file, follow [routing: Coordinator stop](../../../.agents/routing.md#coordinator-stop) instead of this skill.
 
 ## Read what is there
 

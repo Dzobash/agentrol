@@ -33,6 +33,14 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - `make copy` copies the shared files into another project and keeps the project's own rules and
   skills. `make copy-try` first runs that project's checks in a temporary copy
   ([ADR 0008](docs/adr/0008-copy-command.md)).
+- A check that refuses new work on a subscription with too little quota left, before the agent's tool
+  call runs. It also covers new tasks for existing threads. `make copy` brings it to other projects
+  ([ADR 0009](docs/adr/0009-quota-check-before-a-start.md)).
 - A list of [known gaps](docs/known-gaps.md).
 - An investigation of a [Kimi subscription](docs/investigations/kimi-subscription.md), with the
   conclusion not to add one now.
+
+### Changed
+
+- The quota gate says what counts as a start, asks for a visible line before each one, and compares
+  the subscriptions again for every review round. Reviewers may start read-only helpers.

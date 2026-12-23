@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -292,6 +293,114 @@ class CopyTest(unittest.TestCase):
                 else:
                     code, out = self.copy("--skills", "links")
                     self.assertEqual(code, 0, out)
+
+    def add_check(self, limit):
+        """The quota check as the master has it: a shared script, and one entry per agent tool (ADR 0009)."""
+        self.put(self.master, ".agents/hooks/quota-start.sh", f"#!/bin/sh\necho {limit}\n")
+        self.put(self.master, ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": f"start{limit}", "hooks": [{"type": "command", "command": "sh", "args": ["x/.agents/hooks/quota-start.sh"]}]}]}}))
+        self.put(self.master, ".agents/hooks.json", json.dumps({"quota-start": {"PreToolUse": [
+            {"matcher": f"start{limit}", "hooks": [{"command": "sh .agents/hooks/quota-start.sh"}]}]}}))
+        self.put(self.master, ".vibe/hooks.toml", f'[[hooks]]\nname = "quota-start"\nmatch = "start{limit}"\n'
+                 'command = "sh .agents/hooks/quota-start.sh"\n')
+        self.save(self.master)
+
+    def test_the_quota_check_joins_the_projects_own_settings(self):
+        own_hook = {"matcher": "Bash", "hooks": [{"type": "command", "command": "ours"}]}
+        self.put(self.project, ".claude/settings.json", json.dumps(
+            {"permissions": {"allow": ["Read"], "deny": []}, "hooks": {"PreToolUse": [own_hook], "Stop": []}}))
+        self.put(self.project, ".vibe/hooks.toml", '# ours\n[[hooks]]\nname = "ours"\ncommand = "ours"\n')
+        self.save(self.project)
+        for limit in (1, 2):  # The second copy replaces the old entry instead of adding another one.
+            self.add_check(limit)
+            self.first_copy("links")
+            claude = json.loads((self.project / ".claude/settings.json").read_text())
+            self.assertEqual(claude["permissions"], {"allow": ["Read"], "deny": []})
+            self.assertEqual(claude["hooks"]["Stop"], [])
+            self.assertEqual([g["matcher"] for g in claude["hooks"]["PreToolUse"]], ["Bash", f"start{limit}"])
+            self.assertEqual(list(json.loads((self.project / ".agents/hooks.json").read_text())), ["quota-start"])
+            vibe = (self.project / ".vibe/hooks.toml").read_text()
+            self.assertEqual([h["name"] for h in tomllib.loads(vibe)["hooks"]], ["ours", "quota-start"])
+            self.assertTrue(vibe.startswith("# ours\n") and f"start{limit}" in vibe)
+            self.assertTrue(os.access(self.project / ".agents/hooks/quota-start.sh", os.R_OK))
+        code, out = self.copy()
+        self.assertEqual((code, git(self.project, "status", "--porcelain").stdout), (0, ""), out)
+
+    def test_the_projects_own_hooks_near_the_quota_check_stay(self):
+        own = {"matcher": "x", "hooks": [{"type": "command", "command": "sh .agents/hooks/quota-start.sh.backup"}]}
+        after = {"quota-start": {"PostToolUse": [{"hooks": [{"command": "ours"}]}]}, "ours": {"PreToolUse": []}}
+        self.put(self.project, ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [own]}}))
+        self.put(self.project, ".agents/hooks.json", json.dumps(after))
+        self.put(self.project, ".vibe/hooks.toml", '[[hooks]]\nname = "quota-start"\ncommand = "ours"\n')
+        self.save(self.project)
+        for limit in (1, 2):
+            self.add_check(limit)
+            self.first_copy("links")
+            claude = json.loads((self.project / ".claude/settings.json").read_text())["hooks"]["PreToolUse"]
+            self.assertEqual((claude[0], len(claude)), (own, 2))
+            gemini = json.loads((self.project / ".agents/hooks.json").read_text())
+            self.assertEqual(gemini["quota-start"]["PostToolUse"], after["quota-start"]["PostToolUse"])
+            self.assertEqual(gemini["quota-start"]["PreToolUse"][0]["matcher"], f"start{limit}")
+            self.assertEqual((len(gemini["quota-start"]["PreToolUse"]), gemini["ours"]), (1, after["ours"]))
+            vibe = tomllib.loads((self.project / ".vibe/hooks.toml").read_text())["hooks"]
+            self.assertEqual([h["command"] for h in vibe], ["ours", "sh .agents/hooks/quota-start.sh"])
+
+    def test_a_linked_hooks_folder_is_never_read(self):
+        self.add_check(1)
+        self.first_copy("links")
+        outside = self.base / "outside"
+        shutil.move(self.project / ".agents/hooks", outside)
+        (self.project / ".agents/hooks").symlink_to(outside)
+        self.save(self.project)
+        self.refused(".agents/hooks is a link")
+
+    def test_a_private_settings_file_stays_private(self):
+        self.add_check(1)
+        path = self.project / ".claude/settings.json"
+        self.put(self.project, ".claude/settings.json", "{}")
+        self.save(self.project)
+        path.chmod(0o600)
+        self.first_copy("links")
+        self.assertIn("quota-start.sh", path.read_text())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_other_line_ends_in_the_vibe_settings(self):
+        name = ".vibe/hooks.toml"
+        for change in (lambda t: t.rstrip("\n"), lambda t: t.replace("\n", "\r\n")):
+            self.setUp()
+            self.add_check(1)
+            self.first_copy("links")
+            path = self.project / name
+            path.write_bytes(change(path.read_text()).encode())
+            self.save(self.project)
+            self.add_check(2)
+            self.first_copy("links")
+            hook, = tomllib.loads(path.read_bytes().decode())["hooks"]
+            self.assertEqual(hook["match"], "start2")
+
+    def test_an_entry_of_the_check_changed_in_the_project_stops_the_copy(self):
+        for name in (".claude/settings.json", ".agents/hooks.json", ".vibe/hooks.toml"):
+            with self.subTest(name):
+                self.setUp()
+                self.add_check(1)
+                self.first_copy("links")
+                self.put(self.project, name, (self.project / name).read_text().replace("start1", "start1|ours"))
+                self.save(self.project)
+                self.add_check(2)
+                self.refused(f"changed the entry of the quota check in {name}")
+
+    def test_settings_that_cannot_be_read_stop_the_copy(self):
+        self.add_check(1)
+        self.put(self.project, ".claude/settings.json", "{ // a comment\n}\n")
+        self.save(self.project)
+        self.refused("cannot add the quota check to .claude/settings.json", "--skills", "links")
+
+    def test_a_check_script_changed_in_the_project_stops_the_copy(self):
+        self.add_check(1)
+        self.first_copy("links")
+        self.put(self.project, ".agents/hooks/quota-start.sh", "exit 0\n")
+        self.save(self.project)
+        self.refused(".agents/hooks/quota-start.sh")
 
     def test_a_missing_project_is_refused(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:

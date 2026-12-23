@@ -18,13 +18,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ".agents/skills/"
 LINKS = ".claude/skills"
 RECORD = SKILLS + "shared.json"
-SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills")
+SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills", ".agents/hooks")
+# Settings of the agent tools belong to the project. Only the entry of the quota check is shared (ADR 0009).
+SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json", ".vibe/hooks.toml")
+CHECK_USE = re.compile(r"\.agents/hooks/quota-start\.sh(?![\w.-])")
 SECTION_9 = re.compile(rb"^## 9\. ", re.M)
 
 
@@ -61,6 +65,8 @@ class Master:
         self.commit = git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
         self.files: dict[str, tuple[bytes, bool]] = {}
         self.known: dict[str, set[str]] = {}
+        listed = git(root, "ls-tree", "-r", "-z", "--name-only", self.commit, "--", *SETTINGS).split(b"\0")
+        self.settings = {n.decode(): git(root, "cat-file", "blob", f"{self.commit}:{n.decode()}") for n in listed if n}
         for entry in git(root, "ls-tree", "-r", "-z", self.commit, "--", *SHARED).split(b"\0"):
             if not entry:
                 continue
@@ -72,13 +78,16 @@ class Master:
             self.known.setdefault(name.decode(), set()).add(sha)
         self.agents, _ = split_agents(self.files.pop("AGENTS.md", (b"", False))[0], "the master copy")
         # rev-list and diff-tree, because the output of "git log" changes with personal Git settings.
-        commits = git(root, "rev-list", "--full-history", self.commit, "--", *SHARED)
+        places = (*SHARED, *SETTINGS)
+        commits = git(root, "rev-list", "--full-history", self.commit, "--", *places)
         history = git(root, "diff-tree", "--stdin", "--no-commit-id", "-r", "-m", "--root", "--raw", "-z", "--no-abbrev",
-                      "--no-renames", "--", *SHARED, data=commits).split(b"\0")
+                      "--no-renames", "--", *places, data=commits).split(b"\0")
         for meta, name in zip(history, history[1:]):
             field = meta.decode(errors="replace").split()
             if len(field) == 5 and field[0].startswith(":") and field[1] in ("100644", "100755"):
                 self.known.setdefault(os.fsdecode(name), set()).add(field[3])
+        # Every version of the settings, which the project owns, so they are not among the shared files.
+        self.versions = {n: [git(root, "cat-file", "blob", sha) for sha in sorted(self.known.pop(n, ()))] for n in SETTINGS}
         self.skills = {n.split("/")[2] for n in self.files if n.startswith(SKILLS) and n.count("/") > 2}
         self.old_skills = {n.split("/")[2] for n in self.known if n.startswith(SKILLS) and n.count("/") > 2}
 
@@ -89,6 +98,70 @@ class Master:
             if found and data[:found.start()] == part:
                 return True
         return False
+
+
+def without(own, shared):
+    """Remove the entries of a shared version, and everything that is empty only because of that.
+    An entry that the project changed is not equal any more, so it stays."""
+    if isinstance(own, dict) and isinstance(shared, dict):
+        kept = {}
+        for key, value in own.items():
+            rest = without(value, shared[key]) if key in shared else value
+            if key not in shared or rest or rest == value:
+                kept[key] = rest
+        return kept
+    if isinstance(own, list) and isinstance(shared, list):
+        return [v for v in own if v not in shared]
+    return own
+
+
+def merge_json(own: dict, shared: dict) -> dict:
+    """Add the shared entries behind the project's own ones."""
+    merged = dict(own)
+    for key, value in shared.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge_json(merged[key], value)
+        elif isinstance(value, list) and isinstance(merged.get(key), list):
+            merged[key] = merged[key] + value
+        elif key not in merged:
+            merged[key] = value
+        elif merged[key] != value:
+            raise ValueError(f"'{key}' has another value")
+    return merged
+
+
+def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[bytes]) -> bytes:
+    """The project's settings with the current quota check instead of an earlier version of it.
+    Its other settings stay as they are."""
+    if own is None:
+        return shared
+    try:
+        if name.endswith(".toml"):
+            text = rest = own.decode()
+            line_end = "\r\n" if "\r\n" in text else "\n"
+            for version in versions:
+                rest = rest.replace(version.decode().strip().replace("\n", line_end), "")
+            hooks = tomllib.loads(rest).get("hooks", [])
+            merged = (rest.rstrip() + 2 * line_end if rest.strip() else "") + shared.decode().replace("\n", line_end)
+            before, after = tomllib.loads(text), tomllib.loads(merged)
+            old = [h for v in versions for h in tomllib.loads(v.decode())["hooks"]]
+            if [h for h in before.pop("hooks", []) if h not in old] != hooks or after.pop("hooks")[:-1] != hooks or before != after:
+                raise ValueError("its hooks cannot be told apart")
+            result = merged.encode()
+        else:
+            data = rest = json.loads(own)
+            if not isinstance(data, dict):
+                raise ValueError("it is not an object")
+            for version in versions:
+                rest = without(rest, json.loads(version))
+            hooks = {k: v for k, v in rest.items() if k != "permissions"}
+            merged = merge_json(rest, json.loads(shared))
+            result = own if merged == data else (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode()
+    except (ValueError, AttributeError, TypeError, KeyError) as error:
+        raise Stop(f"cannot add the quota check to {name}: {error}. Add it by hand first") from error
+    if CHECK_USE.search(json.dumps(hooks)):
+        raise Stop(f"the project changed the entry of the quota check in {name}. Remove that entry first, and move the change to the master copy")
+    return result
 
 
 def files_below(folder: Path) -> list[Path]:
@@ -114,16 +187,17 @@ def check_project(project: Path, root: Path) -> None:
     branch = git(project, "branch", "--show-current").decode().strip()
     if branch in ("", "main", "master"):
         raise Stop(f"the project is on {branch or 'no branch'}. Create a branch first")
-    for name in ("AGENTS.md", ".agents", ".agents/routing.md", ".agents/skills", ".claude", LINKS):
+    folders = sorted({n.split("/")[0] for n in SETTINGS} | {".agents/hooks"})
+    for name in ("AGENTS.md", ".agents/routing.md", ".agents/skills", LINKS, *folders, *SETTINGS):
         if (project / name).is_symlink():
             raise Stop(f"{name} is a link in the project")
-    if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS).strip():
+    if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS, *SETTINGS).strip():
         raise Stop("the project has uncommitted or ignored files in the shared places")
-    for entry in git(project, "ls-files", "-s", "-z", "--", "AGENTS.md", ".agents", ".claude").split(b"\0"):
+    for entry in git(project, "ls-files", "-s", "-z", "--", "AGENTS.md", *folders).split(b"\0"):
         meta, _, name = entry.partition(b"\t")
         place = os.fsdecode(name)
         # A submodule above, at, or below a shared place. Others, such as .claude/other, are fine.
-        if meta.startswith(b"160000 ") and any(f"{s}/".startswith(f"{place}/") or place.startswith(f"{s}/") for s in (*SHARED, LINKS)):
+        if meta.startswith(b"160000 ") and any(f"{s}/".startswith(f"{place}/") or place.startswith(f"{s}/") for s in (*SHARED, LINKS, *SETTINGS)):
             raise Stop(f"{place} is a Git submodule in the project")
 
 
@@ -146,8 +220,7 @@ def check_targets(project: Path, names: list[str]) -> None:
 def find_changes(master: Master, project: Path) -> tuple[list[str], list[Path]]:
     """Return shared files the project changed itself, and old shared files to remove."""
     changed, old = [], []
-    routing = project / ".agents/routing.md"
-    found = [routing] if os.path.lexists(routing) else []
+    found = [p for n in master.known if n != "AGENTS.md" and not n.startswith(SKILLS) and os.path.lexists(p := project / n)]
     for folder in (SKILLS, LINKS + "/"):
         for skill in master.old_skills:
             place = project / folder / skill
@@ -194,11 +267,17 @@ def skills_mode(project: Path, master: Master, wanted: str | None) -> str:
     raise Stop("the project has no shared skills yet. Choose --skills links, or copies if its checks refuse links")
 
 
-def write(path: Path, data: bytes, executable: bool = False) -> None:
+def write(path: Path, data: bytes, mode: int = 0o644) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)  # A new file, so that a hard link to another place is never written through.
+    path.touch(mode=0o600)
     path.write_bytes(data)
-    path.chmod(0o755 if executable else 0o644)
+    path.chmod(mode)
+
+
+def write_own(path: Path, data: bytes) -> None:
+    """Write a file that holds the project's own text, and keep who may read it."""
+    write(path, data, path.stat().st_mode & 0o777 if path.exists() else 0o644)
 
 
 def copy(master: Master, project: Path, wanted: str | None) -> str:
@@ -215,7 +294,10 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
         raise Stop("the project changed shared files itself. Move these changes to the master copy first:\n  " + "\n  ".join(changed))
     mode = skills_mode(project, master, wanted)
     # The skill folders in .claude/skills/ are replaced as a whole. find_changes() has checked their content.
-    check_targets(project, ["AGENTS.md", *master.files, RECORD, LINKS + "/"])
+    check_targets(project, ["AGENTS.md", *master.files, *master.settings, RECORD, LINKS + "/"])
+    settings = {name: merge_settings(name, data, (project / name).read_bytes() if (project / name).exists() else None,
+                                     master.versions[name])
+                for name, data in master.settings.items()}
 
     # From here on, files change.
     for path in old:
@@ -224,9 +306,11 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
             if not {project / SKILLS, project / LINKS} & set(parent.parents) or any(parent.iterdir()):
                 break
             parent.rmdir()
-    write(agents, master.agents + own, os.access(agents, os.X_OK))
+    write_own(agents, master.agents + own)
     for name, (data, executable) in master.files.items():
-        write(project / name, data, executable)
+        write(project / name, data, 0o755 if executable else 0o644)
+    for name, data in settings.items():
+        write_own(project / name, data)
     for skill in sorted(master.skills):
         place = project / LINKS / skill
         if place.is_symlink():

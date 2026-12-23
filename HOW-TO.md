@@ -214,6 +214,7 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 - [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents still use Grok only for public material.
 - [ ] **Old skills:** remove personal copies of the tstack skills. In Claude Code a personal skill wins over the project's skill with the same name, and the old `full-send` merges by itself.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
+- [ ] **Quota check:** it refuses new work on a subscription that is too low. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex and Mistral Vibe, as [this table](.agents/hooks/README.md) shows, in the main folder of every project. Until then these two skip it.
 
 ## Use these files in another project
 
@@ -234,5 +235,6 @@ make copy TO=~/path/to/project
 
 - **The first time,** the project needs an `AGENTS.md`. Copy it by hand once, and rewrite only **Section 9** for that project. Then add `SKILLS=links`, or `SKILLS=copies` if the project's checks refuse links. After that, the command remembers it.
 - **It keeps** the project's Section 9 and its own skills. List those skills in Section 9.
+- **It adds the quota check** to the project's settings for Claude, Codex, Gemini, Mistral Vibe, and Cursor, and keeps the other settings. Trust it there once in Codex and Vibe.
 - **It stops without copying anything** if the project changed a shared file itself. Bring that change here first.
 - **It writes the version** to `.agents/skills/shared.json`, removes shared skills that no longer exist, and never commits. Run the project's checks and get a review as usual.

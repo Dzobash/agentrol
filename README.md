@@ -113,19 +113,20 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 You need [T3 Code](https://github.com/pingdotgg/t3code) and at least two AI
 subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
 
-1. Build the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code.
+1. Install the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code. Without it, the
+   [quota check](.agents/hooks/README.md) refuses every new task.
 2. Make your own copy of this repository, and edit the tables in `.agents/routing.md` so
    they list only the plans you have. That copy is your master.
-3. Copy `AGENTS.md`, `.agents/`, and `.claude/skills/` from it into each project. Rewrite only
-   Section 9 of `AGENTS.md` there.
+3. Copy `AGENTS.md` from it into each project, and rewrite only Section 9 there. `make copy` then
+   brings the rest, as [HOW-TO.md](HOW-TO.md#use-these-files-in-another-project) describes.
 4. Start a thread and follow [HOW-TO.md](HOW-TO.md).
 
 ## Limits
 
 - This is young, and there is no release yet. The routing tables describe one
   person's plans, and the model list needs an update about once a month.
-- The rules are instructions for AI agents. Agents normally follow them, but nothing
-  enforces them technically.
+- The rules are instructions for AI agents. Agents normally follow them, but only the quota limit is
+  enforced technically, and [not in every AI tool](.agents/hooks/README.md).
 - The quota tool reads files that T3 Code and the AI tools keep on your computer.
   An update of those programs can break it. Some plans, such as Mistral, report no quota.
 - Tested on Linux only.

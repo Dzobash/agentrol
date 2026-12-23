@@ -14,3 +14,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0006](0006-more-skills-and-guides.md) | More skills, guides, and suggestions | Accepted |
 | [0007](0007-bigger-councils.md) | Bigger councils with scores and more rounds | Accepted |
 | [0008](0008-copy-command.md) | A command that copies the shared files | Accepted |
+| [0009](0009-quota-check-before-a-start.md) | A check that refuses starts on a low subscription | Accepted |

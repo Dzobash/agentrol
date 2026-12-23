@@ -12,3 +12,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0004](0004-quota-tool-dependencies.md) | Quota tool SQLite dependency | Accepted |
 | [0005](0005-shared-skills.md) | Shared skills based on tstack | Accepted |
 | [0006](0006-more-skills-and-guides.md) | More skills, guides, and suggestions | Accepted |
+| [0007](0007-bigger-councils.md) | Bigger councils with scores and more rounds | Accepted |

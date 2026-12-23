@@ -76,8 +76,8 @@ Say one of these in your message to the coordinator.
 
 | You say | What happens | Where it stops |
 |---|---|---|
-| **"council"** | Opus, Astra, and Neon review a change. The coordinator fixes real problems until they agree, in at most 3 rounds. | Before the push |
-| **"council opinion"** | One model from every AI company answers your question. The coordinator checks the answers, removes weak ones, and gives one recommendation. | After the answer. Nothing is changed |
+| **"council"** | One model from every AI company reviews a change and gives a score out of 10. The coordinator fixes real problems until Opus, Astra, and Neon agree, in at most 5 rounds. | Before the push |
+| **"council opinion"** | One model from every AI company answers your question. The coordinator checks the answers, removes weak ones, and gives one recommendation. For a hard question, say "council opinion, deep": they then discuss it in up to 5 rounds. | After the answer. Nothing is changed |
 | **"sol loop"** | One reviewer checks a change until it is approved. This is Sol, unless an OpenAI model wrote the change. | Before the push |
 | **"full send"** or "do this full stop" | The whole task without you: build, review, push, and PR. | PR is ready. You squash and merge |
 | "file a PR" | Pushes the reviewed branch and opens a draft PR. | Draft PR |
@@ -141,6 +141,8 @@ You don't have to remember these. When one clearly fits, the coordinator suggest
 > full send: fix issue #123.
 
 "small council" asks only the three big models and saves quota. "high" makes them think harder.
+
+For reviews, "council, only the big three" saves quota, "council 9" asks for a score of 9 instead of 8, and "council, up to 7 rounds" changes the limit.
 
 **When you dictate,** prefer "full send". "Full stop" can look like punctuation, so the coordinator may ask what you meant.
 

@@ -73,8 +73,8 @@ These are the ones I expect to use most:
 | I say | What happens |
 |---|---|
 | "grill me" | Asks me questions until the plan is clear |
-| "council opinion" | One model from every available maker answers, and weak answers are removed |
-| "council" | Three strong models from three makers review a change, and it is fixed until they agree, for up to three rounds |
+| "council opinion" | One model from every available maker answers, weak answers are removed, and hard questions get more rounds |
+| "council" | One model from every available maker reviews a change, and it is fixed until the three strongest agree, for up to five rounds |
 | "full send" | Does the whole task up to a PR that I merge |
 | "diagnose this" | Finds the real cause of a bug before changing code |
 

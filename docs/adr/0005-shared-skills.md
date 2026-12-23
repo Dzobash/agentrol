@@ -21,7 +21,7 @@ script, `pr-wait`, was left out because T3 Code already watches PRs.
   listed only there.
 - **Two councils.** `council` reviews and fixes a change with three premium makers.
   `council-opinion` asks one model of every maker once, and removes answers by evidence, not by
-  model size or votes.
+  model size or votes. [ADR 0007](0007-bigger-councils.md) changes the seats and the rounds.
 - **The owner always merges.** "Full send" and "full stop" are one skill that ends with a PR that
   is ready. The owner may allow merging later.
 - The skills keep their original names, and the owner removes the older personal copies.

@@ -135,12 +135,14 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 
 | Council | Seats, one per maker |
 |---|---|
-| Review (`council`) | `opus@high`, `astra@high`, `neon@high` |
+| Review (`council`), core seats | `opus@high`, `astra@high`, `neon@high` |
+| Review (`council`), extra seats | `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `ember@high`, `grok@medium` |
 | Opinion (`council-opinion`) | `opus@medium`, `astra@medium`, `neon@medium`, `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `ember@high`, `grok@medium` |
 
 - **Quota:** check once before each round. Leave out a seat whose plan is blocked, and name it in the report.
-- **Missing review seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The other two have no stand-in. With two seats left, continue only if at least one is from a maker that wrote no part of the change. With one seat, use a normal review.
-- **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. This is the only exception to the limit, and only while no other task runs there.
+- **Missing core seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The other two have no stand-in. With two core seats left, continue only if at least one is from a maker that wrote no part of the change. With one, use a normal review.
+- **Extra seats** have no stand-in, and the council goes on without a missing one. They never give the main review, whatever their verdict.
+- **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. In a review council, the third Vibe seat waits for a free slot. This is the only exception to the limit, and only while no other task runs there.
 - **Full plan:** a seat whose plan has no free slot waits. Launch it as soon as a slot is free, and tell the owner that it is waiting. The round ends when every seat has reported.
 - **Opinion seats are helpers.** Their answers are never a main review.
 
@@ -228,7 +230,7 @@ Also offer a fresh thread after each milestone, or once the thread passes about 
    Report: at most 15 lines. Commit SHA, what changed, review verdict and reviewer, checks run, checks NOT RUN, open decisions. No logs.
    ~~~
 
-6. **Diagnose failures.** Find the likely cause. Retry once if there is a concrete reason it can work, or use one approved stand-in route. A lead's stand-in stays on the reserved plan. After a second failure, stop and report to the coordinator, who needs a stated reason for any further attempt. A provider outage removes all routes on that provider. A quota block removes only that quota target, so one Antigravity pool may still be usable. After three review rounds without `APPROVE`, the lead stops and reports.
+6. **Diagnose failures.** Find the likely cause. Retry once if there is a concrete reason it can work, or use one approved stand-in route. A lead's stand-in stays on the reserved plan. After a second failure, stop and report to the coordinator, who needs a stated reason for any further attempt. A provider outage removes all routes on that provider. A quota block removes only that quota target, so one Antigravity pool may still be usable. After three review rounds without `APPROVE`, the lead stops and reports. A [council](skills/council/SKILL.md) has its own limit.
 7. **Runtime mode:** leave `runtimeMode` at its default unless the owner says otherwise. If a child stalls, check for a pending approval.
 
 ### Sub-agent or separate thread?

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -23,7 +24,8 @@ import (
 const (
 	// maxReadingAgeSec: older numbers say too little about a 5-hour window.
 	maxReadingAgeSec = 60 * 60
-	maxStopRunes     = 500
+	// refreshPauseSec: one refresh task per target in this time, so that it stays one tiny task.
+	refreshPauseSec = 10 * 60
 
 	refreshText = "QUOTA-REFRESH: Reply with OK only. Do nothing else."
 )
@@ -47,7 +49,8 @@ var takeoverTargets = []string{"claude", "codex", "antigravity:gemini", "antigra
 
 var (
 	followUpLine = regexp.MustCompile(`^FOLLOW-UP:[ \t]*(\S[^\r\n]*)`)
-	stopWord     = regexp.MustCompile(`^STOP\b`)
+	stopStart    = regexp.MustCompile(`(?i)^stop\b`)
+	stopMessage  = regexp.MustCompile(`(?i)^stop[.!]*$`)
 )
 
 // workStart is one piece of work that a tool call would start.
@@ -55,7 +58,9 @@ type workStart struct {
 	Provider string
 	Pool     string // only for providers with pools; "" means unknown, so every pool must pass
 	Text     string
+	Extra    bool     // carries more than its text, such as attachments
 	Message  bool     // goes to an existing thread or agent that keeps its context
+	Several  bool     // one of several starts in the same call
 	Later    *float64 // runs once at this time instead of now
 	Problem  string   // why the subscription is unknown
 }
@@ -66,6 +71,7 @@ type startDecision struct {
 	Kind   string // "start", "stop", "follow-up" or "refresh"
 	Reason string // for a refusal
 	Note   string // for the owner, when an exception was used
+	Label  string // what a follow-up says it belongs to: shown to the owner, never logged
 }
 
 // startChecker holds what the check needs from outside, so that tests can replace it.
@@ -73,6 +79,7 @@ type startChecker struct {
 	collect   func(providers []string) (*Report, error)
 	thread    func(id string) (provider, model string, err error)
 	scheduled func(id string) (provider, model string, err error)
+	refresh   func(target string) (minutesAgo int, ok bool) // books the one refresh task
 }
 
 // ---------------------------------------------------------------------------
@@ -83,6 +90,7 @@ type hookCall struct {
 	Tool  string
 	Args  map[string]any
 	Model string // model of the calling agent, if the agent tool sends it
+	Bad   bool   // there are arguments, but they cannot be read
 }
 
 // looseMap accepts an object, or an object written as a JSON string.
@@ -97,6 +105,12 @@ func looseMap(v any) map[string]any {
 	return m
 }
 
+// arguments reads the arguments of a call. bad means that there are some, but unreadable.
+func arguments(v any) (args map[string]any, bad bool) {
+	args = looseMap(v)
+	return args, args == nil && truthy(v)
+}
+
 func parseHookCall(raw []byte) (hookCall, error) {
 	var in any
 	if err := decodeLoose(raw, &in); err != nil {
@@ -108,20 +122,25 @@ func parseHookCall(raw []byte) (hookCall, error) {
 	}
 	call := hookCall{
 		Tool:  strOrEmpty(m["tool_name"]),
-		Args:  looseMap(m["tool_input"]),
 		Model: strOrEmpty(firstTruthy(m, "model", "modelName")),
 	}
+	call.Args, call.Bad = arguments(m["tool_input"])
 	if tc := looseMap(m["toolCall"]); tc != nil { // Antigravity
-		call.Tool, call.Args = strOrEmpty(tc["name"]), looseMap(tc["args"])
+		call.Tool = strOrEmpty(tc["name"])
+		call.Args, call.Bad = arguments(tc["args"])
 	}
 	if call.Tool == "call_mcp_tool" {
-		call.Tool, call.Args = strOrEmpty(call.Args["ToolName"]), looseMap(call.Args["Arguments"])
+		call.Tool = strOrEmpty(call.Args["ToolName"])
+		call.Args, call.Bad = arguments(call.Args["Arguments"])
 	}
 	// T3 Code gives some agent tools a wrapper, tool_call, with the real tool inside.
-	if endsWithTool(call.Tool, "tool_call") {
+	for depth := 0; endsWithTool(call.Tool, "tool_call"); depth++ {
+		if depth == 3 {
+			return hookCall{}, errors.New("the hook input wraps a tool too often")
+		}
 		inner := call.Args
 		call.Tool = strOrEmpty(firstTruthy(inner, "name", "toolName", "tool_name", "tool"))
-		call.Args = looseMap(firstTruthy(inner, "arguments", "args", "input", "tool_input"))
+		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input"))
 	}
 	if call.Tool == "" {
 		return hookCall{}, errors.New("the hook input names no tool")
@@ -194,7 +213,11 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 		return workStart{Provider: own, Pool: poolOf(own, call.Model), Text: text}
 	}
 	// chosen uses the selected provider and model, or the caller's own where nothing is selected.
-	chosen := func(sel map[string]any, text string) workStart {
+	chosen := func(selection any, text string) workStart {
+		sel, bad := arguments(selection)
+		if bad {
+			return workStart{Problem: "the chosen provider and model cannot be read"}
+		}
 		id := strOrEmpty(firstTruthy(sel, "providerInstanceId", "instanceId", "driverKind"))
 		model := strOrEmpty(sel["model"])
 		if id == "" {
@@ -219,8 +242,12 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 		}
 		return s
 	}
+	extra := func(args map[string]any) bool { return truthy(args["attachments"]) || truthy(args["outputSchema"]) }
 	toThread := func(text string) workStart {
 		id := strOrEmpty(a["threadId"])
+		if id == "" && a["threadId"] != nil {
+			return workStart{Problem: "the thread cannot be read"}
+		}
 		if id == "" { // the caller's own thread
 			s := self(text)
 			s.Message = true
@@ -231,14 +258,17 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 	}
 
 	tool := shortToolName(call.Tool)
+	if call.Bad && (slices.Contains(t3StartTools, tool) || ownStartTools[tool] || ownMessageTools[tool] || tool == "RemoteTrigger") {
+		return []workStart{{Problem: "the arguments cannot be read"}}
+	}
 	switch tool {
 	case "delegate_task":
-		return []workStart{chosen(looseMap(a["target"]), strOrEmpty(a["task"]))}
+		return []workStart{chosen(a["target"], strOrEmpty(a["task"]))}
 	case "create_threads":
 		var out []workStart
 		for _, item := range asList(a["threads"]) {
 			t, _ := asMap(item)
-			out = append(out, chosen(looseMap(t["target"]), strOrEmpty(t["prompt"])))
+			out = append(out, chosen(t["target"], strOrEmpty(t["prompt"])))
 		}
 		if out == nil {
 			out = []workStart{{Problem: "the list of new threads cannot be read"}}
@@ -249,20 +279,25 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 		if text == "" && len(asList(a["attachments"])) == 0 {
 			return nil // An idle thread does nothing until a message arrives, and that is checked.
 		}
-		return []workStart{chosen(looseMap(a["modelSelection"]), text)}
+		s := chosen(a["modelSelection"], text)
+		s.Extra = extra(a)
+		return []workStart{s}
 	case "t3_thread_send", "t3_thread_send_attachments":
-		return []workStart{toThread(strOrEmpty(a["message"]))}
+		s := toThread(strOrEmpty(a["message"]))
+		s.Extra = extra(a)
+		return []workStart{s}
 	case "t3_queue":
 		if strOrEmpty(a["action"]) != "edit" {
 			return nil // The queued message was checked when it was sent.
 		}
-		return []workStart{toThread(strOrEmpty(a["text"]))}
+		s := toThread(strOrEmpty(a["text"]))
+		s.Extra = true // The attachments of the queued message stay.
+		return []workStart{s}
 	case "t3_thread_configure":
-		sel := looseMap(a["modelSelection"])
-		if sel == nil {
-			return nil // only reads
+		if !truthy(a["modelSelection"]) {
+			return nil // keeps the subscription
 		}
-		return []workStart{chosen(sel, "")}
+		return []workStart{chosen(a["modelSelection"], "")}
 	case "run_scheduled_task_now":
 		return []workStart{lookup(c.scheduled, strOrEmpty(a["taskId"]), "", false)}
 	case "schedule_task":
@@ -332,12 +367,13 @@ func (c *startChecker) states(providers []string) (map[string]targetState, error
 	out := map[string]targetState{}
 	for _, t := range buildDispatchReport(report, defaultSessionMin, defaultWeeklyMin, true).Targets {
 		s := targetState{target: t, state: "ok"}
-		age := report.Providers.vals[t.Provider].StalenessSeconds
+		age := t.DataAgeSeconds
 		switch {
 		case !t.CanStart: // Also with old data: quota never grows back before the reset.
 			s.state, s.why = "low", strings.Join(t.BlockedBy, "; ")
 		case neverReports[t.Provider]:
-		case t.Quota != "known":
+		// T3 Code leaves out a pool that has not been used yet. The first use brings its data.
+		case t.Quota != "known" || len(t.Windows) == 0:
 			s.state, s.why = "unknown", "there is no quota data"
 		case age == nil:
 			s.state, s.why = "unknown", "the age of the quota data is unknown"
@@ -367,7 +403,7 @@ func (c *startChecker) openTargets(except map[string]bool) ([]string, error) {
 func (c *startChecker) decide(s workStart) startDecision {
 	text := strings.TrimSpace(s.Text)
 	d := startDecision{Kind: "start", Target: targetName(s.Provider, s.Pool)}
-	if s.Message && stopWord.MatchString(text) && len([]rune(text)) <= maxStopRunes {
+	if s.Message && !s.Extra && stopMessage.MatchString(text) {
 		d.Kind, d.Allow = "stop", true
 		return d
 	}
@@ -407,12 +443,21 @@ func (c *startChecker) decide(s workStart) startDecision {
 		d.Allow = true
 		return d
 	case "unknown":
-		if text == refreshText {
+		if text == refreshText && !s.Message && !s.Extra {
+			if s.Several {
+				d.Reason = worst.why + ". Send the refresh text in a call of its own."
+				return d
+			}
+			if minutes, ok := c.refresh(d.Target); !ok {
+				d.Reason = fmt.Sprintf("%s, and it already got a refresh task %d minutes ago. Wait for that one, then check the quota again, or use another subscription.",
+					worst.why, minutes)
+				return d
+			}
 			d.Kind, d.Allow = "refresh", true
 			d.Note = fmt.Sprintf("Quota check: %s gets one tiny task to refresh its quota data.", d.Target)
 			return d
 		}
-		d.Reason = fmt.Sprintf("%s. Send exactly this text to a new agent on it: %q Then check the quota and try again, or use another subscription.",
+		d.Reason = fmt.Sprintf("%s. Send exactly this text to one new agent on it, on a small model: %q Then check the quota and try again, or use another subscription.",
 			worst.why, refreshText)
 		return d
 	}
@@ -432,8 +477,8 @@ func (c *startChecker) decide(s workStart) startDecision {
 	}
 	if m := followUpLine.FindStringSubmatch(text); m != nil && s.Message && len(open) == 0 {
 		d.Kind, d.Allow = "follow-up", true
-		d.Note = fmt.Sprintf("Quota check: %s is too low (%s), and no other subscription is free. Sent as a follow-up to: %s",
-			d.Target, worst.why, firstRunes(m[1], 200))
+		d.Note = fmt.Sprintf("Quota check: %s is too low (%s), and no other subscription is free.", d.Target, worst.why)
+		d.Label = "Sent as a follow-up to: " + firstRunes(m[1], 200)
 		return d
 	}
 	free := "at an unknown time"
@@ -444,11 +489,14 @@ func (c *startChecker) decide(s workStart) startDecision {
 	switch {
 	case len(open) > 0:
 		d.Reason += fmt.Sprintf(" These can start now: %s. Give the work to one that your routing rules allow, or wait and tell the owner.", strings.Join(open, ", "))
-	case s.Message:
+	case s.Message && !stopStart.MatchString(text):
 		d.Reason += " No other subscription is free. Wait and tell the owner. Only if this message belongs to the task that already runs in that thread, " +
 			"start it with \"FOLLOW-UP: <that task>\". A new task or a new PR is never a follow-up."
 	default:
 		d.Reason += " No other subscription is free. Wait and tell the owner."
+	}
+	if s.Message && stopStart.MatchString(text) {
+		d.Reason += " To stop the thread, send only the word STOP."
 	}
 	return d
 }
@@ -484,14 +532,16 @@ func (c *startChecker) check(harness string, raw []byte) (result startDecision, 
 	}
 	result = startDecision{Allow: true, Kind: "none"}
 	var notes []string
-	for _, s := range c.startsOf(call, own) {
+	starts := c.startsOf(call, own)
+	for _, s := range starts {
+		s.Several = len(starts) > 1
 		d := c.decide(s)
 		all = append(all, d)
 		if !d.Allow {
 			return d, all
 		}
 		if d.Note != "" {
-			notes = append(notes, d.Note)
+			notes = append(notes, strings.TrimSpace(d.Note+" "+d.Label))
 		}
 		result = d
 	}
@@ -511,9 +561,12 @@ func openT3State() (*sql.DB, error) {
 	return db, nil
 }
 
+// providerAndModel takes the first name that is set. A name it does not know stays unknown:
+// falling back to an older one would check the wrong subscription.
 func providerAndModel(selection any, fallback ...any) (string, string) {
 	sel := looseMap(selection)
-	return firstProvider(append([]any{sel["instanceId"]}, fallback...)...), strOrEmpty(sel["model"])
+	name := orTruthy(append([]any{sel["instanceId"]}, fallback...)...)
+	return normalizeProviderName(strOrEmpty(name)), strOrEmpty(sel["model"])
 }
 
 // t3Thread returns the subscription that an existing thread uses for its next turn.
@@ -605,7 +658,7 @@ func hookAnswer(harness string, d startDecision) obj {
 }
 
 // logStarts records refusals and used exceptions next to the quota cache, so that the
-// owner can look them up. It never records the text of a task, only a follow-up's label.
+// owner can look them up. It never records the text of a task.
 func logStarts(harness string, now float64, all []startDecision) {
 	path, err := cacheFilePath()
 	if err != nil {
@@ -613,7 +666,7 @@ func logStarts(harness string, now float64, all []startDecision) {
 	}
 	var lines strings.Builder
 	for _, d := range all {
-		if d.Allow && d.Note == "" {
+		if d.Allow && d.Kind != "stop" && d.Note == "" {
 			continue
 		}
 		line, err := json.Marshal(map[string]any{
@@ -636,14 +689,46 @@ func logStarts(harness string, now float64, all []startDecision) {
 	_, _ = f.WriteString(lines.String())
 }
 
+// bookRefresh allows one refresh task per target in refreshPauseSec, also when several
+// agents ask at the same moment. If it cannot keep count, it allows none.
+func bookRefresh(target string, now float64) (minutesAgo int, ok bool) {
+	path, err := cacheFilePath()
+	if err != nil {
+		return 0, false
+	}
+	path = filepath.Join(filepath.Dir(path), "refreshes.json")
+	unlock, err := lockFile(path + ".lock")
+	if err != nil {
+		return 0, false
+	}
+	defer unlock()
+	booked := map[string]float64{}
+	if data, err := os.ReadFile(path); err == nil {
+		if json.Unmarshal(data, &booked) != nil || booked == nil {
+			booked = map[string]float64{} // A damaged file must not block every refresh.
+		}
+	}
+	if ago := now - booked[target]; ago >= 0 && ago < refreshPauseSec {
+		return int(ago / 60), false
+	}
+	booked[target] = now
+	data, err := json.Marshal(booked)
+	if err != nil || os.WriteFile(path, data, 0o600) != nil {
+		return 0, false
+	}
+	return 0, true
+}
+
 // runStartCheck is the --start-check mode. It always exits 0 with an answer, because
 // some agent tools let the call through when a hook fails.
 func runStartCheck(harness string, in io.Reader, out io.Writer, allowLiveProbe bool) int {
 	now := float64(time.Now().UnixNano()) / 1e9
 	c := &startChecker{
-		collect:   func(p []string) (*Report, error) { return collectQuotas(p, allowLiveProbe, nil) },
+		// Never the cached result: the quota may have dropped since the last look.
+		collect:   func(p []string) (*Report, error) { return collectQuotasWithin(p, allowLiveProbe, nil, 0) },
 		thread:    t3Thread,
 		scheduled: t3ScheduledTask,
+		refresh:   func(target string) (int, bool) { return bookRefresh(target, now) },
 	}
 	raw, err := io.ReadAll(io.LimitReader(in, maxContentLength))
 	if err != nil {

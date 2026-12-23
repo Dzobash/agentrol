@@ -118,6 +118,8 @@ type Window struct {
 	WindowDurationMins *int64   `json:"window_duration_mins,omitempty"`
 	// Internal: only present in the on-disk cache, stripped from output.
 	ObservedEpoch *float64 `json:"_observed_epoch,omitempty"`
+	// Age in seconds when the report was made; nil means unknown. Never written.
+	age *int64
 }
 
 type ResetCredits struct {

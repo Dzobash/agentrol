@@ -98,7 +98,7 @@ It never says anything about running tasks. A task started above the threshold i
 | Window missing | counts as full (the pool hasn't been used since its reset) |
 | Window reset time already passed | counts as full (the window has started over) |
 | Antigravity | gated per pool: `antigravity:gemini` and `antigravity:claude-gpt` |
-| No quota data at all (Mistral Vibe, OpenCode) | allowed, listed under `can_start_unknown_quota` (Antigravity: once per pool) |
+| No quota data at all (Mistral Vibe, OpenCode) | listed under `can_start_unknown_quota` (Antigravity: once per pool). Only Mistral Vibe may start like this. The others first need the tiny refresh task of the start check |
 | T3 Code usage-limit lockout | whole provider blocked until the lockout ends |
 
 The numbers are trusted as shown, without a margin for old data. `stale_data` lists providers with at least one
@@ -117,7 +117,7 @@ Compact output (the MCP tool returns it on a single line):
 
 `can_start` is sorted best headroom first. `eligible_again_at` is the latest reset among the blocking
 windows and any T3 Code lockout, or `null` if one of them has no known end. `detail: true` (CLI `--detail`) adds
-per-target windows and the rule text.
+per-target windows, the age of the oldest one (`data_age_seconds`), and the rule text.
 
 The MCP server also sends these rules as `instructions` in its `initialize` reply, so clients that
 support it show them to every agent that has the tools.
@@ -125,10 +125,11 @@ support it show them to every agent that has the tools.
 ### Start check (`--start-check`)
 
 The agent tools run this before a tool call. It reads the call as JSON from stdin, and answers in the format of
-that agent tool. A call that would start work on a target that is blocked, unknown, or whose data is missing or more than 60 minutes
+that agent tool. It reads every source again and never uses the cached result. A call that would start work on a target that is blocked, unknown, or whose data is missing or more than 60 minutes
 old is refused. The thread's subscription comes from `statev2.sqlite`. It always exits 0 with an
 answer, because some agent tools let the call through when a hook fails. Refusals and used
-exceptions go to `starts.log` next to the quota cache, without task texts. See
+exceptions go to `starts.log` next to the quota cache, without task texts. `refreshes.json` there makes
+sure that a target gets only one refresh task in 10 minutes. See
 [ADR 0009](../../docs/adr/0009-quota-check-before-a-start.md) and the [setup](../../.agents/hooks/README.md).
 
 ### Weekly pace
@@ -184,7 +185,7 @@ the framing each request used.
    `codex app-server` (`account/rateLimits/read`) and `muse usage`. There is a 5-second timeout, at least 5 minutes between probes, and a
    15-minute backoff after an error.
 
-The results are cached for 60s in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`
+The results are cached for 60s (except for the dispatch gate over MCP and the start check, which always read again) in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`
 (written via temp file and rename; if writing fails, a warning goes to stderr and the in-memory result is still returned).
 An unreadable existing cache returns an error without overwriting it; a corrupt cache is moved aside to
 `snapshots_v1.json.corrupt` (replacing any older backup) and returns an error once so the next call starts fresh.

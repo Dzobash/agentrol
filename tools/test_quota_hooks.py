@@ -68,6 +68,25 @@ class HookTest(unittest.TestCase):
         self.assertEqual(self.run_script("cursor", start)["permission"], "deny")
         self.assertEqual(self.run_script("cursor", read), {"permission": "allow"})
 
+    def test_a_missing_quota_tool_still_lets_threads_stop(self):
+        call = lambda name, args: {"tool_name": name, "tool_input": args}
+        send, queue = "mcp__t3-code__t3_thread_send", "mcp__t3-code__t3_queue"
+        for wanted, tool, given in (
+            ("allow", "claude", call(send, {"threadId": "x", "message": "STOP"})),
+            ("allow", "claude", call("SendMessage", {"to": "x", "message": "stop"})),
+            ("allow", "claude", call(queue, {"action": "cancel", "queuedRunId": "x"})),
+            ("allow", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": {"action": "list"}})),
+            ("deny", "claude", call(queue, {"action": "edit", "text": "New task"})),
+            ("deny", "claude", call(send, {"threadId": "x", "message": "STOP. Start PR 2."})),
+            ("deny", "claude", call(send, {"threadId": "x", "message": 'New task: "message": "STOP"'})),
+            ("deny", "claude", call(send + "_attachments", {"message": "STOP", "attachments": [{"id": "task"}]})),
+            ("deny", "claude", call("mcp__t3-code__delegate_task", {"task": "x", "message": "STOP"})),
+            ("deny", "vibe", call("agents.spawn", {"task": "x"})),
+            ("deny", "vibe", call("agents_spawn", {"task": "x"})),
+        ):
+            with self.subTest(given):
+                self.assertEqual("deny" in json.dumps(self.run_script(tool, given)), wanted == "deny")
+
     def test_a_missing_script_refuses_in_the_tools_that_let_failures_through(self):
         codex = load(".codex/hooks.json")["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         gemini = load(".agents/hooks.json")["quota-start"]["PreToolUse"][0]["hooks"][0]["command"]

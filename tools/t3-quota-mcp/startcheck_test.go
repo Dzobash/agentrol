@@ -60,8 +60,10 @@ func startWorld(t *testing.T, quota map[string]left) *fixture {
 			('claude-thread', 'claudeAgent', 'claudeAgent', '{"modelSelection":{"instanceId":"claudeAgent","model":"claude-opus-5-6"}}'),
 			('gemini-thread', 'antigravity', 'antigravity', '{"modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon"}}'),
 			('switched-thread', 'claudeAgent', 'claudeAgent', '{"modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol"}}'),
+			('lost-thread', 'claudeAgent', 'claudeAgent', '{"modelSelection":{"instanceId":"brand-new","model":"x"}}'),
 			('odd-thread', 'somebody-else', 'somebody-else', '{}')`,
 		`INSERT INTO scheduled_tasks VALUES
+			('lost', NULL, '{"instanceId":"brand-new","model":"x"}'),
 			('in-thread', 'codex-thread', '{"instanceId":"claudeAgent","model":"claude-opus-5-6"}'),
 			('on-its-own', NULL, '{"instanceId":"codex","model":"gpt-6.2-sol"}')`)
 	db.Close()
@@ -167,15 +169,23 @@ func TestStartCheckNeverInterruptsRunningWork(t *testing.T) {
 			t.Errorf("%s was refused: %s", tool, answer)
 		}
 	}
-	expect(t, false, send("codex-thread", "STOP. The owner changed the plan."))
-	expect(t, false, send("codex-thread", "STOP"))
+	for _, text := range []string{"STOP", "stop", "Stop.", " STOP!\n"} {
+		expect(t, false, send("codex-thread", text))
+	}
 }
 
 func TestStartCheckStopIsNoLoophole(t *testing.T) {
 	startWorld(t, world(left{session: 12, week: 60}))
-	for _, text := range []string{"Please stop and build X", "stop", "STOPPED, now build X", "STOP " + strings.Repeat("and build X ", 60)} {
+	for _, text := range []string{"Please stop and build X", "STOPPED, now build X", "STOP working on PR 1. Start a new PR 2.", "STOP\nBuild X"} {
 		expect(t, true, send("codex-thread", text))
 	}
+	expect(t, true, send("codex-thread", "STOP. The owner changed the plan."), "send only the word STOP")
+	for _, extra := range []m{{"attachments": []any{m{"id": "task"}}}, {"outputSchema": m{"description": "Build X"}}} {
+		extra["threadId"], extra["message"] = "codex-thread", "STOP"
+		expect(t, true, call("t3_thread_send_attachments", extra))
+	}
+	// Attachments of a queued message stay when its text is replaced.
+	expect(t, true, call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": "STOP"}))
 	expect(t, true, call("delegate_task", m{"task": "STOP", "target": m{"providerInstanceId": "codex"}}))
 }
 
@@ -195,15 +205,19 @@ func TestStartCheckFollowUp(t *testing.T) {
 	expect(t, true, call("t3_thread_send", m{"threadId": "codex-thread", "message": followUp, "freshContext": true}))
 	expect(t, false, send("codex-thread", followUp), "systemMessage", "settings page, PR 12")
 
+	expect(t, false, send("codex-thread", "STOP"))
+
 	log, err := os.ReadFile(filepath.Join(f.xdgCache, "t3-quota-mcp", "starts.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(string(log), "\n"); lines != 5 || !strings.Contains(string(log), `"kind":"follow-up"`) {
-		t.Errorf("want 4 refusals and 1 follow-up in the log: %s", log)
+	if lines := strings.Count(string(log), "\n"); lines != 6 || !strings.Contains(string(log), `"kind":"follow-up"`) || !strings.Contains(string(log), `"kind":"stop"`) {
+		t.Errorf("want 4 refusals, 1 follow-up, and 1 stop in the log: %s", log)
 	}
-	if strings.Contains(string(log), "Build X") || strings.Contains(string(log), "two findings") {
-		t.Errorf("the log must not hold task texts: %s", log)
+	for _, text := range []string{"Build X", "two findings", "settings page"} {
+		if strings.Contains(string(log), text) {
+			t.Errorf("the log must not hold task texts: %s", log)
+		}
 	}
 }
 
@@ -219,7 +233,13 @@ func TestStartCheckMissingOrOldData(t *testing.T) {
 			startWorld(t, quota)
 			expect(t, true, refresh("New task"), "QUOTA-REFRESH")
 			expect(t, true, refresh(refreshText+" Then build X."))
+			expect(t, true, send("codex-thread", refreshText)) // An old thread would read all its context again.
+			expect(t, true, call("t3_thread_launch", m{"message": refreshText, "attachments": []any{m{"id": "task"}},
+				"modelSelection": m{"instanceId": "codex", "model": "gpt-6.2-sol"}}))
+			two := []any{m{"prompt": refreshText, "target": m{"providerInstanceId": "codex"}}, m{"prompt": refreshText, "target": m{"providerInstanceId": "codex"}}}
+			expect(t, true, call("create_threads", m{"threads": two}), "a call of its own")
 			expect(t, false, refresh(refreshText), "systemMessage")
+			expect(t, true, refresh(refreshText), "already got a refresh task")
 			expect(t, false, send("codex-thread", "STOP"))
 		})
 	}
@@ -237,6 +257,87 @@ func TestStartCheckMissingOrOldData(t *testing.T) {
 		startWorld(t, world(plenty))
 		expect(t, false, call("delegate_task", m{"task": "x", "target": m{"providerInstanceId": "acpRegistry_mistral_vibe", "model": "zai-glm-5-3"}}))
 	})
+}
+
+// Several agents may ask at the same moment. Only one refresh task may start.
+func TestStartCheckBooksOneRefreshAtATime(t *testing.T) {
+	startWorld(t, world(left{session: 80, week: 80, age: 61}))
+	results := make(chan bool, 8)
+	for range cap(results) {
+		go func() {
+			_, ok := bookRefresh("codex", 1000)
+			results <- ok
+		}()
+	}
+	booked := 0
+	for range cap(results) {
+		if <-results {
+			booked++
+		}
+	}
+	if booked != 1 {
+		t.Errorf("%d refresh tasks were booked, want 1", booked)
+	}
+	if _, ok := bookRefresh("claude", 1000); !ok {
+		t.Error("another target has its own refresh")
+	}
+	if _, ok := bookRefresh("codex", 1000+refreshPauseSec); !ok {
+		t.Error("after the pause a new refresh may start")
+	}
+}
+
+// The quota can drop within the 60 seconds for which the quota tool reuses its last result.
+func TestStartCheckReadsTheQuotaAgainEveryTime(t *testing.T) {
+	f := startWorld(t, world(plenty))
+	expect(t, false, send("codex-thread", "New task"))
+	low := startWorld(t, world(left{session: 13, week: 60}))
+	data, err := os.ReadFile(filepath.Join(low.t3Home, "caches", "codex.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.t3Home, "caches", "codex.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("T3_HOME", f.t3Home)
+	t.Setenv("XDG_CACHE_HOME", f.xdgCache)
+	expect(t, true, send("codex-thread", "New task"), "13%")
+}
+
+// Each pool of one subscription has its own quota, so also its own age.
+func TestStartCheckAgeOfEachPool(t *testing.T) {
+	window := func(id string, percent, age, reset float64) Window {
+		seconds, resets, p := int64(age*60), epochToISO(1e6+reset*60), pyFloat(percent)
+		return Window{ID: id, RemainingPercent: &p, ResetsAt: &resets, age: &seconds}
+	}
+	stateOf := func(windows ...Window) map[string]targetState {
+		snaps := newProviderMap()
+		snaps.Set("antigravity", Snapshot{Provider: "antigravity", Windows: windows})
+		c := &startChecker{collect: func([]string) (*Report, error) {
+			return &Report{GeneratedAt: epochToISO(1e6), Providers: snaps}, nil
+		}}
+		states, err := c.states([]string{"antigravity"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return states
+	}
+	for _, c := range []struct {
+		name           string
+		windows        []Window
+		gemini, hosted string
+	}{
+		{"old data of one pool leaves the other alone", []Window{window("gemini-5h", 80, 1, 60), window("3p-5h", 80, 120, 60)}, "ok", "unknown"},
+		{"a pool without any data is not full", []Window{window("gemini-5h", 80, 1, 60)}, "ok", "unknown"},
+		{"a window that reset and is gone from newer data is unused", []Window{window("gemini-weekly", 80, 1, 600), window("gemini-5h", 5, 400, -100), window("3p-5h", 80, 1, 60)}, "ok", "ok"},
+		{"only old data, although it has reset", []Window{window("gemini-5h", 5, 400, -100), window("3p-5h", 80, 1, 60)}, "unknown", "ok"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := stateOf(c.windows...)
+			if s[gemini].state != c.gemini || s[hosted].state != c.hosted {
+				t.Errorf("gemini %q, want %q; hosted %q, want %q", s[gemini].state, c.gemini, s[hosted].state, c.hosted)
+			}
+		})
+	}
 }
 
 func TestStartCheckCoversEveryWayToStart(t *testing.T) {
@@ -265,6 +366,13 @@ func TestStartCheckCoversEveryWayToStart(t *testing.T) {
 		{"list the queue", call("t3_queue", m{"action": "list", "threadId": "codex-thread"}), false},
 		{"unknown thread", send("no-such-thread", "New task"), true},
 		{"thread with an unknown provider", send("odd-thread", "New task"), true},
+		{"thread that was switched to an unknown provider", send("lost-thread", "New task"), true},
+		{"schedule on an unknown provider", call("run_scheduled_task_now", m{"taskId": "lost"}), true},
+		{"unreadable provider", call("delegate_task", m{"task": "x", "target": "codex"}), true},
+		{"unreadable thread", call("t3_thread_send", m{"threadId": m{}, "message": "New task"}), true},
+		{"unreadable arguments", m{"tool_name": "mcp__t3-code__t3_thread_send", "tool_input": "{broken"}, true},
+		{"unreadable arguments in the wrapper", call("tool_call", m{"name": "t3_thread_send", "arguments": "{broken"}), true},
+		{"wrapper in a wrapper", call("tool_call", m{"name": "tool_call", "arguments": send("codex-thread", "New task")}), true},
 		{"unknown provider", call("delegate_task", m{"task": "x", "target": m{"providerInstanceId": "brand-new"}}), true},
 		{"run a schedule of a codex thread", call("run_scheduled_task_now", m{"taskId": "in-thread"}), true},
 		{"run a schedule on codex", call("run_scheduled_task_now", m{"taskId": "on-its-own"}), true},

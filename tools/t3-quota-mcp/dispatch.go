@@ -67,6 +67,7 @@ type DispatchTarget struct {
 	EligibleAgainAt *string          `json:"eligible_again_at"`
 	WeeklyPace      *pyFloat         `json:"weekly_pace"`
 	Stale           bool             `json:"stale"`
+	DataAgeSeconds  *int64           `json:"data_age_seconds"` // of this target's own windows; nil if unknown
 	Windows         []DispatchWindow `json:"windows"`
 	headroom        float64
 }
@@ -102,12 +103,17 @@ type DispatchReport struct {
 }
 
 const dispatchRule = "Gate for NEW tasks only: never stop or interrupt a running task because of quota. " +
-	"Start new tasks only on targets in can_start or can_start_unknown_quota; both are eligible and " +
-	"your routing order decides. Prefer can_start and more headroom (can_start is sorted best first) " +
+	"Start new tasks only on targets in can_start, or on Mistral Vibe, which never reports quota. " +
+	refreshRule + "Your routing order decides between them. Prefer more headroom (can_start is sorted best first) " +
 	"only between otherwise equal options. Do not start tasks on blocked targets before eligible_again_at. " +
 	paceRule
 
 const lockoutReason = "T3 Code reports a usage-limit lockout for this provider"
+
+// refreshRule says what the start check (startcheck.go) does with missing and old data.
+const refreshRule = "Any other target in can_start_unknown_quota, or with data_age_seconds above 3600 or null " +
+	"(shown with detail), first needs one tiny task that refreshes its data: send a new agent exactly " +
+	"\"" + refreshText + "\" and check again. "
 
 const paceRule = "weekly_pace is weekly % left minus % of the week left, best first: positive means quota " +
 	"would go unused, negative means it runs out before the reset. It never blocks a target."
@@ -252,6 +258,7 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 				CanStart: true, Quota: "known", BlockedBy: []string{}, Stale: snap.Stale,
 				Windows: []DispatchWindow{}, headroom: 100,
 			}
+			t.DataAgeSeconds = dataAge(byPool[pool], now)
 			var blockResets []*string
 			for _, w := range byPool[pool] {
 				kind := windowKind(w)
@@ -321,6 +328,30 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 		out.Targets = targets
 	}
 	return out
+}
+
+// dataAge returns the age of the oldest window, or nil if it is unknown or there is no
+// window. A window that has reset and is missing from a newer reading of the same pool
+// does not count: it is unused since its reset, and would otherwise look old forever.
+func dataAge(windows []Window, now float64) *int64 {
+	var newest, oldest *int64
+	for _, w := range windows {
+		if w.age == nil {
+			return nil
+		}
+		if newest == nil || *w.age < *newest {
+			newest = w.age
+		}
+	}
+	for _, w := range windows {
+		if w.resetPassed(now) && *w.age > *newest {
+			continue
+		}
+		if oldest == nil || *w.age > *oldest {
+			oldest = w.age
+		}
+	}
+	return oldest
 }
 
 // latestReset returns the latest of the given reset times, or nil if any is

@@ -326,6 +326,36 @@ class CopyTest(unittest.TestCase):
         code, out = self.copy()
         self.assertEqual((code, git(self.project, "status", "--porcelain").stdout), (0, ""), out)
 
+    def test_the_projects_own_hooks_near_the_quota_check_stay(self):
+        own = {"matcher": "x", "hooks": [{"type": "command", "command": "sh .agents/hooks/quota-start.sh.backup"}]}
+        after = {"quota-start": {"PostToolUse": [{"hooks": [{"command": "ours"}]}]}, "ours": {"PreToolUse": []}}
+        self.put(self.project, ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [own]}}))
+        self.put(self.project, ".agents/hooks.json", json.dumps(after))
+        self.put(self.project, ".vibe/hooks.toml", '[[hooks]]\nname = "quota-start"\ncommand = "ours"\n')
+        self.save(self.project)
+        for limit in (1, 2):
+            self.add_check(limit)
+            self.first_copy("links")
+            claude = json.loads((self.project / ".claude/settings.json").read_text())["hooks"]["PreToolUse"]
+            self.assertEqual((claude[0], len(claude)), (own, 2))
+            gemini = json.loads((self.project / ".agents/hooks.json").read_text())
+            self.assertEqual(gemini["quota-start"]["PostToolUse"], after["quota-start"]["PostToolUse"])
+            self.assertEqual(gemini["quota-start"]["PreToolUse"][0]["matcher"], f"start{limit}")
+            self.assertEqual((len(gemini["quota-start"]["PreToolUse"]), gemini["ours"]), (1, after["ours"]))
+            vibe = tomllib.loads((self.project / ".vibe/hooks.toml").read_text())["hooks"]
+            self.assertEqual([h["command"] for h in vibe], ["ours", "sh .agents/hooks/quota-start.sh"])
+
+    def test_an_entry_of_the_check_changed_in_the_project_stops_the_copy(self):
+        for name in (".claude/settings.json", ".agents/hooks.json", ".vibe/hooks.toml"):
+            with self.subTest(name):
+                self.setUp()
+                self.add_check(1)
+                self.first_copy("links")
+                self.put(self.project, name, (self.project / name).read_text().replace("start1", "start1|ours"))
+                self.save(self.project)
+                self.add_check(2)
+                self.refused(f"changed the entry of the quota check in {name}")
+
     def test_settings_that_cannot_be_read_stop_the_copy(self):
         self.add_check(1)
         self.put(self.project, ".claude/settings.json", "{ // a comment\n}\n")

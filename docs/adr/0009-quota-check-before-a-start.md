@@ -20,15 +20,22 @@ down, so more text alone does not prevent it.
 - **It is set up in each project,** with one entry per agent tool. The [overview](../../.agents/hooks/README.md)
   lists them, and what has been seen to work.
 - **`make copy` brings it to other projects.** The script is a shared file. In the settings files
-  only the entry of the check is replaced, and the project's other settings stay.
+  only an unchanged earlier entry of the check is replaced. If the project changed that entry, the
+  copy stops. The project's other settings stay.
 - **A follow-up on a low subscription** goes to another subscription. Only if Claude, Codex, and
   both Antigravity pools cannot start either, a message that begins with `FOLLOW-UP:` goes
   through. It is logged and shown. The small plans do not count here, because they may not lead or
   review, and Mistral never reports quota.
-- **A short message that begins with `STOP` always goes through.** Running work is never touched.
-- **Missing data, or data older than 60 minutes, refuses the start.** Only one fixed tiny task may go
-  through, because the owner's experience is that using a subscription refreshes its data. This has not been tested yet. Mistral is always allowed.
-- **If the check itself fails, the start is refused.**
+- **A message with only the word `STOP` always goes through.** Anything else in it could be a new
+  task, so then the normal rule counts. Running work is never touched.
+- **Missing data, or data older than 60 minutes, refuses the start.** Only one fixed tiny task in 10
+  minutes may go through, because the owner's experience is that using a subscription refreshes its
+  data. This has not been tested yet. Each Antigravity pool counts on its own. Mistral is always allowed.
+- **The check reads the quota again every time** instead of reusing the result of the last minute.
+- **The check does not enforce a small model for the tiny task.** The rule asks for one. A list of
+  model names in the tool would go out of date and then block every refresh, while a larger model
+  costs one short answer.
+- **If the check itself fails or takes too long, the start is refused.**
 
 ## Other options
 

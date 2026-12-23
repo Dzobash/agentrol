@@ -112,9 +112,9 @@ func mcpTools() []any {
 // every agent that has these tools.
 const mcpInstructions = "Quota gate for every agent that starts work. Right before each start, " +
 	"call check_dispatch_eligibility. A NEW task for an existing thread is a start too. " +
-	"Only start new tasks on targets listed in can_start or can_start_unknown_quota; both are eligible. " +
+	"Only start new tasks on targets listed in can_start, or on Mistral Vibe, which never reports quota. " + refreshRule +
 	"The gate only filters: your project's own routing order still decides among eligible targets. " +
-	"Prefer can_start, and more headroom (can_start is sorted best first), only between otherwise equal options. " +
+	"Prefer more headroom (can_start is sorted best first) only between otherwise equal options. " +
 	"Never start a task on a blocked target " +
 	"before its eligible_again_at. Never stop or interrupt a task that is already running because of quota: " +
 	"a task started above the threshold is allowed to finish. Antigravity is gated per pool: " +
@@ -346,7 +346,7 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 					*dst = f
 				}
 			}
-			report, err := collectQuotas(providers, allowProbe, nil)
+			report, err := collectQuotasWithin(providers, allowProbe, nil, 0) // read again before every start
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "t3-quota-mcp: %v\n", err)
 				return toolText(req.ID, obj{{"error", mcpCollectError}}, true)

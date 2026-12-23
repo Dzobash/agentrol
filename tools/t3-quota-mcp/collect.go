@@ -87,6 +87,8 @@ func finalizeSnapshot(s Snapshot, now float64) Snapshot {
 			hasUnknownAge = true
 			stale = true
 		} else {
+			age := int64(max(0, now-ep))
+			w.age = &age
 			if !hasOldest || ep < oldestEpoch {
 				oldestEpoch = ep
 				hasOldest = true
@@ -376,6 +378,12 @@ func safeUnavailableNote(reason string) string {
 // collectQuotas gathers snapshots for the requested providers, reusing the
 // flock-protected on-disk cache when fresh (< LocalCacheTTLSec).
 func collectQuotas(providers []string, allowLiveProbe bool, nowOverride *float64) (*Report, error) {
+	return collectQuotasWithin(providers, allowLiveProbe, nowOverride, LocalCacheTTLSec)
+}
+
+// collectQuotasWithin reads every source again when the cached result is ttl seconds
+// old or older. With 0 it always reads again.
+func collectQuotasWithin(providers []string, allowLiveProbe bool, nowOverride *float64, ttl float64) (*Report, error) {
 	now := float64(time.Now().UnixNano()) / 1e9
 	if nowOverride != nil {
 		now = *nowOverride
@@ -446,7 +454,7 @@ func collectQuotas(providers []string, allowLiveProbe bool, nowOverride *float64
 		if ok && snap.FetchedEpoch != nil {
 			fetched = *snap.FetchedEpoch
 		}
-		if !ok || snap.Format != snapshotFormat || now-fetched >= LocalCacheTTLSec {
+		if !ok || snap.Format != snapshotFormat || now-fetched >= ttl {
 			needsRefresh = append(needsRefresh, p)
 		}
 	}

@@ -185,19 +185,19 @@ Before launching a lead, builder, reviewer, or helper, look the task up here and
 
 1. Call the `t3-agent-quotas` tool `check_dispatch_eligibility` with its default limits and `detail: true`. Do not reuse an earlier result. Never use `sleep` or a timer only to recheck.
 2. Compare the plans again as [Choosing a plan](#choosing-a-plan) describes. This includes every review round.
-3. Use only a target in `can_start` or `can_start_unknown_quota`.
+3. Use only a target in `can_start` whose data is at most 60 minutes old (`data_age_seconds`), or Mistral Vibe, which never reports quota. For another target without data or with older data, refresh the data first, as described below.
 4. Write one line that the owner can see: `Start: <task> on <plan> (<n>% of 5 hours, <n>% of the week left), because <reason>. Blocked: <plans, or none>.` A lead puts these lines in its report.
 
 **If the plan is too low,** use another plan that this file allows, or wait and tell the owner when it is free again (`eligible_again_at`, or "unknown" if it is `null`).
 
 - **A follow-up for a thread on that plan** goes to another allowed plan too, with the branch, the SHA, and the open findings in the brief. The old thread then changes nothing more on that branch. Only if no other plan is free, send it to the old thread, with `FOLLOW-UP: <the task that runs there>` as its first line.
-- **To stop a thread,** use T3's own stop, or a short message that starts with `STOP`. That always works.
+- **To stop a thread,** use T3's own stop, or a message with only the word `STOP`. That always works. A reason or anything else in the message can get it refused.
 - **Never stop, pause, or interrupt running work because of quota.**
 
 **The quota check enforces this.** It runs before the tool call, in every agent tool that can do so ([which ones](hooks/README.md)), and refuses a start on a plan that is too low.
 
 - A refusal is final. Do what it says, and never look for another way to start the same work on that plan, such as a shell command.
-- If the data is missing or more than 60 minutes old, it also refuses. Send exactly the text it gives you to a small model on that plan, which refreshes the data. Then check again.
+- **To refresh missing or old data,** send exactly `QUOTA-REFRESH: Reply with OK only. Do nothing else.` to one new agent on that plan, on its smallest model. Then check again. A plan gets one such task in 10 minutes. Until its data is fresh, the check refuses every other start there.
 - It cannot see a new task that an agent does itself, nor a scheduled task when it fires. There the rule counts alone, so the prompt of a scheduled task begins with the quota check.
 - **If the quota tool is missing or fails, start nothing.** Ask the owner to repair it.
 

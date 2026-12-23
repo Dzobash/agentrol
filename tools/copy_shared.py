@@ -28,8 +28,7 @@ RECORD = SKILLS + "shared.json"
 SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills", ".agents/hooks")
 # Settings of the agent tools belong to the project. Only the entry of the quota check is shared (ADR 0009).
 SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json", ".vibe/hooks.toml")
-CHECK_NAME = "quota-start"
-CHECK_SCRIPT = ".agents/hooks/quota-start.sh"
+CHECK_USE = re.compile(r"\.agents/hooks/quota-start\.sh(?![\w.-])")
 SECTION_9 = re.compile(rb"^## 9\. ", re.M)
 
 
@@ -79,13 +78,16 @@ class Master:
             self.known.setdefault(name.decode(), set()).add(sha)
         self.agents, _ = split_agents(self.files.pop("AGENTS.md", (b"", False))[0], "the master copy")
         # rev-list and diff-tree, because the output of "git log" changes with personal Git settings.
-        commits = git(root, "rev-list", "--full-history", self.commit, "--", *SHARED)
+        places = (*SHARED, *SETTINGS)
+        commits = git(root, "rev-list", "--full-history", self.commit, "--", *places)
         history = git(root, "diff-tree", "--stdin", "--no-commit-id", "-r", "-m", "--root", "--raw", "-z", "--no-abbrev",
-                      "--no-renames", "--", *SHARED, data=commits).split(b"\0")
+                      "--no-renames", "--", *places, data=commits).split(b"\0")
         for meta, name in zip(history, history[1:]):
             field = meta.decode(errors="replace").split()
             if len(field) == 5 and field[0].startswith(":") and field[1] in ("100644", "100755"):
                 self.known.setdefault(os.fsdecode(name), set()).add(field[3])
+        # Every version of the settings, which the project owns, so they are not among the shared files.
+        self.versions = {n: [git(root, "cat-file", "blob", sha) for sha in sorted(self.known.pop(n, ()))] for n in SETTINGS}
         self.skills = {n.split("/")[2] for n in self.files if n.startswith(SKILLS) and n.count("/") > 2}
         self.old_skills = {n.split("/")[2] for n in self.known if n.startswith(SKILLS) and n.count("/") > 2}
 
@@ -98,17 +100,19 @@ class Master:
         return False
 
 
-def without_check(value):
-    """Remove the quota check from settings, and every list or group that is empty without it."""
-    if isinstance(value, dict):
-        if any(isinstance(v, str) and CHECK_SCRIPT in v for v in [value.get("command"), *(value.get("args") or [])]):
-            return None
-        kept = {k: without_check(v) for k, v in value.items() if k != CHECK_NAME}
-        return None if any(v is None and value[k] is not None for k, v in kept.items()) else kept
-    if isinstance(value, list):
-        kept = [w for v in value if (w := without_check(v)) is not None or v is None]
-        return None if value and not kept else kept
-    return value
+def without(own, shared):
+    """Remove the entries of a shared version, and everything that is empty only because of that.
+    An entry that the project changed is not equal any more, so it stays."""
+    if isinstance(own, dict) and isinstance(shared, dict):
+        kept = {}
+        for key, value in own.items():
+            rest = without(value, shared[key]) if key in shared else value
+            if key not in shared or rest or rest == value:
+                kept[key] = rest
+        return kept
+    if isinstance(own, list) and isinstance(shared, list):
+        return [v for v in own if v not in shared]
+    return own
 
 
 def merge_json(own: dict, shared: dict) -> dict:
@@ -126,34 +130,37 @@ def merge_json(own: dict, shared: dict) -> dict:
     return merged
 
 
-def merge_settings(name: str, shared: bytes, own: bytes | None) -> bytes:
-    """The project's settings with the current quota check. Its other settings stay as they are."""
+def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[bytes]) -> bytes:
+    """The project's settings with the current quota check instead of an earlier version of it.
+    Its other settings stay as they are."""
     if own is None:
         return shared
     try:
         if name.endswith(".toml"):
-            text = own.decode()
-            blocks = re.split(r"(?m)^(?=[ \t]*\[)", text)
-            rest = "".join(b for b in blocks if not (b.lstrip().startswith("[[hooks]]") and CHECK_SCRIPT in b))
-            merged_text = (rest.rstrip() + "\n\n" if rest.strip() else "") + shared.decode()
-            before, after = tomllib.loads(text), tomllib.loads(merged_text)
-            if [h for h in before.pop("hooks", []) if CHECK_SCRIPT not in h.get("command", "")] != after.pop("hooks")[:-1] or before != after:
+            text = rest = own.decode()
+            for version in versions:
+                rest = rest.replace(version.decode().strip() + "\n", "")
+            hooks = tomllib.loads(rest).get("hooks", [])
+            merged = (rest.rstrip() + "\n\n" if rest.strip() else "") + shared.decode()
+            before, after = tomllib.loads(text), tomllib.loads(merged)
+            old = [h for v in versions for h in tomllib.loads(v.decode())["hooks"]]
+            if [h for h in before.pop("hooks", []) if h not in old] != hooks or after.pop("hooks")[:-1] != hooks or before != after:
                 raise ValueError("its hooks cannot be told apart")
-            return merged_text.encode()
-        data = json.loads(own)
-        if not isinstance(data, dict):
-            raise ValueError("it is not an object")
-        cleaned = {}
-        for key, value in data.items():
-            if key == CHECK_NAME:
-                continue
-            if key == "hooks" and isinstance(value, dict):
-                value = {k: w for k, v in value.items() if (w := without_check(v)) is not None}
-            cleaned[key] = value
-        merged = merge_json(cleaned, json.loads(shared))
-        return own if merged == data else (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode()
-    except (ValueError, AttributeError, TypeError) as error:
+            result = merged.encode()
+        else:
+            data = rest = json.loads(own)
+            if not isinstance(data, dict):
+                raise ValueError("it is not an object")
+            for version in versions:
+                rest = without(rest, json.loads(version))
+            hooks = {k: v for k, v in rest.items() if k != "permissions"}
+            merged = merge_json(rest, json.loads(shared))
+            result = own if merged == data else (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode()
+    except (ValueError, AttributeError, TypeError, KeyError) as error:
         raise Stop(f"cannot add the quota check to {name}: {error}. Add it by hand first") from error
+    if CHECK_USE.search(json.dumps(hooks)):
+        raise Stop(f"the project changed the entry of the quota check in {name}. Remove that entry first, and move the change to the master copy")
+    return result
 
 
 def files_below(folder: Path) -> list[Path]:
@@ -281,7 +288,8 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
     mode = skills_mode(project, master, wanted)
     # The skill folders in .claude/skills/ are replaced as a whole. find_changes() has checked their content.
     check_targets(project, ["AGENTS.md", *master.files, *master.settings, RECORD, LINKS + "/"])
-    settings = {name: merge_settings(name, data, (project / name).read_bytes() if (project / name).exists() else None)
+    settings = {name: merge_settings(name, data, (project / name).read_bytes() if (project / name).exists() else None,
+                                     master.versions[name])
                 for name, data in master.settings.items()}
 
     # From here on, files change.

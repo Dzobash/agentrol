@@ -3,7 +3,8 @@
 Status: Proposed
 
 The owner chose the skills on 2026-12-23 and left the selection for infrastructure work to the
-coordinator. That selection and the rule for guides below still need the owner's OK.
+coordinator. Later that day the owner added OpenTofu, Ansible, Bash, Kubernetes, and homelab. The
+rule for guides below still needs the owner's OK.
 
 ## Context
 
@@ -20,14 +21,15 @@ Checked on 2026-12-23. All sources use the MIT licence. Commits and authors are 
 | addyosmani/agent-skills | accessibility, and the summary for `grill-me` | the rest overlaps with our rules |
 | poteto/how | `how` | its fixed list of old models |
 | obra/superpowers | nothing | it starts skills by itself and brings its own planning and worktree rules |
-| thetechgy/agent-engineering-baseline | Podman, GitHub Actions | Ansible, because no project is known to use it |
+| thetechgy/agent-engineering-baseline | Podman, GitHub Actions, Ansible | the rest does not fit our work |
 | BagelHole/DevOps-Security-Agent-Skills | nothing | it downloads unchecked programs and uses root scripts |
 
 Only text was adapted, plus one Bash script for `wizard`. Nothing is installed.
 
 ## Decision
 
-- Add thirteen skills. `backup-restore` and `incident` are written for this project.
+- Add eighteen skills. `backup-restore`, `incident`, `opentofu`, `bash-scripts`, `kubernetes`, and
+  `homelab` are written for this project.
 - **Commands and guides.** Commands start only when the owner asks. Guides, such as `podman`, only
   explain how to do a kind of work, so agents may open them when the task fits. Guides never give
   permission for anything.
@@ -45,7 +47,7 @@ Only text was adapted, plus one Bash script for `wizard`. Nothing is installed.
 
 ## Consequences
 
-- The descriptions of all 23 skills are loaded in every thread, about 1,100 tokens. Remove skills
+- The descriptions of all 28 skills are loaded in every thread, about 1,400 tokens. Remove skills
   that nobody uses.
 - Agents may forget to suggest a skill, because nothing enforces it.
 - Podman and GitHub change. The guides tell agents to check the official docs.

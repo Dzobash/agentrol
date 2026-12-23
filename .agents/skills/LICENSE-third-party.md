@@ -8,10 +8,10 @@ Some skills here are adapted from the projects below. All of them use the MIT li
 | [mattpocock/skills](https://github.com/mattpocock/skills) | `6634aff` | grill-me, diagnose, wait-what, retro, writing-for-agents, prototype, wizard (with its script) | Copyright (c) 2026 Matt Pocock |
 | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | `702dac3` | accessibility-engineering, the closing summary of grill-me | Copyright (c) 2025 Addy Osmani |
 | [poteto/how](https://github.com/poteto/how) | `b1ef429` | how | Copyright (c) 2026 Lauren Tan |
-| [thetechgy/agent-engineering-baseline](https://github.com/thetechgy/agent-engineering-baseline) | `1e7b3e8` | podman, secure-ci | Copyright (c) 2026 Travis McDade |
+| [thetechgy/agent-engineering-baseline](https://github.com/thetechgy/agent-engineering-baseline) | `1e7b3e8` | podman, secure-ci, ansible | Copyright (c) 2026 Travis McDade |
 | The same project, which includes this part from GitHub | `1e7b3e8` | secure-ci | Copyright GitHub, Inc. |
 
-`council-opinion`, `backup-restore`, and `incident` were written for this project.
+`council-opinion`, `backup-restore`, `incident`, `opentofu`, `bash-scripts`, `kubernetes`, and `homelab` were written for this project.
 
 ## MIT License
 

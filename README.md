@@ -72,8 +72,8 @@ I start most work with a short command. These are the ones I expect to use most:
 | "full send" | Does the whole task up to a PR that I merge |
 | "diagnose this" | Finds the real cause of a bug before changing code |
 
-There are [more skills](.agents/skills/README.md), also for containers, CI, backups, and
-accessibility. Many are adapted from work by Theo Browne, Matt Pocock, Addy Osmani, Lauren Tan,
+There are [more skills](.agents/skills/README.md), also for a homelab, containers, Kubernetes,
+OpenTofu, Ansible, CI, backups, and accessibility. Many are adapted from work by Theo Browne, Matt Pocock, Addy Osmani, Lauren Tan,
 Travis McDade, and GitHub. Thank you! The [notices](.agents/skills/LICENSE-third-party.md) list
 every source.
 

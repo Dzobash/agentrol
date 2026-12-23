@@ -104,6 +104,11 @@ Say one of these in your message to the coordinator.
 | "diagnose this" | A bug that is hard to find, or something that is slow |
 | "check accessibility" | Can everyone use this app or page? |
 | "set this up with Podman" | Services in containers on your own computer or server |
+| "add this to my homelab" | Home server, home network, and remote access |
+| "write this in OpenTofu" | Creating servers and networks from code, also with Terraform |
+| "make a playbook for this" | Setting up computers with Ansible |
+| "check my Kubernetes files" | Clusters, such as k3s |
+| "write a script for this" | Bash scripts that fail safely |
 | "is my CI safe?" | GitHub Actions |
 | "check my backups" | Backups, and testing that they can be restored |
 | "incident" or "it's down" | A service is broken now, or someone may have broken in |

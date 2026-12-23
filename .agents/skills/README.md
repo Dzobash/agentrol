@@ -31,6 +31,11 @@ Ready-made ways of working that the owner starts with a short phrase. [`AGENTS.m
 | [diagnose](diagnose/SKILL.md) | Hard bugs and slowdowns | "diagnose this" |
 | [accessibility-engineering](accessibility-engineering/SKILL.md) | Keyboard, screen reader, contrast | "check accessibility" |
 | [podman](podman/SKILL.md) | Services in rootless containers | "set this up with Podman" |
+| [kubernetes](kubernetes/SKILL.md) | Clusters, k3s, Helm | "check my Kubernetes files" |
+| [homelab](homelab/SKILL.md) | Home server and home network | "add this to my homelab" |
+| [opentofu](opentofu/SKILL.md) | Servers and networks as code, also Terraform | "write this in OpenTofu" |
+| [ansible](ansible/SKILL.md) | Setting up computers automatically | "make a playbook for this" |
+| [bash-scripts](bash-scripts/SKILL.md) | Safe shell scripts | "write a script for this" |
 | [secure-ci](secure-ci/SKILL.md) | GitHub Actions | "is my CI safe?" |
 | [backup-restore](backup-restore/SKILL.md) | Backups that can really be restored | "check my backups" |
 | [incident](incident/SKILL.md) | Service down, or a break-in | "incident", "it's down" |

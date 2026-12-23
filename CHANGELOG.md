@@ -13,9 +13,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - Ten shared skills in `.agents/skills/`, adapted from tstack: a review council of three
   makers, a new opinion council of all makers, and "full send" up to a PR that is ready for
   the owner to merge ([ADR 0005](docs/adr/0005-shared-skills.md)).
-- Thirteen more skills: `grill-me`, `prototype`, `wizard`, `how`, `wait-what`, and `retro`, and
-  guides for hard bugs, accessibility, Podman, GitHub Actions, backups, incidents, and writing
-  rules for agents. The coordinator may suggest a fitting command in one line
+- Eighteen more skills: `grill-me`, `prototype`, `wizard`, `how`, `wait-what`, and `retro`, and
+  guides for hard bugs, accessibility, homelabs, Podman, Kubernetes, OpenTofu, Ansible, Bash,
+  GitHub Actions, backups, incidents, and writing rules for agents. The coordinator may suggest a fitting command in one line
   ([ADR 0006](docs/adr/0006-more-skills-and-guides.md)).
 - The quota tool `t3-quota-mcp`, with weekly pace, Muse usage, and limits that are
   remembered when a source stops answering.

@@ -41,7 +41,7 @@ type routeEvent struct {
 	Build    string    `json:"build"`
 	Policy   string    `json:"policy"`
 
-	// Only on the first event of a call whose agent tool sends an ID.
+	// Only on the first event of a call that callKey can tell apart.
 	Call   string         `json:"call,omitempty"`
 	Answer *startDecision `json:"answer,omitempty"`
 }
@@ -167,15 +167,15 @@ func threadKey(id, plan string) string {
 	return fmt.Sprintf("%.12x", sha256.Sum256([]byte(id+"\x00"+plan)))
 }
 
-// callKey is the same for every hook entry that sees the same tool call. Without an ID it is
-// empty, because two starts with the same text can be two real starts. Cursor documents the ID as
-// tool_use_id: https://cursor.com/docs/hooks#pretooluse
+// callKey is the same for every hook entry that sees the same tool call. Without both IDs it is
+// empty, because two starts with the same text can be two real starts. Cursor documents them as
+// tool_use_id and conversation_id: https://cursor.com/docs/hooks#pretooluse and #common-schema
 func callKey(harness, tool string, c hookCall) string {
 	args, err := json.Marshal(c.Args)
-	if c.ID == "" || err != nil {
+	if c.ID == "" || c.Chat == "" || err != nil {
 		return ""
 	}
-	return threadKey(c.ID, harness+"\x00"+tool+"\x00"+string(args))
+	return threadKey(c.ID, c.Chat+"\x00"+harness+"\x00"+tool+"\x00"+string(args))
 }
 
 // answered returns the decision that another hook entry already got for this very call. Cursor

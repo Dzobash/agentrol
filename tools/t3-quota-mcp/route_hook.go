@@ -158,7 +158,8 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		return
 	case native || promote || w.Message && !strings.HasPrefix(w.Text, "JOB:"):
 		e.Kind, e.Reason = "message", "Existing work."
-		active := a.active && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
+		queued := call.Args["mode"] == "queue" || tool == "t3_queue" // An edited message is still a queued one.
+		active := a.active && !queued && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
 		follow := followUpLine.MatchString(w.Text)
 		if !native && !promote && (a.last != plan || !active && !follow) {
 			e.Reason = "Use JOB for new or switched threads. For existing work on the same plan use FOLLOW-UP: <task>."
@@ -168,6 +169,9 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		e.Allowed = q != "low" || follow && !open
 		if !e.Allowed {
 			e.Reason = "Too little quota. Use another eligible plan or wait."
+		} else if q == "low" { // The exception of ADR 0009. The owner sees it, without the text of the task.
+			e.Reason = "Low-quota exception for a follow-up: " + plan + " is too low, and no other plan is free."
+			a.note = e.Reason
 		}
 		return
 	case ownStartTools[tool] || tool == "RemoteTrigger":

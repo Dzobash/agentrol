@@ -87,7 +87,7 @@ Owner
 - **Task lead:** owns one task and one branch until a review says `APPROVE`. It normally builds the change itself, so it already knows the code when fixes are needed. It [starts its own reviewer](#starting-a-job).
 - **Builder:** writes one bounded part, such as tests or a small fix, in the lead's worktree. The lead edits nothing while the builder runs, then checks the result and commits it with the builder's trailer. One builder at a time.
 - **Reviewer and helper:** read-only, one job each.
-- **Depth limit:** builders and helpers never start agents. A reviewer may start read-only helpers for its own review. It checks their results itself and gives one verdict. [Section 6](#6-hard-rules) applies to them too.
+- **Depth limit:** builders and helpers never start agents. A reviewer may start read-only helpers for its own review, each with its own JOB line, and works without one that is refused. It checks their results itself and gives one verdict. [Section 6](#6-hard-rules) applies to them too.
 
 Every change has a lead and a review. Read-only work needs only a helper.
 
@@ -107,7 +107,7 @@ Every change has a lead and a review. Read-only work needs only a helper.
    - `authors` names the makers of all models that wrote part of the change, or `none` if only a person did. For `security-verify` it names the makers that searched. Give `base` and `head` for every review of a commit: from them the tool adds missing makers and raises the risk itself.
    - State what is true, and never change it to get another route.
 2. **Get the route.** Call `choose_route` with this line and your own quota target as `caller`. Or start with any route from the row: if it is the wrong one, the refusal names the right one.
-3. **Start** with `delegate_task` and exactly the given provider, model, and option. Built-in sub-agents are refused, except Claude's page reader `web-fetch`, so exploration and research are `delegate_task` jobs too.
+3. **Start** with `delegate_task` and exactly the given provider, model, and option. Any route that the tool lists for the chosen plan is fine. Built-in sub-agents are refused, except Claude's page reader `web-fetch`, so exploration and research are `delegate_task` jobs too.
 
 **A check runs before every start** ([in these tools](hooks/README.md)). After a refusal, nothing has started. The first row that fits counts:
 
@@ -119,9 +119,11 @@ Every change has a lead and a review. Read-only work needs only a helper.
 | A plan is full or too low, or no route is left | Coordinator: tell the owner what waits and until when, and try again when a child finishes. Lead: [report back](#when-a-lead-cannot-go-on) |
 | The tool is missing, failed, or timed out | Try once more. Then start nothing, and ask the owner to repair it |
 
-A refusal is final. Never look for a way around it, such as a shell command. Only the owner may run `t3-quota-mcp override <plan>`, which prefers that plan for one start. Ask for it when a provider is down, or the owner wants another plan.
+A refusal is final. Never look for a way around it, such as a shell command. Only the owner may run `t3-quota-mcp override <plan>`, which prefers that plan for one start. Ask for it if the owner wants another plan.
 
-**The tool cannot see** a task that you do yourself, a provider that is down, or whether a JOB or `FOLLOW-UP:` line is true. It refuses schedules and starts on another machine: ask the owner.
+**A provider is down although its quota looks fine:** try once more at most, then report it, and the owner decides.
+
+**The tool cannot see** a task that you do yourself, or whether a JOB or `FOLLOW-UP:` line is true. It refuses schedules and starts on another machine: ask the owner.
 
 ### Existing threads
 

@@ -13,7 +13,7 @@ The owner's request approves these launches and the local fix commits. Run this 
 
 1. Set the risk level under `AGENTS.md` Section 7.
 2. **The quota tool picks the reviewer,** Sol or another model, for `JOB: review; risk=<risk>; authors=<makers>; base=<sha>; head=<sha>`. Follow [routing: Starting a job](../../../.agents/routing.md#starting-a-job), and say which model reviews.
-3. If the owner names a model, start with that one. If the tool refuses it, give the reason and ask.
+3. If the owner names a model, start with that one. If the tool refuses it, give the reason. The owner then decides: take the tool's choice, or run the owner-only `t3-quota-mcp override <plan>`. That works only if the model is in the row for this review.
 
 Critical and security changes also need the second opinion from Section 7, a `JOB: second`.
 

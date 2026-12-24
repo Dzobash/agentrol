@@ -139,7 +139,7 @@ sure that a target gets only one refresh task in 10 minutes. See
 `--start-check TOOL --route` also chooses plan and model, on Unix
 ([ADR 0011](../../docs/adr/0011-the-program-chooses-the-route.md)). The [shared hook](../../.agents/hooks/README.md) uses it since
 [ADR 0013](../../docs/adr/0013-route-check-switched-on.md). It has an eight-second deadline. If two hook entries send the same tool call
-with the same ID within 30 seconds, the second gets the first answer again, and nothing is booked twice.
+of the same conversation, both with their IDs, within 30 seconds, the second gets the first answer again, and nothing is booked twice.
 
 Preview with `choose_route` using `{"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}`.
 Put the same JOB line first in the task. Use a returned `providerInstanceId` (`instanceId` in `modelSelection`),

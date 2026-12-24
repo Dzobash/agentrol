@@ -14,9 +14,9 @@ decided and booked twice, and the second check could refuse what the first had a
 
 - **On.** The shared hook runs with `--route`. A quota tool that does not know this option counts as missing, so every
   start is refused.
-- **One decision for each call.** The tool stores a digest of the call's ID, tool, and arguments with its answer. A
+- **One decision for each call.** The tool stores a digest of the call's ID, conversation, tool, and arguments with its answer. A
   second hook entry with the same digest gets that answer again for 30 seconds, without a booking. Both entries do the
-  full check, and neither counts on the other. Without an ID each decides alone. Claude's entry is
+  full check, and neither counts on the other. Without both IDs each decides alone. Claude's entry is
   recognised as run by Cursor from the field `cursor_version` at the top of the input, which arguments cannot reach.
   Its answer keeps Claude's format, which both tools read.
 - **Own plan.** The caller's plan also joins the first group if its pace is more than 10 points above the best other plan

@@ -121,6 +121,19 @@ func TestRouteCursorRunsTwoEntries(t *testing.T) {
 	booked(2)
 	checkRoute(t, "claude", cursor(solJob(leadLine), ""), true, "full")
 
+	// The same call ID in another conversation is another call. Without a conversation, each entry decides alone.
+	routeWorld(t, map[string]left{"codex": plenty})
+	other = cursor(solJob(leadLine), "1")
+	other["conversation_id"] = "y"
+	checkRoute(t, "cursor", first, false)
+	checkRoute(t, "cursor", other, false)
+	booked(2)
+	routeWorld(t, map[string]left{"codex": plenty})
+	delete(other, "conversation_id")
+	checkRoute(t, "cursor", other, false)
+	checkRoute(t, "claude", other, false)
+	booked(2)
+
 	// A project with only one of the two files: each entry decides alone, and as Cursor.
 	for _, tool := range []string{"cursor", "claude"} {
 		routeWorld(t, map[string]left{"codex": plenty})
@@ -133,6 +146,36 @@ func TestRouteCursorRunsTwoEntries(t *testing.T) {
 	checkRoute(t, "claude", cursor(page, "1"), true, "hookSpecificOutput", "delegate_task")
 	page["tool_input"].(m)["cursor_version"] = "9.9.9" // Only the agent tool can write the field at the top.
 	checkRoute(t, "claude", page, false)
+}
+
+// ADR 0009: a follow-up on a low plan passes only if no other plan is free, and the owner sees that.
+func TestRouteLowQuotaExceptionIsShown(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": {10, 60, 0}})
+	runs(t, doneRun)
+	args := send("codex-thread", "FOLLOW-UP: secret-task")["tool_input"]
+	const notice = "codex is too low, and no other plan is free"
+	for tool, input := range map[string]m{
+		"claude":      {"tool_name": "mcp__t3-code__t3_thread_send", "tool_input": args},
+		"codex":       {"tool_name": "mcp__t3_code__t3_thread_send", "tool_input": args},
+		"vibe":        {"tool_name": "mcp_t3_code.t3_thread_send", "tool_input": args},
+		"cursor":      {"tool_name": "MCP:t3_thread_send", "tool_input": args, "tool_use_id": "1", "conversation_id": "x"},
+		"antigravity": {"toolCall": m{"name": "mcp_t3-code_t3_thread_send", "args": args}},
+	} {
+		checkRoute(t, tool, input, false, notice)
+	}
+	grok := m{"toolName": "t3-code__t3_thread_send", "toolInput": args}
+	if out, err := routeProcess("grok", grok).Output(); err != nil || strings.TrimSpace(string(out)) != "{}" {
+		t.Errorf("Grok approval must be {}, got %s (%v)", out, err)
+	}
+	log, err := os.ReadFile(routeLog())
+	if err != nil || bytes.Count(log, []byte(`"reason":"Low-quota exception`)) != 6 || bytes.Contains(log, []byte("secret-task")) {
+		t.Errorf("log: %s (%v)", log, err)
+	}
+	routeWorld(t, world(plenty))
+	runs(t, doneRun)
+	if out, err := routeProcess("claude", send("codex-thread", "FOLLOW-UP: fix")).Output(); err != nil || strings.TrimSpace(string(out)) != "{}" {
+		t.Errorf("notice without an exception: %s (%v)", out, err)
+	}
 }
 
 // The real script with a real program, for the input of all six agent tools.
@@ -371,6 +414,19 @@ func TestRouteRefresh(t *testing.T) {
 func TestRouteQueueTarget(t *testing.T) {
 	routeWorld(t, world(plenty))
 	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "text": leadLine}), true, "threadId")
+	// A changed queued message follows the rule for a queued one, also while the thread is working.
+	routeWorld(t, map[string]left{"codex": plenty})
+	runs(t, `INSERT INTO orchestration_v2_projection_runs VALUES ('codex-thread',unixepoch()-60,NULL,'','codex','running',NULL)`)
+	edit := func(text string) m {
+		return call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": text})
+	}
+	checkRoute(t, "claude", send("codex-thread", "report"), false)
+	checkRoute(t, "claude", edit("new task"), true, "JOB", "FOLLOW-UP")
+	checkRoute(t, "claude", edit("FOLLOW-UP: fix"), false)
+	checkRoute(t, "claude", edit(leadLine), false)
+	for _, action := range []string{"list", "cancel", "reorder"} {
+		checkRoute(t, "claude", call("t3_queue", m{"action": action, "threadId": "codex-thread"}), false)
+	}
 }
 
 func TestRouteToolRules(t *testing.T) {

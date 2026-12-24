@@ -164,7 +164,9 @@ For reviews, "council, only the big three" saves quota, "council 9" asks for a s
 
 **Use sub-agents by default.** You can still open one from its link to see what it is doing. For a separate thread, say:
 
-> Start a separate thread for the settings redesign on Gemini Neon, in its own worktree. I will steer it myself.
+> Start a separate thread for the settings redesign, in its own worktree. I will steer it myself.
+
+The quota tool chooses the model there too. If you want a certain one, start the thread yourself.
 
 You can also keep **one coordinator per project**, each on a different plan. Avoid two coordinators in the same project, because they would edit the same files.
 

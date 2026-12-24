@@ -166,7 +166,12 @@ func parseHookCall(raw []byte) (hookCall, error) {
 				}
 			}
 		}
-		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input", "toolInput"))
+		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input", "toolInput", "parameters", "params"))
+		if call.Args == nil { // The arguments may be in a field with an unknown name.
+			for _, value := range inner {
+				call.Bad = call.Bad || looseMap(value) != nil
+			}
+		}
 	}
 	if call.Tool == "" {
 		return hookCall{}, errors.New("the hook input names no tool")

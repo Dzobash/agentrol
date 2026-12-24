@@ -8,8 +8,11 @@
 tool=$1
 input=$(cat)
 
+# The call without blanks, and without line breaks around the word STOP. In JSON, a quote inside a text is
+# escaped, so '"x":' is always a field.
+raw=$(printf '%s' "$input" | tr -d ' \t\r\n' | sed -E 's/"(\\[nrt])*([Ss][Tt][Oo][Pp][.!]?)(\\[nrt])*"/"\2"/g')
+
 # Grok can also run the Claude entry. Claude always writes hook_event_name, and Grok writes hookEventName.
-raw=$(printf '%s' "$input" | tr -d ' \t\r\n') # In JSON, a quote inside a text is escaped, so '"x":' is always a field.
 case $tool$raw in
   *'"hook_event_name":'*) ;;
   claude*'"hookEventName":'*) tool=grok ;;
@@ -47,7 +50,7 @@ esac
 if [ "$tool" = grok ]; then
   # Grok does not document its tools. So a call passes only if its name does not look like a start.
   # What is inside a wrapper cannot be read reliably here, so every wrapped call is refused.
-  names=$(printf '%s' "$raw" | grep -oE '"toolName":"[^"]*"')
+  names=$(printf '%s' "$raw" | grep -oE '"toolName":"[^"]+"')
   [ -n "$names" ] || names='"toolName":"use_tool"'
   names=$(printf '%s\n' "$names" | sed 's/^"[^"]*":"/_/; s/"$/_/; s/\([a-z]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]')
 
@@ -69,7 +72,7 @@ if [ "$tool" = grok ]; then
   if ! printf '%s\n' "$starts" | grep -qvE '(t3_thread_send|message|send_input)_$'; then
     rest=$(printf '%s' "$raw" | sed -E 's/"(message|input|text|prompt)":"[Ss][Tt][Oo][Pp][.!]?"//')
     case $rest in
-      *'"message":'*|*'"input":'*|*'"text":'*|*'"prompt":'*|*'"task":'*|*'"attachments":'*|*'"outputSchema":'*) ;;
+      *'"message":'*|*'"Message":'*|*'"input":'*|*'"text":'*|*'"prompt":'*|*'"task":'*|*'"attachments":'*|*'"outputSchema":'*) ;;
       "$raw") ;; # no STOP
       *) allow ;;
     esac

@@ -110,6 +110,8 @@ class HookTest(unittest.TestCase):
         for wanted, tool, given in (
             ("allow", "claude", call(send, {"threadId": "x", "message": "STOP"})),
             ("allow", "claude", call("SendMessage", {"to": "x", "message": "stop"})),
+            ("allow", "claude", call(send, {"threadId": "x", "message": "STOP\n"})),
+            ("deny", "claude", call(send, {"threadId": "x", "message": "STOP\nNew task"})),
             ("allow", "claude", call(queue, {"action": "cancel", "queuedRunId": "x"})),
             ("allow", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": {"action": "list"}})),
             ("allow", "antigravity", {"toolCall": {"name": "send_message", "args": {"Recipient": "x", "Message": "STOP"}}}),
@@ -128,6 +130,9 @@ class HookTest(unittest.TestCase):
             ("allow", "grok", {"toolName": "chat__send_message", "toolInput": {"message": "x"}}),
             ("allow", "grok", {"toolName": "send_subagent_message", "toolInput": {"text": "STOP"}}),
             ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP the old work and start PR 2"}}),
+            ("allow", "grok", {"toolName": "t3-code__t3_thread_send", "toolInput": {"threadId": "x", "message": " STOP\n"}}),
+            ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP", "Message": "New task"}}),
+            ("deny", "grok", {"toolName": "", "toolInput": {"prompt": "x"}}),
             ("deny", "grok", {"toolName": "spawn", "toolInput": {"text": "x"}}),
             ("deny", "grok", {"toolName": "SendInput", "toolInput": {"id": "x", "input": "New task"}}),
             ("deny", "grok", {"toolName": "send_input", "toolInput": {"id": "x", "input": '{"message":"STOP"} Now do this'}}),

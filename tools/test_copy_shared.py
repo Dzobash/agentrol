@@ -377,10 +377,12 @@ class CopyTest(unittest.TestCase):
                 self.setUp()
                 self.put(self.project, ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"command": command, "args": ["x"]}]}]}}))
                 self.save(self.project)
-                if stops:
-                    self.refused("only a shell", "--skills", "links")
-                else:
-                    self.first_copy("links")
+                self.refused("only a shell", "--skills", "links") if stops else self.first_copy("links")
+            with self.subTest(command, file="toml"):
+                self.setUp()
+                self.put(self.project, ".vibe/hooks.toml", f'[[hooks]]\nname = "ours"\ncommand = "{command}"\n')
+                self.save(self.project)
+                self.refused("only a shell", "--skills", "links") if stops else self.first_copy("links")
 
     def test_a_linked_hooks_folder_is_never_read(self):
         self.add_check(1)

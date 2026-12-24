@@ -311,9 +311,9 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
                                      master.versions[name])
                 for name, data in master.settings.items()}
     for name in SETTINGS:  # An old version of the master copy may not have all of these files.
-        data = settings.get(name) or ((project / name).read_bytes() if (project / name).is_file() else b"{}")
+        data = settings.get(name) or ((project / name).read_bytes() if (project / name).is_file() else b"")
         try:
-            unsafe = name.endswith(".json") and has_bare_shell(json.loads(data))
+            unsafe = data and has_bare_shell(tomllib.loads(data.decode()) if name.endswith(".toml") else json.loads(data))
         except ValueError as error:
             raise Stop(f"cannot read {name}: {error}") from error
         if unsafe:

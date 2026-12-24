@@ -50,7 +50,7 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 		"JOB: build; risk=normal; scope=approved:m5-flash":   4,
 		"JOB: build; risk=normal; scope=approved:m5-nano":    3,
 		"JOB: build; risk=critical":                          0,
-		"JOB: review; risk=normal; authors=Anthropic":        0,
+		"JOB: review; risk=normal; authors=Anthropic":        1,
 		"JOB: second; risk=critical; authors=Mistral":        2,
 		"JOB: opinion; risk=normal; seat=grok":               0,
 		"JOB: opinion; risk=normal; seat=grok; scope=public": 1,
@@ -84,6 +84,10 @@ func TestRouteReviewEvidence(t *testing.T) {
 		"AGENTS.md": "high", ".agents/routing.md": "high", ".github/workflows/test.yml": "high",
 		".grok/a": "high", ".cursor/b": "high", "permissions.go": "high", ".agents/hooks/quota-start.sh": "critical", "tools/check.py": "critical",
 		"tools/t3-quota-mcp/main.go": "critical", "docs/file.md": "low",
+		".githooks/pre-commit": "critical", ".claude/settings.json": "critical", ".codex/hooks.json": "critical",
+		".agents/hooks.json": "critical", ".vibe/hooks.toml": "critical", ".cursor/hooks.json": "critical",
+		".grok/hooks/quota-start.json": "critical", "docs/webhook.md": "low", "quota.txt": "low",
+		"docs/privacy.md": "low", "scanner_test.go": "low",
 	} {
 		j := job{kind: "review", risk: "low", authors: []string{"Google"}}
 		evidence := applyEvidence(&j, policy.Models["astra"].Trailer+"\n"+policy.Models["hosted-opus"].Trailer, path+"\x00")
@@ -106,7 +110,8 @@ func TestRouteBooking(t *testing.T) {
 	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs VALUES
 		('codex-thread',unixepoch()-90,NULL,'','codex','running',NULL),
 		('claude-thread',datetime('now','-8 days'),NULL,'claudeAgent','','running',NULL),
-		('codex-thread',unixepoch()*1000,NULL,'','codex','running',NULL)`)
+		('codex-thread',unixepoch()-1,NULL,'','codex','running',NULL),
+		('codex-thread',unixepoch()*1000,NULL,'','codex','queued',NULL)`)
 	now := time.Now().UTC()
 	for _, at := range []time.Time{now, now.Add(reservation)} {
 		a, err := loadActivity(at, "vibe", "codex-thread")
@@ -160,5 +165,64 @@ func TestRouteVersionsAndTimeout(t *testing.T) {
 	}
 	if _, err := os.Stat(routeLog()); !os.IsNotExist(err) {
 		t.Fatal("timeout wrote without lock")
+	}
+}
+
+func TestRouteRiskAndOpinion(t *testing.T) {
+	s := routeState{own: "cursor", quota: map[string]targetState{}, running: map[string]int{}}
+	for plan := range policy.Limits {
+		s.quota[plan] = targetState{state: "ok"}
+	}
+	for _, risk := range []string{"high", "critical", "security"} {
+		for _, kind := range []string{"docs", "explore", "browser", "visual", "translate", "news", "bulk", "coordinator", "research"} {
+			if c := chooseRoute(job{kind: kind, risk: risk}, s); c.Plan == "" {
+				t.Errorf("%s %s refused: %s", risk, kind, c.Reason)
+			}
+		}
+		if c := chooseRoute(job{kind: "build", risk: risk}, s); c.Plan != "" || !strings.Contains(c.Reason, "hard-lead") {
+			t.Errorf("unsafe build: %+v", c)
+		}
+	}
+	for _, seat := range []string{"opus", "astra", "neon"} {
+		c := chooseRoute(job{kind: "opinion", risk: "normal", seat: seat}, s)
+		if len(c.Routes) != 2 || c.Routes[0].Effort != "medium" || c.Routes[1].Effort != "high" {
+			t.Errorf("%s efforts: %+v", seat, c)
+		}
+	}
+	s.running["mistral-vibe"] = 2
+	j := job{kind: "opinion", seat: "glm"}
+	if chooseRoute(j, s).Plan != "mistral-vibe" || chooseRoute(job{kind: "council-extra", seat: "glm"}, s).Plan != "" {
+		t.Error("third slot is for opinions only")
+	}
+	s.running["mistral-vibe"]++
+	if chooseRoute(j, s).Plan != "" {
+		t.Error("fourth seat")
+	}
+}
+
+func TestRouteMakerException(t *testing.T) {
+	ok := targetState{state: "ok"}
+	s := routeState{own: "claude", quota: map[string]targetState{"codex": ok, "claude": ok, "mistral-vibe": ok, "cursor": ok}}
+	for _, kind := range []string{"review", "hard-review"} {
+		j := job{kind: kind, authors: []string{"OpenAI", "Anthropic"}}
+		if c := chooseRoute(j, s); c.Plan != "codex" || !strings.Contains(c.Reason, "review and PR") {
+			t.Errorf("%s fallback: %+v", kind, c)
+		}
+		j.authors = j.authors[:1]
+		s.running = map[string]int{"claude": 2}
+		reset := "2099-01-01T00:00:00Z"
+		s.quota[gemini] = targetState{state: "low", target: DispatchTarget{EligibleAgainAt: &reset}}
+		if c := chooseRoute(j, s); c.Plan != "" || !strings.Contains(c.Reason, "Wait for a slot") {
+			t.Errorf("full independent plan: %+v", c)
+		}
+		s.running = nil
+	}
+	j := job{kind: "second", authors: []string{"Z.ai", "DeepSeek", "Mistral"}}
+	if c := chooseRoute(j, s); c.Plan != "mistral-vibe" || !strings.Contains(c.Reason, "new thread") {
+		t.Errorf("private second opinion: %+v", c)
+	}
+	j.scope = "public"
+	if c := chooseRoute(j, s); c.Plan != "cursor" {
+		t.Errorf("public second opinion: %+v", c)
 	}
 }

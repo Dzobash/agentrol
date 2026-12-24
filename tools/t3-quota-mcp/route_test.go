@@ -181,7 +181,11 @@ func TestRouteExistingAndExplicitTarget(t *testing.T) {
 	} {
 		checkRoute(t, "claude", call("delegate_task", args), true)
 	}
-	checkRoute(t, "claude", solJob("JOB: review; risk=normal; authors=OpenAI"), true)
+	const review = "JOB: review; risk=normal; authors=OpenAI"
+	for _, fresh := range []bool{false, true} {
+		checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": review, "freshContext": fresh}), true, "new thread")
+	}
+	checkRoute(t, "claude", solJob(review), false, "review and PR")
 	checkRoute(t, "claude", solJob("JOB: review; risk=high; authors=Google"), true, "gpt-6.3-astra")
 }
 
@@ -191,12 +195,12 @@ func TestRouteLifecycle(t *testing.T) {
 	fakeCLI(t, f, "git", `[ "$3" != merge-base ]`)
 	in := `{"id":1,"method":"tools/call","params":{"name":"choose_route","arguments":{"caller":"claude","job":"` + review + `"}}}`
 	var out bytes.Buffer
-	if err := serveMCPStdioWithProbe(strings.NewReader(in), &out, false); err != nil || !strings.Contains(out.String(), "gpt-6.2-sol") || !strings.Contains(out.String(), "stated authors") {
+	if err := serveMCPStdioWithProbe(strings.NewReader(in), &out, false); err != nil || !strings.Contains(out.String(), "gpt-6.2-sol") || !strings.Contains(out.String(), "stated authors") || !strings.Contains(out.String(), policyID) {
 		t.Fatalf("preview failed: %v %s", err, out.String())
 	}
 	checkRoute(t, "claude", solJob(review), true, "ancestor")
 	out.Reset()
-	if err := serveMCPStdioWithProbe(strings.NewReader(`{"id":2,"method":"tools/call","params":{"name":"check_dispatch_eligibility"}}`), &out, false); err != nil || strings.Contains(out.String(), "route_health") {
+	if err := serveMCPStdioWithProbe(strings.NewReader(`{"id":2,"method":"tools/call","params":{"name":"check_dispatch_eligibility"}}`), &out, false); err != nil || strings.Contains(out.String(), "route_health") || strings.Contains(out.String(), policyID) {
 		t.Fatal("unrelated MCP request ran health")
 	}
 	fakeCLI(t, f, "git", "exit 1")
@@ -210,25 +214,38 @@ func TestRouteLifecycle(t *testing.T) {
 	if err != nil || bytes.Count(data, []byte("\n")) != 5 || bytes.Contains(data, []byte("hidden-text")) {
 		t.Fatal("preview booked, log missing or leaked text")
 	}
+}
+
+func TestRouteRefresh(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": {80, 80, 61}, "claude": {80, 80, 61}})
-	checkRoute(t, "claude", solJob(leadLine), true, refreshText, "Usage -> Limits", "terra")
+	checkRoute(t, "claude", solJob(leadLine), true, refreshText, "Usage -> Limits", "providerInstanceId=codex", "model=gpt-6.1-terra", "options.reasoningEffort=medium")
 	refresh := launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium")
+	checkRoute(t, "claude", launch(refreshText, "claudeAgent", "claude-haiku-5-5", "effort", "medium"), true, "Usage -> Limits")
 	checkRoute(t, "claude", solJob(refreshText), true)
 	checkRoute(t, "claude", refresh, false)
 	checkRoute(t, "claude", refresh, true, "10 minutes")
+}
+
+func TestRouteQueueTarget(t *testing.T) {
+	routeWorld(t, world(plenty))
+	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "text": leadLine}), true, "threadId")
 }
 
 func TestRouteToolRules(t *testing.T) {
 	routeWorld(t, world(plenty))
 	runs(t, doneRun, `UPDATE orchestration_v2_projection_threads SET payload_json=NULL WHERE thread_id='codex-thread'`)
 	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: report"), false)
+	if a, err := loadActivity(time.Now(), "claude", ""); err != nil || a.running["codex"] != 0 {
+		t.Error("FOLLOW-UP booked a slot")
+	}
 	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": "FOLLOW-UP: fix"}), false)
 	checkRoute(t, "claude", call("t3_queue", m{"action": "promote_to_steer", "threadId": "codex-thread"}), false)
 	runs(t, `UPDATE orchestration_v2_projection_runs SET provider='claude'`,
 		`UPDATE orchestration_v2_projection_threads SET payload_json='{"modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}' WHERE thread_id='codex-thread'`)
 	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: switched"), true)
 	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": leadLine}), false)
-	checkRoute(t, "claude", call("t3_thread_configure", m{"modelSelection": m{"instanceId": "codex", "model": "gpt-6.2-sol", "options": m{"reasoningEffort": "high"}}}), false)
+	checkRoute(t, "claude", call("t3_thread_configure", m{"threadId": "claude-thread", "modelSelection": m{"instanceId": "codex", "model": "gpt-6.2-sol", "options": m{"reasoningEffort": "high"}}}), true, "new job", "JOB line")
+	checkRoute(t, "claude", call("t3_thread_configure", m{"threadId": "codex-thread"}), false)
 	checkRoute(t, "claude", call("t3_thread_launch", m{"reviewPullRequest": "example"}), true, "message", "JOB")
 	for _, tool := range []string{"schedule_task", "run_scheduled_task_now"} {
 		checkRoute(t, "claude", call(tool, m{}), true, "Ask the owner")
@@ -260,5 +277,74 @@ func TestRouteDamagedFiles(t *testing.T) {
 	out, err := exec.Command(testBinary, "doctor").Output()
 	if err != nil || !bytes.Contains(out, []byte("Skipped log entries 3")) || run([]string{"--route"}) != 2 {
 		t.Fatal("doctor or CLI flag")
+	}
+}
+
+func TestRouteLegacyText(t *testing.T) {
+	// Agent-facing instructions at 42482609, before route mode.
+	const oldRefresh = "Any other target in can_start_unknown_quota, or with data_age_seconds above 3600 or null " +
+		"(shown with detail), first needs one tiny task that refreshes its data: send a new agent exactly " +
+		"\"QUOTA-REFRESH: Reply with OK only. Do nothing else.\" and check again. "
+	const oldPace = "weekly_pace is weekly % left minus % of the week left, best first: positive means quota " +
+		"would go unused, negative means it runs out before the reset. It never blocks a target."
+	const oldDispatch = "Gate for NEW tasks only: never stop or interrupt a running task because of quota. " +
+		"Start new tasks only on targets in can_start, or on Mistral Vibe, which never reports quota. " +
+		oldRefresh + "Your routing order decides between them. Prefer more headroom (can_start is sorted best first) " +
+		"only between otherwise equal options. Do not start tasks on blocked targets before eligible_again_at. " +
+		oldPace
+	const oldInstructions = "Quota gate for every agent that starts work. Right before each start, " +
+		"call check_dispatch_eligibility with detail: true. A NEW task for an existing thread is a start too. " +
+		"Only start new tasks on targets listed in can_start, or on Mistral Vibe, which never reports quota. " + oldRefresh +
+		"The gate only filters: your project's own routing order still decides among eligible targets. " +
+		"Prefer more headroom (can_start is sorted best first) only between otherwise equal options. " +
+		"Never start a task on a blocked target " +
+		"before its eligible_again_at. Never stop or interrupt a task that is already running because of quota: " +
+		"a task started above the threshold is allowed to finish. Antigravity is gated per pool: " +
+		"antigravity:gemini (Gemini models) and antigravity:claude-gpt (Claude and GPT models). " + oldPace
+	if dispatchRule != oldDispatch {
+		t.Error("legacy dispatch text changed")
+	}
+	if mcpInstructions != oldInstructions {
+		t.Error("legacy MCP instructions changed")
+	}
+	for _, response := range []obj{rpcResult(1, obj{}), rpcError(1, -32601, "unknown")} {
+		data, _ := json.Marshal(response)
+		if bytes.Contains(data, []byte(policyID)) || bytes.Contains(data, []byte(runningBuild)) {
+			t.Error("fingerprint outside choose_route")
+		}
+	}
+}
+
+func TestRouteBadRunTimes(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": plenty})
+	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs (thread_id, requested_at, provider) VALUES
+		('first',NULL,'codex'),('second','broken','codex'),('third',unixepoch()+30,'codex')`)
+	checkRoute(t, "claude", solJob(leadLine), false)
+	if out, err := exec.Command(testBinary, "doctor").Output(); err != nil || !bytes.Contains(out, []byte("Skipped run rows 3")) {
+		t.Error("doctor missed invalid run times")
+	}
+}
+
+func TestRouteBusyCache(t *testing.T) {
+	for _, age := range []int{0, 61} {
+		routeWorld(t, map[string]left{"codex": {80, 80, age}})
+		if _, err := collectQuotas([]string{"codex"}, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		unlock, err := lockFile(filepath.Join(quotaDir(), "snapshots_v1.lock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		timer := time.AfterFunc(2*time.Second, unlock)
+		if age == 0 {
+			checkRoute(t, "claude", solJob(leadLine), false)
+		} else {
+			checkRoute(t, "claude", solJob(leadLine), true, "try again")
+		}
+		if timer.Stop() {
+			unlock()
+		} else {
+			t.Error("waited for the lock instead of checking the cache")
+		}
 	}
 }

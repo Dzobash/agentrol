@@ -111,9 +111,9 @@ const dispatchRule = "Gate for NEW tasks only: never stop or interrupt a running
 const lockoutReason = "T3 Code reports a usage-limit lockout for this provider"
 
 // refreshRule says what the start check (startcheck.go) does with missing and old data.
-const refreshRule = "With missing data or data_age_seconds over 3600, use another fresh plan. " +
-	"For Claude open Usage -> Limits in T3 Code. On other plans send a new agent on the smallest model exactly " +
-	"\"" + refreshText + "\" at most once in 10 minutes, then check again. "
+const refreshRule = "Any other target in can_start_unknown_quota, or with data_age_seconds above 3600 or null " +
+	"(shown with detail), first needs one tiny task that refreshes its data: send a new agent exactly " +
+	"\"" + refreshText + "\" and check again. "
 
 const paceRule = "weekly_pace is weekly % left minus % of the week left, best first: positive means quota " +
 	"would go unused, negative means it runs out before the reset. It never blocks a target."

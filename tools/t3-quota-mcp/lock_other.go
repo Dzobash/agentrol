@@ -2,7 +2,10 @@
 
 package main
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 // On non-Unix platforms (e.g. Windows) there is no flock; fall back to an
 // in-process mutex. Concurrent separate processes may then race on the cache
@@ -15,3 +18,6 @@ func lockFile(string) (func(), error) {
 	processLock.Lock()
 	return processLock.Unlock, nil
 }
+
+// Route mode is disabled without cross-process locking.
+func lockFileWithin(string, time.Duration) (func(), error) { return nil, nil }

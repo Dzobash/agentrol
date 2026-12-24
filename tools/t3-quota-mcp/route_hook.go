@@ -16,14 +16,18 @@ const routeTimeout = 8 * time.Second
 
 // Never launch a vendor CLI from route mode.
 func routeQuota(now time.Time, repair bool) (map[string]targetState, error) {
+	busy := false
 	if repair {
-		unlock, err := lockFile(filepath.Join(quotaDir(), "snapshots_v1.lock"))
+		unlock, err := lockFileWithin(filepath.Join(quotaDir(), "snapshots_v1.lock"), 200*time.Millisecond)
 		if err != nil {
 			return nil, err
 		}
-		defer unlock()
+		busy = unlock == nil
+		if !busy {
+			defer unlock()
+		}
 	}
-	cache, err := readCache(filepath.Join(quotaDir(), "snapshots_v1.json"), repair)
+	cache, err := readCache(filepath.Join(quotaDir(), "snapshots_v1.json"), repair && !busy)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +45,16 @@ func routeQuota(now time.Time, repair bool) (map[string]targetState, error) {
 		report.Providers.Set(p, finalizeSnapshot(snap, epoch))
 	}
 	check := startChecker{collect: func([]string) (*Report, error) { return report, nil }}
-	return check.states(providers)
+	states, err := check.states(providers)
+	if busy {
+		for plan, q := range states {
+			if q.state == "unknown" {
+				q.state = "busy"
+				states[plan] = q
+			}
+		}
+	}
+	return states, err
 }
 
 func threadTarget(id string) (map[string]any, string, string, error) {
@@ -91,12 +104,19 @@ func selection(sel map[string]any) (routeModel, string) {
 	return routeModel{}, ""
 }
 
-func refreshHint(plan string) string {
+func quotaHint(plan, state string) string {
+	if state == "busy" {
+		return "quota cache busy, try again"
+	}
 	if plan == "claude" {
 		return "missing or old data. Open Usage -> Limits in T3 Code, then check again"
 	}
 	m := policy.Models[policy.Refresh[plan]]
-	return "missing or old data. Send " + m.Model + " exactly " + refreshText + " Once per 10 minutes, then check again"
+	if len(m.Efforts) == 0 {
+		return "missing or old data"
+	}
+	return fmt.Sprintf("missing or old data. Use delegate_task providerInstanceId=%s model=%s options.%s=%s with exactly %s Once per 10 minutes, then check again",
+		m.Provider, m.Model, m.Option, m.Efforts[0], refreshText)
 }
 
 func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *routeEvent) {
@@ -125,13 +145,10 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 	native := ownMessageTools[tool]
 	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
 	switch {
-	case tool == "t3_thread_configure":
-		e.Kind, e.Allowed, e.Reason = "configure", m.Plan == plan && q != "low", "Model changes require a listed model, effort and unblocked plan."
-		return
 	case tool == "Agent" && e.Tool == "claude" && call.Args["subagent_type"] == "web-fetch":
 		e.Kind, e.Allowed, e.Reason = "web-fetch", q == "ok", "Page reader requires fresh quota."
-		if q == "unknown" {
-			e.Reason = refreshHint(plan)
+		if q == "unknown" || q == "busy" {
+			e.Reason = quotaHint(plan, q)
 		}
 		return
 	case native || promote || w.Message && !strings.HasPrefix(w.Text, "JOB:"):
@@ -157,7 +174,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 			return
 		}
 	case w.Text == refreshText && !w.Several && !w.Extra && thread == "" && !w.Message:
-		e.Kind, e.Reason = "refresh", plan+" "+refreshHint(plan)
+		e.Kind, e.Reason = "refresh", plan+" "+quotaHint(plan, q)
 		if q == "unknown" && m.Plan == plan && m.Model == policy.Models[policy.Refresh[plan]].Model && !a.full(plan, j) {
 			_, e.Allowed = bookRefresh(plan, func() float64 { return float64(time.Now().Unix()) })
 			e.Thread, e.Ticket = plan, a.count[plan]+1
@@ -177,10 +194,13 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 	e.Risk = j.risk
 	c := chooseRoute(j, a.routeState)
 	e.Chosen, e.Reason = c.Plan, c.refusal(tool)
+	if c.sameMaker && !slices.Contains([]string{"delegate_task", "create_threads", "t3_thread_launch"}, tool) {
+		return
+	}
 	if c.Plan == plan && slices.Contains(c.Routes, routeOption{m.Provider, m.Model, m.Option, effort}) {
 		e.Model, e.Allowed, e.Reason, e.Override = m.Model, true, c.Reason, c.UsedKey
-		if j.kind == "opinion" {
-			e.Seat = j.seat
+		if c.sameMaker {
+			a.note = c.Reason
 		}
 		e.Thread = threadKey(thread, plan)
 		e.Ticket = a.count[e.Thread] + 1
@@ -220,6 +240,10 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	starts := []workStart{{Problem: "invalid input"}}
 	if known && err == nil && json.Valid(raw) {
 		switch {
+		case tool == "t3_thread_configure" && truthy(call.Args["modelSelection"]):
+			invalid = "Cannot change plan, model or effort. Start a new job with a JOB line."
+		case tool == "t3_queue" && call.Args["action"] == "edit" && !truthy(call.Args["threadId"]):
+			invalid = "Add threadId to edit a queued message, even in your own thread."
 		case tool == "schedule_task" || tool == "run_scheduled_task_now":
 			invalid = "Scheduled starts are unsupported in route mode. Ask the owner."
 		case tool == "t3_thread_launch" && truthy(call.Args["reviewPullRequest"]) && !truthy(call.Args["message"]):
@@ -263,7 +287,7 @@ func checkRoutes(harness string, raw []byte) startDecision {
 		case loadErr != nil:
 			e.Reason = "Check the T3 database schema, log and clock."
 		case err != nil:
-			e.Reason = "Cannot read quota data."
+			e.Reason = "Cannot read quota data. Please try again."
 		default:
 			a.decide(w, call, tool, thread, e)
 		}
@@ -280,6 +304,9 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	}
 	if writeEvents(events) != nil {
 		return startDecision{Target: "unknown", Reason: "Cannot record the start decision."}
+	}
+	if result.Allow {
+		result.Note = a.note
 	}
 	return result
 }

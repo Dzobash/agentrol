@@ -31,7 +31,6 @@ type routeEvent struct {
 	Chosen   string    `json:"chosen"`
 	Used     string    `json:"used"`
 	Model    string    `json:"model,omitempty"`
-	Seat     string    `json:"seat,omitempty"`
 	Allowed  bool      `json:"allowed"`
 	Reason   string    `json:"reason"`
 	Evidence string    `json:"authors,omitempty"`
@@ -64,18 +63,20 @@ func writeEvents(events []routeEvent) error {
 
 type activity struct {
 	routeState
-	events  []routeEvent
-	skipped int
-	count   map[string]int
-	last    string
-	active  bool
+	events      []routeEvent
+	skipped     int
+	skippedRuns int
+	count       map[string]int
+	last        string
+	active      bool
+	note        string
 }
 
 // Count first runs per (thread, plan), and keep open runs only until a
 // subsequent completion in the same thread. Never compare timestamp strings.
 func loadActivity(now time.Time, own, thread string) (activity, error) {
 	a := activity{count: map[string]int{}}
-	a.own, a.started, a.running, a.opinions = own, map[string]int{}, map[string]int{}, map[string]bool{}
+	a.own, a.started, a.running = own, map[string]int{}, map[string]int{}
 	db, err := openT3State()
 	if err != nil {
 		return a, err
@@ -90,12 +91,8 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 		return a, err
 	}
 	defer rows.Close()
-	type run struct {
-		id, plan string
-		at       float64
-	}
-	first, finished := map[[2]string]float64{}, map[string]float64{}
-	var open []run
+	first, open := map[[2]string]float64{}, map[[2]string]float64{}
+	finished := map[string]float64{}
 	var latest float64
 	for rows.Next() {
 		var id, status, provider, model string
@@ -105,8 +102,9 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 			return a, err
 		}
 		at, ok := parseTimestamp(raw)
-		if !ok || at > float64(now.Add(skew).Unix()) {
-			return a, errors.New("invalid run time")
+		if !ok || at <= 0 || at > float64(now.UnixNano())/1e9 {
+			a.skippedRuns++
+			continue
 		}
 		provider = normalizeProviderName(provider)
 		plan := targetName(provider, poolOf(provider, model))
@@ -121,7 +119,7 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 		if !pending || slices.Contains([]string{"completed", "failed", "cancelled", "canceled", "interrupted", "rolled_back", "stopped"}, status) {
 			finished[id] = max(finished[id], at)
 		} else if at > float64(now.Add(-24*time.Hour).Unix()) {
-			open = append(open, run{id, plan, at})
+			open[key] = max(open[key], at)
 		}
 	}
 	for pair, at := range first {
@@ -130,10 +128,10 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 			a.started[pair[1]]++
 		}
 	}
-	for _, r := range open {
-		if r.at >= finished[r.id] {
-			a.running[r.plan]++
-			a.active = a.active || r.id == thread
+	for pair, at := range open {
+		if at >= finished[pair[0]] {
+			a.running[pair[1]]++
+			a.active = a.active || pair[0] == thread
 		}
 	}
 	for plan := range policy.Limits {
@@ -166,9 +164,6 @@ func (a *activity) book(e routeEvent) {
 		a.started[e.Used]++
 	}
 	a.count[e.Thread]++
-	if e.Seat != "" && e.Used == "mistral-vibe" {
-		a.opinions[e.Seat] = true
-	}
 }
 
 func (a *activity) readLog(now time.Time) error {

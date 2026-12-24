@@ -112,7 +112,6 @@ func parseJob(text string) (job, error) {
 type routeState struct {
 	quota            map[string]targetState
 	running, started map[string]int
-	opinions         map[string]bool // Vibe seats positively identified as active
 	own, override    string
 }
 
@@ -124,6 +123,8 @@ type routeOption struct {
 }
 
 type choice struct {
+	sameMaker bool
+
 	Health  obj           `json:"route_health,omitempty"`
 	Plan    string        `json:"plan,omitempty"`
 	Routes  []routeOption `json:"routes,omitempty"`
@@ -138,7 +139,7 @@ func (c choice) refusal(tool string) string {
 	}
 	r := c.Routes[0]
 	key := "providerInstanceId"
-	if tool == "t3_thread_launch" || tool == "t3_thread_configure" {
+	if tool == "t3_thread_launch" {
 		key = "instanceId"
 	}
 	return fmt.Sprintf("%s Use %s=%s model=%s options.%s=%s.", c.Reason, key, r.Provider, r.Model, r.Option, r.Effort)
@@ -146,7 +147,7 @@ func (c choice) refusal(tool string) string {
 
 func (s routeState) full(plan string, j job) bool {
 	n := s.running[plan]
-	if j.kind == "opinion" && plan == "mistral-vibe" && n == len(s.opinions) && !s.opinions[j.seat] {
+	if j.kind == "opinion" && plan == "mistral-vibe" {
 		return n >= 3
 	}
 	return n >= policy.Limits[plan]
@@ -161,9 +162,8 @@ func chooseRoute(j job, s routeState) choice {
 			kind = "hard-review"
 		case "lead":
 			kind = "hard-lead"
-		case "hard-lead", "hard-review", "second", "council-core", "council-extra":
-		default:
-			return choice{Reason: "High-risk work needs hard-lead or hard-review. Use second for a second opinion."}
+		case "build":
+			return choice{Reason: "Use hard-lead for a high-risk, critical or security build."}
 		}
 	}
 	if policy.Limits[s.own] == 0 && s.own != "muse" && s.own != "antigravity" {
@@ -173,6 +173,9 @@ func chooseRoute(j job, s routeState) choice {
 	if kind == "council-core" && j.seat == "opus" && !hard && s.quota["claude"].state != "ok" {
 		routes = []string{"hosted-opus@high"}
 	}
+	if kind == "opinion" && slices.Contains(policy.Rows["council-core"].Routes, j.seat+"@high") {
+		routes = append(slices.Clone(routes), j.seat+"@high")
+	}
 	type candidate struct {
 		plan  string
 		route routeOption
@@ -181,7 +184,7 @@ func chooseRoute(j job, s routeState) choice {
 	}
 	var candidates, overflow []candidate
 	var blocked []string
-	var free, first string
+	var free, first, fullIndependent string
 	var earliest float64
 	for _, r := range routes {
 		name, effort, _ := strings.Cut(r, "@")
@@ -195,9 +198,12 @@ func chooseRoute(j job, s routeState) choice {
 		}
 		q := s.quota[plan]
 		if q.state != "ok" || s.full(plan, j) {
-			reason := refreshHint(plan)
+			reason := quotaHint(plan, q.state)
 			if s.full(plan, j) {
 				reason = "full"
+				if q.state == "ok" {
+					fullIndependent = plan
+				}
 			} else if q.state == "low" {
 				reason = "low"
 				if reset := q.target.EligibleAgainAt; reset != nil {
@@ -233,6 +239,19 @@ func chooseRoute(j job, s routeState) choice {
 	}
 	if len(candidates) == 0 {
 		candidates = overflow
+	}
+	if len(candidates) == 0 && j.review() && !j.council() && len(j.authors) > 0 {
+		// Lack of capacity alone never waives independence (ADR 0011).
+		if fullIndependent != "" {
+			return choice{Reason: fullIndependent + " is full. Wait for a slot from an independent maker."}
+		}
+		j.authors = nil
+		c := chooseRoute(j, s)
+		if c.Plan != "" {
+			c.sameMaker = true
+			c.Reason += " Same-maker exception: use a new thread with no history. Name this exception and why in the review and PR."
+		}
+		return c
 	}
 	if len(candidates) == 0 {
 		why := "No eligible route. " + strings.Join(blocked, ". ") + " "

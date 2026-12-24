@@ -228,14 +228,11 @@ type rpcRequest struct {
 }
 
 func rpcResult(id any, result any) obj {
-	if fields, ok := result.(obj); ok {
-		result = append(fields, kv{"_meta", fingerprints()})
-	}
 	return obj{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}
 }
 
 func rpcError(id any, code int, msg string) obj {
-	return obj{{"jsonrpc", "2.0"}, {"id", id}, {"error", obj{{"code", code}, {"message", msg}, {"data", fingerprints()}}}}
+	return obj{{"jsonrpc", "2.0"}, {"id", id}, {"error", obj{{"code", code}, {"message", msg}}}}
 }
 
 func toolText(id any, v any, isError bool) obj {

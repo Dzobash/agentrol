@@ -4,7 +4,7 @@
   "ownSession": 50,
   "band": 10,
   "overflow": ["haiku"],
-  "refresh": {"codex":"terra","claude":"haiku","antigravity:gemini":"helium","antigravity:claude-gpt":"hosted-opus","cursor":"grok"},
+  "refresh": {"codex":"terra","antigravity:gemini":"helium","antigravity:claude-gpt":"hosted-opus","cursor":"grok"},
   "exception": "Remove hosted-opus@high from lead until step 2. The pool is too small for long jobs.",
   "limits": {"claude":2,"codex":2,"antigravity:gemini":2,"antigravity:claude-gpt":1,"mistral-vibe":2,"cursor":2},
   "models": {

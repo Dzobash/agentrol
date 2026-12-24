@@ -78,6 +78,7 @@ func routeCommand(args []string) int {
 			fmt.Println(field.K, field.V)
 		}
 		fmt.Println("Skipped log entries", a.skipped)
+		fmt.Println("Skipped run rows", a.skippedRuns)
 		if err == nil {
 			return 0
 		}

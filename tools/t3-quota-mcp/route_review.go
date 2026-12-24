@@ -68,8 +68,10 @@ func applyEvidence(j *job, trailers, paths string) string {
 	for path := range strings.SplitSeq(strings.ToLower(paths), "\x00") {
 		name := filepath.Base(path)
 		switch {
-		case strings.Contains(path, "hook"), strings.Contains(path, "quota"), strings.Contains(path, "scanner"),
-			strings.Contains(path, "privacy"), path == "tools/check.py":
+		case strings.HasPrefix(path, ".agents/hooks/"), strings.HasPrefix(path, ".githooks/"),
+			strings.HasPrefix(path, "tools/t3-quota-mcp/"), path == "tools/check.py",
+			path == ".claude/settings.json", path == ".codex/hooks.json", path == ".agents/hooks.json",
+			path == ".vibe/hooks.toml", path == ".grok/hooks/quota-start.json", path == ".cursor/hooks.json":
 			j.risk = "critical"
 			return source
 		case name == "agents.md", name == "claude.md", strings.HasPrefix(path, ".agents/"),

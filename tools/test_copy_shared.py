@@ -298,7 +298,7 @@ class CopyTest(unittest.TestCase):
         """The quota check as the master has it: a shared script, and one entry per agent tool (ADR 0009)."""
         self.put(self.master, ".agents/hooks/quota-start.sh", f"#!/bin/sh\necho {limit}\n")
         self.put(self.master, ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [
-            {"matcher": f"start{limit}", "hooks": [{"type": "command", "command": "sh", "args": ["x/.agents/hooks/quota-start.sh"]}]}]}}))
+            {"matcher": f"start{limit}", "hooks": [{"type": "command", "command": "sh x/.agents/hooks/quota-start.sh"}]}]}}))
         self.put(self.master, ".agents/hooks.json", json.dumps({"quota-start": {"PreToolUse": [
             {"matcher": f"start{limit}", "hooks": [{"command": "sh .agents/hooks/quota-start.sh"}]}]}}))
         self.put(self.master, ".vibe/hooks.toml", f'[[hooks]]\nname = "quota-start"\nmatch = "start{limit}"\n'
@@ -344,6 +344,45 @@ class CopyTest(unittest.TestCase):
             self.assertEqual((len(gemini["quota-start"]["PreToolUse"]), gemini["ours"]), (1, after["ours"]))
             vibe = tomllib.loads((self.project / ".vibe/hooks.toml").read_text())["hooks"]
             self.assertEqual([h["command"] for h in vibe], ["ours", "sh .agents/hooks/quota-start.sh"])
+
+    def test_the_first_unsafe_claude_entry_is_replaced_or_stops_the_copy(self):
+        name = ".claude/settings.json"
+        entry = lambda **hook: json.dumps({"hooks": {"PreToolUse": [{"matcher": "start", "hooks": [{"type": "command", **hook}]}]}})
+        script = "x/.agents/hooks/quota-start.sh"
+        changed = f"changed the entry of the quota check in {name}"
+        for own, message in (({"args": [script]}, None), ({"args": ["x/.agents/hooks/./quota-start.sh"]}, changed),
+                             ({}, "only a shell"), ({"args": [script + ".local", "claude"]}, "only a shell")):
+            with self.subTest(own):
+                self.setUp()
+                self.add_check(1)
+                self.put(self.master, name, entry(command="sh", args=[script]))
+                self.save(self.master)
+                self.refused("would have a hook whose command is only a shell", "--skills", "links")
+                self.put(self.master, name, entry(command="sh x/.agents/hooks/quota-start.sh"))
+                self.put(self.master, ".grok/hooks/quota-start.json", entry(command="sh x/.agents/hooks/quota-start.sh grok"))
+                self.save(self.master)
+                self.put(self.project, name, entry(command="sh", **own))
+                self.save(self.project)
+                if message:
+                    self.refused(message, "--skills", "links")
+                    continue
+                self.first_copy("links")
+                self.assertEqual((self.project / name).read_text().count("quota-start.sh"), 1)
+                self.assertNotIn("args", (self.project / name).read_text())
+                self.assertTrue((self.project / ".grok/hooks/quota-start.json").is_file())
+
+    def test_an_old_master_without_settings_leaves_no_unsafe_hook(self):
+        for command, stops in (("sh", True), ("/bin/bash", True), ("test -x /bin/sh", False), ("sh ours.sh", False)):
+            with self.subTest(command):
+                self.setUp()
+                self.put(self.project, ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"command": command, "args": ["x"]}]}]}}))
+                self.save(self.project)
+                self.refused("only a shell", "--skills", "links") if stops else self.first_copy("links")
+            with self.subTest(command, file="toml"):
+                self.setUp()
+                self.put(self.project, ".vibe/hooks.toml", f'[[hooks]]\nname = "ours"\ncommand = "{command}"\n')
+                self.save(self.project)
+                self.refused("only a shell", "--skills", "links") if stops else self.first_copy("links")
 
     def test_a_linked_hooks_folder_is_never_read(self):
         self.add_check(1)

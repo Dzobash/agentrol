@@ -1,6 +1,6 @@
 # Quota check
 
-`quota-start.sh` runs before an agent's tool call and refuses a start on a subscription that is too low. The rule is in [routing: Quota gate](../routing.md#quota-gate). The limits and the decision are in the quota tool `t3-quota-mcp`, which must be installed on the computer. If it is missing, every start is refused.
+`quota-start.sh` runs before an agent's tool call and refuses a start on a subscription that is too low. The rule is in [routing: Quota gate](../routing.md#quota-gate). The limits and the decision are in the quota tool `t3-quota-mcp`, which must be installed on the computer. If it is missing or too old, every start is refused, and in Grok also every call that is wrapped in another one, even `STOP`.
 
 | Agent tool | Settings file | What the owner does once | Seen to refuse a real call |
 |---|---|---|---|
@@ -8,10 +8,13 @@
 | Gemini (Antigravity) | `.agents/hooks.json` | Nothing | Yes, a message to a thread |
 | Codex | `.codex/hooks.json` | Open `codex` in the main project folder, type `/hooks`, and trust `quota-start.sh`. Repeat this when the entry changes. Until then Codex skips the check | **No.** In a worktree, Codex reads this file from the main project folder, so it works at the earliest after the merge |
 | Mistral Vibe | `.vibe/hooks.toml` | Open `vibe` in the project and trust the folder. Until then Vibe skips the check | **No.** T3 Code does not show when Vibe [skips the settings of a folder](https://github.com/pingdotgg/t3code/issues/60088) |
-| Grok (Cursor) | `.cursor/hooks.json` | Unknown | Not tested |
+| Grok | `.grok/hooks/quota-start.json` | Open `grok` in the project and type `/hooks-trust` | Not tested. Its documentation does not name its tools, so the check goes by names that look like a start |
+| Cursor | `.cursor/hooks.json` | Unknown | Not tested. On 2026-12-24 Grok showed an error for this file and did not use it |
 | Muse | None yet | | No, so only the written rule counts there |
 
 Where the last column does not say yes, only the written rule counts.
+
+**An entry is one complete command** that names the script. Never split it into `command` and `args`: a tool that ignores `args` would run a bare `sh`, and that runs the text of a task as commands. Grok also lists the Claude entry. If it runs it, the script checks the call as one of Grok.
 
 **It covers** new threads, delegated tasks, messages to threads, a switch to another subscription, scheduled tasks when they are saved or run by hand, and the built-in sub-agents of each tool.
 
@@ -21,4 +24,4 @@ Where the last column does not say yes, only the written rule counts.
 
 **It is strict when it cannot tell the model.** A Gemini workflow or a message to another Gemini agent needs enough quota in both Antigravity pools. A sub-agent whose message to its starter is refused puts the text in its final report instead, and its work goes on.
 
-Refusals and used exceptions are logged in `~/.cache/t3-quota-mcp/starts.log`, without the text of the tasks.
+Refusals and used exceptions are logged in `~/.cache/t3-quota-mcp/starts.log`, without the text of the tasks. In Grok a used exception is only in this log, because its documentation names no field for a message on an allowed call.

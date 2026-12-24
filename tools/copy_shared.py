@@ -27,8 +27,10 @@ LINKS = ".claude/skills"
 RECORD = SKILLS + "shared.json"
 SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills", ".agents/hooks")
 # Settings of the agent tools belong to the project. Only the entry of the quota check is shared (ADR 0009).
-SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json", ".vibe/hooks.toml")
-CHECK_USE = re.compile(r"\.agents/hooks/quota-start\.sh(?![\w.-])")
+SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json",
+            ".grok/hooks/quota-start.json", ".vibe/hooks.toml")
+BARE_SHELL = re.compile(r"\s*(\S*/)?(a|ba|c|da|fi|k|tc|z)?sh\s*")
+CHECK_USE = re.compile(r"quota-start\.sh(?![\w.-])")  # under any path
 SECTION_9 = re.compile(rb"^## 9\. ", re.M)
 
 
@@ -164,6 +166,16 @@ def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[b
     return result
 
 
+def has_bare_shell(data) -> bool:
+    """A hook whose command is only a shell. An agent tool that ignores the arguments next to it
+    would run the input of the hook, such as the text of a task, as commands."""
+    if isinstance(data, list):
+        return any(map(has_bare_shell, data))
+    if not isinstance(data, dict):
+        return False
+    return bool(BARE_SHELL.fullmatch(str(data.get("command", "")))) or any(map(has_bare_shell, data.values()))
+
+
 def files_below(folder: Path) -> list[Path]:
     """Every file and link below a folder. Links are never followed."""
     found = []
@@ -187,7 +199,7 @@ def check_project(project: Path, root: Path) -> None:
     branch = git(project, "branch", "--show-current").decode().strip()
     if branch in ("", "main", "master"):
         raise Stop(f"the project is on {branch or 'no branch'}. Create a branch first")
-    folders = sorted({n.split("/")[0] for n in SETTINGS} | {".agents/hooks"})
+    folders = sorted({n.split("/")[0] for n in SETTINGS} | {".agents/hooks", ".grok/hooks"})
     for name in ("AGENTS.md", ".agents/routing.md", ".agents/skills", LINKS, *folders, *SETTINGS):
         if (project / name).is_symlink():
             raise Stop(f"{name} is a link in the project")
@@ -298,6 +310,14 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
     settings = {name: merge_settings(name, data, (project / name).read_bytes() if (project / name).exists() else None,
                                      master.versions[name])
                 for name, data in master.settings.items()}
+    for name in SETTINGS:  # An old version of the master copy may not have all of these files.
+        data = settings.get(name) or ((project / name).read_bytes() if (project / name).is_file() else b"")
+        try:
+            unsafe = data and has_bare_shell(tomllib.loads(data.decode()) if name.endswith(".toml") else json.loads(data))
+        except ValueError as error:
+            raise Stop(f"cannot read {name}: {error}") from error
+        if unsafe:
+            raise Stop(f"{name} would have a hook whose command is only a shell. Copy a newer version, or remove that hook from the project")
 
     # From here on, files change.
     for path in old:

@@ -431,6 +431,29 @@ func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
 		{"Vibe", "vibe", m{"tool_name": "mcp_t3-code.t3_thread_send", "tool_input": args}, `"decision":"deny"`},
 		{"Cursor", "cursor", m{"tool_name": "MCP:t3_thread_send", "tool_input": string(text)}, `"permission":"deny"`},
 		{"Cursor sub-agent", "cursor", m{"tool_name": "Task", "tool_input": m{"prompt": "x"}}, `"permission":"deny"`},
+		{"Grok, T3 tool", "grok", m{"toolName": "t3-code__t3_thread_send", "toolInput": args}, `"decision":"deny"`},
+		{"Grok, T3 tool in a wrapper", "grok", m{"toolName": "use_tool", "toolInput": m{"tool_name": "t3-code__t3_thread_send", "tool_input": args}}, `"decision":"deny"`},
+		{"Grok, wrapper with its own field names", "grok", m{"toolName": "use_tool", "toolInput": m{"toolName": "t3-code__t3_thread_launch",
+			"toolInput": m{"message": "x", "modelSelection": m{"instanceId": "codex"}}}}, `"decision":"deny"`},
+		{"Grok, wrapper for its own tool", "grok", m{"toolName": "use_tool", "toolInput": m{"tool": "Task", "input": m{"prompt": "x"}}}, `"decision":"deny"`},
+		{"Grok, wrapper with a second name", "grok", m{"toolName": "use_tool", "toolInput": m{"name": "worker", "tool": "Task", "input": m{"prompt": "x"}}}, `"decision":"deny"`},
+		{"Grok, wrapper with parameters", "grok", m{"toolName": "use_tool", "toolInput": m{"tool": "t3-code__t3_thread_send", "parameters": args}}, "codex"},
+		{"Grok, wrapper with an unknown field", "grok", m{"toolName": "use_tool", "toolInput": m{"tool": "t3-code__t3_thread_launch", "payload": args}}, "cannot be read"},
+		{"Grok, wrapper without a field for the arguments", "grok", m{"toolName": "use_tool", "toolInput": m{"tool": "t3-code__t3_thread_send", "threadId": "x", "message": "x"}}, "cannot be read"},
+		{"Grok, STOP with an attachment", "grok", m{"toolName": "send_message", "toolInput": m{"message": "STOP", "attachments": []m{{"id": "x"}}}}, `"decision":"deny"`},
+		{"Grok, wrapper of T3 Code", "grok", m{"toolName": "t3-code__tool_call", "toolInput": m{"name": "t3_thread_send", "arguments": args}}, `"decision":"deny"`},
+		{"Grok, wrapper with the name of an agent", "grok", m{"toolName": "use_tool", "toolInput": m{"name": "review-agent", "tool": "t3-code__t3_thread_send", "input": args}}, "codex"},
+		{"Grok, two wrappers and a second name", "grok", m{"toolName": "use_tool", "toolInput": m{"name": "review-agent", "tool": "t3-code__tool_call",
+			"input": m{"name": "t3_thread_send", "arguments": args}}}, `"decision":"deny"`},
+		{"Grok, short name", "grok", m{"toolName": "spawn", "toolInput": m{"prompt": "x"}}, `"decision":"deny"`},
+		{"Grok, STOP with a second text", "grok", m{"toolName": "send_message", "toolInput": m{"message": "STOP", "text": "New task"}}, `"decision":"deny"`},
+		{"Grok, message in camel case", "grok", m{"toolName": "SendInput", "toolInput": m{"input": "x"}}, `"decision":"deny"`},
+		{"Grok, message under another name", "grok", m{"toolName": "subagent_send_message", "toolInput": m{"message": "x"}}, `"decision":"deny"`},
+		{"Grok, name of a Claude tool", "grok", m{"toolName": "SendMessage", "toolInput": m{"message": "x"}}, `"decision":"deny"`},
+		{"Grok, schedule", "grok", m{"toolName": "RemoteTrigger", "toolInput": m{"action": "create"}}, `"decision":"deny"`},
+		{"Grok sub-agent", "grok", m{"toolName": "spawn_subagent", "toolInput": m{"prompt": "x"}}, `"decision":"deny"`},
+		{"Grok sub-agent, other name", "grok", m{"toolName": "Task", "toolInput": m{"prompt": "x"}}, `"decision":"deny"`},
+		{"Grok message", "grok", m{"toolName": "send_subagent_message", "toolInput": m{"message": "x"}}, `"decision":"deny"`},
 		{"Muse", "muse", m{"tool_name": "mcp__t3-code__t3_thread_send", "tool_input": args}, `"permissionDecision":"deny"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -445,6 +468,20 @@ func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
 	}
 	if refused, answer := ask(t, "vibe", m{"tool_name": "mcp_t3_code.tool_call", "tool_input": m{"name": "t3_thread_read", "arguments": args}}); refused {
 		t.Errorf("reading through the wrapper is no start: %s", answer)
+	}
+	for _, input := range []m{
+		{"toolName": "send_subagent_message", "toolInput": m{"message": "STOP"}},
+		{"toolName": "get_command_or_subagent_output", "toolInput": m{"id": "x"}},
+		{"toolName": "TaskStop", "toolInput": m{"id": "x"}},
+		{"toolName": "getTask", "toolInput": m{"id": "x"}},
+		{"toolName": "chat__send_message", "toolInput": m{"message": "x"}},
+		{"toolName": "kill_task", "toolInput": m{"id": "x"}},
+		{"toolName": "tracker__create_task", "toolInput": m{"title": "x"}},
+		{"toolName": "t3-code__t3_thread_read", "toolInput": args},
+	} {
+		if refused, answer := ask(t, "grok", input); refused {
+			t.Errorf("%s is no start: %s", input["toolName"], answer)
+		}
 	}
 	for harness, input := range map[string]m{
 		"codex":       {"tool_name": "mcp__chat__send_message", "tool_input": m{"message": "x"}},

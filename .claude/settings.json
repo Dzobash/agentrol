@@ -6,11 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.agents/hooks/quota-start.sh",
-              "claude"
-            ],
+            "command": "sh \"${CLAUDE_PROJECT_DIR:-$GROK_WORKSPACE_ROOT}/.agents/hooks/quota-start.sh\" claude",
             "timeout": 60,
             "onFailure": "block"
           }

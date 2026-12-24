@@ -41,6 +41,7 @@ var hookHarnesses = map[string]string{
 	"antigravity": "antigravity",
 	"vibe":        "mistral-vibe",
 	"cursor":      "cursor",
+	"grok":        "cursor", // Grok's own program uses the Cursor subscription.
 	"muse":        "muse",
 }
 
@@ -115,6 +116,14 @@ func arguments(v any) (args map[string]any, bad bool) {
 	return args, args == nil && truthy(v)
 }
 
+func isWrapper(tool string) bool {
+	return endsWithTool(tool, "tool_call") || endsWithTool(tool, "use_tool")
+}
+
+func isT3Start(tool string) bool {
+	return isWrapper(tool) || slices.Contains(t3StartTools, shortToolName(tool))
+}
+
 func parseHookCall(raw []byte) (hookCall, error) {
 	var in any
 	if err := decodeLoose(raw, &in); err != nil {
@@ -125,10 +134,10 @@ func parseHookCall(raw []byte) (hookCall, error) {
 		return hookCall{}, errors.New("the hook input is not an object")
 	}
 	call := hookCall{
-		Tool:  strOrEmpty(m["tool_name"]),
+		Tool:  strOrEmpty(firstTruthy(m, "tool_name", "toolName")),
 		Model: strOrEmpty(firstTruthy(m, "model", "modelName")),
 	}
-	call.Args, call.Bad = arguments(m["tool_input"])
+	call.Args, call.Bad = arguments(firstTruthy(m, "tool_input", "toolInput"))
 	if tc := looseMap(m["toolCall"]); tc != nil { // Antigravity
 		call.Tool = strOrEmpty(tc["name"])
 		call.Args, call.Bad = arguments(tc["args"])
@@ -139,14 +148,28 @@ func parseHookCall(raw []byte) (hookCall, error) {
 		}
 		call.Args, call.Bad = arguments(call.Args["Arguments"])
 	}
-	// T3 Code gives some agent tools a wrapper, tool_call, with the real tool inside.
-	for depth := 0; endsWithTool(call.Tool, "tool_call"); depth++ {
+	// T3 Code gives some agent tools a wrapper, tool_call, with the real tool inside. Grok may use use_tool.
+	for depth := 0; isWrapper(call.Tool); depth++ {
 		if depth == 3 {
 			return hookCall{}, errors.New("the hook input wraps a tool too often")
 		}
 		inner := call.Args
-		call.Tool = strOrEmpty(firstTruthy(inner, "name", "toolName", "tool_name", "tool"))
-		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input"))
+		names := []string{"name", "toolName", "tool_name", "tool"}
+		call.Tool = strOrEmpty(firstTruthy(inner, names...))
+		if truthy(m["toolName"]) { // Grok does not document which field names the tool, so any start counts.
+			// The name of an agent can stand next to the tool, so the tools of T3 Code go first.
+			for _, wanted := range []func(string) bool{looksLikeGrokStart, isT3Start} {
+				for _, field := range names {
+					if name := strOrEmpty(inner[field]); wanted(name) {
+						call.Tool = name
+					}
+				}
+			}
+		}
+		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input", "toolInput", "parameters", "params"))
+		for field := range inner { // Without known arguments, any other field may hold them.
+			call.Bad = call.Bad || call.Args == nil && !slices.Contains(names, field)
+		}
 	}
 	if call.Tool == "" {
 		return hookCall{}, errors.New("the hook input names no tool")
@@ -208,6 +231,40 @@ func shortToolName(name string) string {
 	return name
 }
 
+var (
+	camelCase    = regexp.MustCompile(`([a-z])([A-Z])`)
+	grokStart    = regexp.MustCompile(`agent|task|workflow|schedul|spawn|swarm`)
+	grokMessage  = regexp.MustCompile(`message|send_input`)
+	grokHarmless = regexp.MustCompile(`(^|_)(get|list|read|wait|kill|stop|cancel|delete|status|output)(_|$)`)
+)
+
+// grokTool returns the kind of a tool of Grok itself. Its documentation does not name these
+// tools, so every name that looks like a start counts as one.
+func grokTool(name string) string {
+	short := shortToolName(name)
+	if slices.Contains(t3StartTools, short) {
+		return short
+	}
+	if strings.Contains(name, "__") {
+		return "" // another MCP server
+	}
+	words := strings.ToLower(camelCase.ReplaceAllString(name, "${1}_$2"))
+	switch {
+	case grokHarmless.MatchString(words):
+		return ""
+	case grokMessage.MatchString(words):
+		return "send_message"
+	case grokStart.MatchString(words):
+		return "Agent"
+	}
+	return short
+}
+
+func looksLikeGrokStart(name string) bool {
+	kind := grokTool(name)
+	return slices.Contains(t3StartTools, kind) || ownStartTools[kind] || ownMessageTools[kind] || kind == "RemoteTrigger"
+}
+
 // ---------------------------------------------------------------------------
 // What does the call start, and on which subscription?
 // ---------------------------------------------------------------------------
@@ -228,8 +285,8 @@ func poolOf(provider, model string) string {
 
 // startsOf lists what the call starts. Another machine has its own quota data, which
 // cannot be read from here, so a start there is on an unknown subscription.
-func (c *startChecker) startsOf(call hookCall, own string) []workStart {
-	starts := c.localStartsOf(call, own)
+func (c *startChecker) startsOf(call hookCall, harness string) []workStart {
+	starts := c.localStartsOf(call, harness)
 	if truthy(call.Args["environmentId"]) {
 		for i := range starts {
 			starts[i].Problem = otherMachine
@@ -238,7 +295,8 @@ func (c *startChecker) startsOf(call hookCall, own string) []workStart {
 	return starts
 }
 
-func (c *startChecker) localStartsOf(call hookCall, own string) []workStart {
+func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart {
+	own := hookHarnesses[harness]
 	a := call.Args
 	self := func(text string) workStart {
 		return workStart{Provider: own, Pool: poolOf(own, call.Model), Text: text}
@@ -295,6 +353,9 @@ func (c *startChecker) localStartsOf(call hookCall, own string) []workStart {
 	}
 
 	tool := shortToolName(call.Tool)
+	if harness == "grok" {
+		tool = grokTool(call.Tool)
+	}
 	if call.Bad && (slices.Contains(t3StartTools, tool) || ownStartTools[tool] || ownMessageTools[tool] || tool == "RemoteTrigger") {
 		return []workStart{{Problem: "the arguments cannot be read"}}
 	}
@@ -386,7 +447,13 @@ func (c *startChecker) localStartsOf(call hookCall, own string) []workStart {
 		return []workStart{self(strOrEmpty(firstTruthy(a, "prompt", "message", "task")))}
 	}
 	if ownMessageTools[tool] {
-		text := strOrEmpty(firstTruthy(a, "message", "Message", "input"))
+		texts := 0
+		for _, field := range []string{"message", "Message", "input", "text", "prompt"} {
+			if truthy(a[field]) {
+				texts++
+			}
+		}
+		text := strOrEmpty(firstTruthy(a, "message", "Message", "input", "text", "prompt"))
 		if text == "" && truthy(a["notify_when_idle"]) {
 			return nil // asks for a notice only
 		}
@@ -395,6 +462,7 @@ func (c *startChecker) localStartsOf(call hookCall, own string) []workStart {
 		}
 		s := self(text)
 		s.Message = true
+		s.Extra = texts > 1 || extra(a) // STOP with a second text or an attachment is no plain STOP.
 		if own == "antigravity" {
 			s.Pool = "" // The other agent may run on another model, and the call does not say which.
 		}
@@ -609,8 +677,7 @@ func (c *startChecker) check(harness string, raw []byte) (result startDecision, 
 			all = []startDecision{result}
 		}
 	}()
-	own, ok := hookHarnesses[harness]
-	if !ok {
+	if _, ok := hookHarnesses[harness]; !ok {
 		d := refuse("the quota check does not know this agent tool")
 		return d, []startDecision{d}
 	}
@@ -621,7 +688,7 @@ func (c *startChecker) check(harness string, raw []byte) (result startDecision, 
 	}
 	result = startDecision{Allow: true, Kind: "none"}
 	var notes []string
-	starts := c.startsOf(call, own)
+	starts := c.startsOf(call, harness)
 	for _, s := range starts {
 		s.Several = len(starts) > 1
 		d := c.decide(s)
@@ -718,6 +785,10 @@ func hookAnswer(harness string, d startDecision) obj {
 		}
 		if d.Note != "" {
 			return obj{{"decision", "allow"}, {"reason", d.Note}}
+		}
+	case "grok": // Its documentation names no field for a note on an allowed call, so the note is only in the log.
+		if !d.Allow {
+			return obj{{"decision", "deny"}, {"reason", refusal}}
 		}
 	case "vibe":
 		if !d.Allow {

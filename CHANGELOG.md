@@ -36,6 +36,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - A check that refuses new work on a subscription with too little quota left, before the agent's tool
   call runs. It also covers new tasks for existing threads. `make copy` brings it to other projects
   ([ADR 0009](docs/adr/0009-quota-check-before-a-start.md)).
+- The quota check has its own entry for Grok. It has not been tested in Grok yet.
 - A list of [known gaps](docs/known-gaps.md).
 - An investigation of a [Kimi subscription](docs/investigations/kimi-subscription.md), with the
   conclusion not to add one now.

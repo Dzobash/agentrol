@@ -4,6 +4,7 @@
 import json
 import re
 import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -20,10 +21,10 @@ def load(name):
 
 
 class HookTest(unittest.TestCase):
-    def matches(self, matcher, prefixes, own):
+    def matches(self, matcher, prefixes, own, harmless=()):
         for name in [p + t for p in prefixes for t in T3] + own:
             self.assertRegex(name, matcher)
-        for name in ("Bash", "Read", prefixes[0] + "t3_thread_read"):
+        for name in harmless or ("Bash", "Read", prefixes[0] + "t3_thread_read"):
             self.assertIsNone(re.search(matcher, name), name)
 
     def test_claude(self):
@@ -52,6 +53,38 @@ class HookTest(unittest.TestCase):
         self.assertTrue(hook["strict"] and hook["match"].startswith("re:"))
         self.matches(hook["match"][3:], ["mcp_t3_code."], ["agents_spawn", "agents.spawn", "agents.send_message"])
 
+    def test_grok(self):
+        group, = load(".grok/hooks/quota-start.json")["hooks"]["PreToolUse"]
+        self.matches(group["matcher"], ["t3-code__"], ["spawn_subagent", "send_subagent_message", "Task", "Agent", "workflow", "use_tool", "SendMessage", "SendInput", "RemoteTrigger"],
+                     harmless=("Bash", "Read", "run_terminal_command"))
+        self.assertTrue(group["hooks"][0]["failClosed"])
+
+    def test_every_command_names_the_script_itself(self):
+        """An agent tool that reads another one's settings may ignore "args". What is left would then be
+        a bare "sh", which runs its input, and so the text of a task, as commands."""
+        found = 0
+        for name in (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json", ".grok/hooks/quota-start.json", ".vibe/hooks.toml"):
+            data = tomllib.loads((ROOT / name).read_text()) if name.endswith(".toml") else load(name)
+            waiting = [data]
+            while waiting:
+                item = waiting.pop()
+                waiting += item.values() if isinstance(item, dict) else item if isinstance(item, list) else []
+                if isinstance(item, dict) and "command" in item:
+                    found += 1
+                    self.assertRegex(item["command"], r'^sh [^|;&]*\.agents/hooks/quota-start\.sh"? [a-z]+', name)
+                    self.assertNotIn("args", item, name)
+        self.assertEqual(found, 6)
+
+    def test_the_claude_entry_answers_claude_and_grok_in_their_format(self):
+        command = load(".claude/settings.json")["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        text = {"prompt": 'x `echo RAN >&2` "hookEventName"'}
+        claude = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {**text, "hookEventName": "hookEventName"}}
+        grok = {"hookEventName": "PreToolUse", "toolName": "Agent", "toolInput": text}
+        for env, start, answer in (("CLAUDE_PROJECT_DIR", claude, "hookSpecificOutput"), ("GROK_WORKSPACE_ROOT", grok, "decision")):
+            done = subprocess.run(["/bin/sh", "-c", command], cwd="/", input=json.dumps(start), text=True, capture_output=True,
+                                  env={"HOME": "/nonexistent", "PATH": "/usr/bin:/bin", env: str(ROOT), "GROK_HOOK_EVENT": "PreToolUse"})
+            self.assertEqual((done.returncode, done.stderr, list(json.loads(done.stdout))[0]), (0, "", answer))
+
     def run_script(self, tool, call):
         # Without a home folder and with a bare PATH, the quota tool cannot be found.
         done = subprocess.run(["/bin/sh", str(ROOT / SCRIPT), tool], input=json.dumps(call), text=True,
@@ -77,6 +110,8 @@ class HookTest(unittest.TestCase):
         for wanted, tool, given in (
             ("allow", "claude", call(send, {"threadId": "x", "message": "STOP"})),
             ("allow", "claude", call("SendMessage", {"to": "x", "message": "stop"})),
+            ("allow", "claude", call(send, {"threadId": "x", "message": "STOP\n"})),
+            ("deny", "claude", call(send, {"threadId": "x", "message": "STOP\nNew task"})),
             ("allow", "claude", call(queue, {"action": "cancel", "queuedRunId": "x"})),
             ("allow", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": {"action": "list"}})),
             ("allow", "antigravity", {"toolCall": {"name": "send_message", "args": {"Recipient": "x", "Message": "STOP"}}}),
@@ -84,6 +119,36 @@ class HookTest(unittest.TestCase):
             ("allow", "cursor", call("MCP:t3_thread_send", json.dumps({"threadId": "x", "message": "STOP"}))),
             ("allow", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": json.dumps({"action": "cancel"})})),
             ("allow", "claude", call("mcp__t3-code__t3_thread_configure", {"threadId": "x"})),
+            ("allow", "grok", {"toolName": "send_subagent_message", "toolInput": {"message": "STOP"}}),
+            *[("deny", "grok", {"toolName": name, "toolInput": {"prompt": "x"}})
+              for name in ("spawn_subagent", "SubAgent", "create_subagent", "launch_task", "run_agent", "start_workflow")],
+            *[("allow", "grok", {"toolName": name, "toolInput": {"id": "x"}}) for name in ("get_task_output", "TaskStop", "t3-code__t3_thread_read")],
+            # Without the quota tool, what is inside a wrapper of Grok cannot be read, so all of it is refused.
+            *[("deny", "grok", {"toolName": tool, "toolInput": {"tool": name, "input": {"message": "STOP"}}})
+              for tool in ("use_tool", "t3-code__tool_call", "mcp__t3-code__tool_call") for name in ("Task", "t3_thread_send", "read_file")],
+            ("deny", "grok", {"toolName": "spread_agent", "toolInput": {"prompt": "a__b"}}),
+            ("allow", "grok", {"toolName": "chat__send_message", "toolInput": {"message": "x"}}),
+            ("allow", "grok", {"toolName": "send_subagent_message", "toolInput": {"text": "STOP"}}),
+            ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP the old work and start PR 2"}}),
+            ("allow", "grok", {"toolName": "t3-code__t3_thread_send", "toolInput": {"threadId": "x", "message": " STOP\n"}}),
+            # Some agent tools send all arguments as one text.
+            *[(wanted, tool, form(json.dumps({"threadId": "x", "message": text}))) for wanted, text in (
+                ("allow", "STOP"), ("allow", "STOP\n"), ("deny", "STOP\nNew task"), ("deny", 'New "message":"STOP"'), ("deny", 'New "message":"STOP\n"'))
+              for tool, form in (
+                ("grok", lambda a: {"toolName": "t3-code__t3_thread_send", "toolInput": a}),
+                ("cursor", lambda a: call("MCP:t3_thread_send", a)),
+                ("vibe", lambda a: call("mcp_t3_code.tool_call", {"name": "t3_thread_send", "arguments": a})),
+                ("antigravity", lambda a: {"toolCall": {"name": "call_mcp_tool", "args": {"ToolName": "t3_thread_send", "Arguments": a}}}))],
+            ("deny", "grok", {"toolName": "t3-code__t3_queue", "toolInput": json.dumps({"action": "edit", "text": "x"})}),
+            ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP", "Message": "New task"}}),
+            ("deny", "grok", {"toolName": "", "toolInput": {"prompt": "x"}}),
+            ("deny", "grok", {"toolName": "spawn", "toolInput": {"text": "x"}}),
+            ("deny", "grok", {"toolName": "SendInput", "toolInput": {"id": "x", "input": "New task"}}),
+            ("deny", "grok", {"toolName": "send_input", "toolInput": {"id": "x", "input": '{"message":"STOP"} Now do this'}}),
+            ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "New task", "text": "STOP"}}),
+            ("deny", "grok", {"toolName": "spawn_subagent", "toolInput": {"prompt": "x", "message": "STOP"}}),
+            ("deny", "grok", {"toolName": "spawn_subagent", "toolInput": {"message": "STOP"}}),
+            ("deny", "grok", {"toolName": "t3-code__delegate_task", "toolInput": {"task": "x"}}),
             ("deny", "claude", call("mcp__t3-code__t3_thread_configure", {"modelSelection": {"instanceId": "codex", "model": "x"}})),
             ("deny", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": json.dumps({"action": "edit", "text": "New"})})),
             ("deny", "claude", call(queue, {"action": "edit", "text": 'Review the failing test for "message":"STOP"'})),
@@ -107,6 +172,19 @@ class HookTest(unittest.TestCase):
         ):
             with self.subTest(given):
                 self.assertEqual("deny" in json.dumps(self.run_script(tool, given)), wanted == "deny")
+
+    def test_an_older_quota_tool_counts_as_missing(self):
+        # An older version answers like this for a tool it does not know. Grok may not read that format.
+        reason = "Start refused by the quota check (unknown): the quota check does not know this agent tool. Ask the owner."
+        with tempfile.TemporaryDirectory() as home:
+            program = Path(home, "go/bin/t3-quota-mcp")
+            program.parent.mkdir(parents=True)
+            program.write_text("#!/bin/sh\ncat >/dev/null\necho '%s'\n" % json.dumps({"hookSpecificOutput": {"permissionDecisionReason": reason}}))
+            program.chmod(0o755)
+            for name, answer in (("spawn_subagent", "deny"), ("read_file", None)):
+                done = subprocess.run(["/bin/sh", str(ROOT / SCRIPT), "grok"], input=json.dumps({"toolName": name, "toolInput": {}}), text=True,
+                                      capture_output=True, env={"HOME": home, "PATH": "/usr/bin:/bin"})
+                self.assertEqual(json.loads(done.stdout).get("decision"), answer)
 
     def test_a_missing_script_refuses_in_the_tools_that_let_failures_through(self):
         codex = load(".codex/hooks.json")["hooks"]["PreToolUse"][0]["hooks"][0]["command"]

@@ -4,6 +4,8 @@
 |---|---|
 | Work with the coordinator | [HOW-TO](../HOW-TO.md) |
 | Know the rules agents follow | [AGENTS.md](../AGENTS.md) |
+| See how agents publish, clean up, and hand over | [Publishing](../.agents/publishing.md) |
+| See what agents check before they suggest a tool | [Dependencies](../.agents/dependencies.md) |
 | See or change which model does what | [Model routing](../.agents/routing.md) |
 | See the short commands (skills) | [Skills](../.agents/skills/README.md) |
 | Build and connect the quota tool | [t3-quota-mcp](../tools/t3-quota-mcp/README.md) |

@@ -43,6 +43,7 @@ KEYS = re.compile(
     r"|(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|sk-|xox[bp]-)[A-Za-z0-9_-]{16,}"
     r"|(?<![A-Za-z0-9])AKIA[A-Z0-9]{16}(?![A-Za-z0-9])"
 )
+RULES_LIMIT = 32768
 SUBJECT = re.compile(r"^(feat|fix|docs|test|refactor|ci|chore|build|perf|revert)(\([^)]+\))?!?: .+")
 GIT_SUBJECT = re.compile(r"^(?:Merge|Revert|fixup!|squash!) ")
 
@@ -326,6 +327,13 @@ def check_copyable(name: str, text: str) -> list[str]:
     return errors
 
 
+def check_size(name: str, data: bytes) -> list[str]:
+    """Codex reads only the first 32 KiB of AGENTS.md and says nothing about the rest (ADR 0010)."""
+    if name == "AGENTS.md" and len(data) > RULES_LIMIT:
+        return [f"{len(data)} bytes, but Codex reads only the first {RULES_LIMIT}"]
+    return []
+
+
 def files() -> list[Path]:
     out = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     found = []
@@ -359,6 +367,7 @@ def check_working() -> tuple[list[str], str]:
                 found = check_private(name) + ["file could not be read"]
             else:
                 found = check_stored(name, "100644", data) + check_copyable(name, data.decode("utf-8", "replace"))
+                found += check_size(name, data)
                 if name.endswith(".md"):
                     found += check_links(path, data.decode("utf-8", "replace"))
         label = safe_label(name)

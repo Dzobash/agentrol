@@ -19,3 +19,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0011](0011-the-program-chooses-the-route.md) | The program chooses the route | Accepted |
 | [0012](0012-more-routes-security-jobs-and-a-mistral-pace.md) | More routes, security jobs, and a pace for Mistral | Accepted |
 | [0013](0013-route-check-switched-on.md) | The route check is switched on, without reservations | Accepted |
+| [0014](0014-public-ci.md) | Checks and dependency updates before going public | Accepted |

@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: make check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Check the runner's Python version
+        run: python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'
+      - run: make check
+
+  scan:
+    name: Betterleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the Linux x64 release before extracting it
+        id: verify
+        env:
+          VERSION: '2.0.3'
+          SHA256: '08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' \
+            --output betterleaks.tar.gz \
+            "https://github.com/betterleaks/betterleaks/releases/download/v${VERSION}/betterleaks_${VERSION}_linux_x64.tar.gz"
+          printf '%s  betterleaks.tar.gz\n' "$SHA256" | sha256sum --check
+          tar -xzf betterleaks.tar.gz betterleaks
+      - name: Scan history including merge patches and messages
+        run: |
+          "$RUNNER_TEMP/betterleaks" git . --include=merges,commit-messages,tag-messages \
+            --redact --silent --no-allow-signatures
+      - name: Scan the checked-out files
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/betterleaks" fs . --redact --silent --no-allow-signatures

@@ -1,9 +1,12 @@
 # Known gaps
 
-Rare problems that the reviews found and that are not fixed yet. **This list must be empty,
-or the owner must accept each remaining line, before the repository becomes public.** A new
-full review is due then, too: the last one covered `c9f7e52`. The owner decided on 2026-12-22
-to upload the fixes made after it to a private repository without another full review.
+On 2026-12-24 the owner accepted all four missed cases, three false alarms, five quota
+tool limitations and the need to run `make setup` in each clone
+([ADR 0014](adr/0014-public-ci.md)). These limitations still apply.
+
+**The repository stays private until a new full review after the CI change merges
+says `APPROVE`.** The last full review covered `c9f7e52`. On 2026-12-22 the owner
+allowed the later fixes to go to a private repository without another full review.
 
 ## Private-data check (`tools/check.py`)
 

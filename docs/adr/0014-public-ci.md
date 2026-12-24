@@ -97,3 +97,8 @@ not cover every bundled dependency.
 Full history costs time as the repository grows. Findings need private investigation.
 Check any false alarm against the exact test fixture before considering an exception.
 Keep running local hooks and the scheduled local dependency checks.
+
+Dependabot can add a [support address in its sign-off](https://github.com/actions/setup-go/pull/790).
+The privacy hook rejects that address on the first push of any new branch that
+inherits it. Follow the [merge instructions](../../CONTRIBUTING.md#before-the-owner-merges)
+to keep it out of `main` without allowing the address in arbitrary files or messages.

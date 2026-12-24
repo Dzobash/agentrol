@@ -97,6 +97,7 @@ Owner
 ```
 
 - **Coordinator:** keeps the overview and stays small. It does not build large changes, read long logs, or manage review rounds. For a routine change that is quicker to make than to brief, it may act as the task lead itself, on a branch and with the same review.
+  - When a [command](skills/README.md#commands) clearly fits, it may end its answer with one line, such as "This would be a good moment for `council`: say 'council'." At most one per answer, and not again for the same work if the owner does not take it up. It never starts the command itself.
 - **Task lead:** owns one task and one branch until a review says `APPROVE`. It normally builds the change itself, so it already knows the code when fixes are needed. It launches the reviewer.
 - **Builder:** writes one bounded part, such as tests or a small fix, in the lead's worktree. The lead edits nothing while the builder runs, then checks the result and commits it with the builder's trailer. One builder at a time.
 - **Reviewer and helper:** read-only, one job each.
@@ -162,7 +163,7 @@ Before launching a lead, builder, reviewer, or helper, look the task up here and
 | Bash scripts, not plain `sh` | `bash-scripts` |
 | GitHub Actions | `secure-ci` |
 | Backups, or adding, moving, or upgrading a service that stores data | `backup-restore` |
-| `AGENTS.md`, this file, or a skill | `writing-for-agents` |
+| `AGENTS.md`, a file directly in `.agents/`, or a skill | `writing-for-agents` |
 
 - **At most two** guides per brief. If more match, take the two where a mistake would do the most damage. If none match, write "none".
 - **Look at the work, not at words.** A text that only mentions Kubernetes needs no guide.
@@ -216,7 +217,14 @@ When the **main coordinator's own** plan appears in `blocked`, the coordinator:
 
 **Only one coordinator works at a time.** The new coordinator starts from the finished file, and the two threads never message each other.
 
-**If the old coordinator cannot finish this,** for example because its plan is completely empty, the owner can start the new thread early with the same file. Before it reads or waits for any listed child, the new coordinator checks that child in T3's own data, not in the handoff file: `t3_thread_list` with `includeSubagents: true` (all pages) shows each thread's project and `parentThreadId` without opening messages. The child must be in this project, and its parent must be the old coordinator or a lead whose own parent is the old coordinator. The old coordinator is the one thread, started by the owner, that is the parent of all directly launched children. If any of this cannot be confirmed, it does not open that thread and asks the owner. It then reads each missing result directly from the child's thread with `t3_thread_read`. If a child or its reviewer is still running, it waits with `t3_thread_wait` and `untilDelegatedWorkSettled: true`, and launches nothing until all have finished. It never edits the handoff file, and the old coordinator does nothing more than step 3 allows.
+**If the old coordinator cannot finish this,** for example because its plan is completely empty, the owner can start the new thread early with the same file. Before it reads or waits for any listed child, the new coordinator checks two things in T3's own data, not in the handoff file. `t3_thread_list` with `includeSubagents: true` (all pages) shows each thread's project, `parentThreadId`, and who started it (`createdBy`), without opening messages.
+
+- **The old coordinator** is the one thread in this project that the owner started and that is the parent of all children the file lists as launched directly. Tell the owner its title and wait for a yes, because a wrong file can point to another thread. If no single thread fits, ask which one it is.
+- **Each child** is in this project too, and its parent is the old coordinator, or a lead whose own parent is the old coordinator.
+
+If any of this cannot be confirmed, the new coordinator neither opens that thread nor waits for it, and asks the owner.
+
+It then reads each missing result directly from the child's thread with `t3_thread_read`. If a child or its reviewer is still running, it waits with `t3_thread_wait` and `untilDelegatedWorkSettled: true`, and launches nothing until all have finished. It never edits the handoff file, and the old coordinator does nothing more than step 3 allows.
 
 A **task lead** never does this. If its own plan is blocked, it finishes its task. If its reserved review plan is blocked or failing, it commits, ends its turn, and reports the SHA, `Review: NOT RUN`, the reason, and `eligible_again_at` (or "unknown"). The active coordinator then reserves another plan and continues the same lead with `t3_thread_send` if the [quota gate](#quota-gate) allows it, or starts the review itself.
 
@@ -229,10 +237,13 @@ Also offer a fresh thread after each milestone, or once the thread passes about 
    - whether other routes from the same row are allowed as stand-ins (normally yes). The coordinator picks a stand-in on another plan;
    - how many tasks run on each subscription, counting the coordinator, and which one is kept free for reviews;
    - what must wait for what, any uneven spread and why, and blocked plans with their `eligible_again_at`.
-2. **Launch everything that is ready, then end the turn.** T3 wakes the coordinator when a child finishes. Do not poll.
+2. **Launch everything that is ready together, then end the turn.** T3 wakes the coordinator when a child finishes. Do not poll. Start each review as soon as its build is finished.
 3. **Keep wake-ups short:** record the result, launch what it unblocks, and end the turn. Report to the owner when a task is done or a decision is needed.
 4. **Isolate writes:** `isolation: "worktree"` for leads, `isolation: "shared"` for everyone else. A lead's children then see the lead's worktree. Each branch and each file has one writer at a time, including shared docs. The lead edits nothing while a reviewer runs.
 5. **Write a complete brief.** Children see none of the chat. Leave out secrets and personal data.
+   - The `Approved by the owner:` line quotes the approved plan and never lists more than the owner approved.
+   - A lead may launch only the builders and reviewers that this line lists, or a stand-in from the same routing row if the line allows it. In `strict` mode it reports back before each launch, and the coordinator asks the owner.
+   - Name the off-limits paths from `AGENTS.md` Sections 1 and 9, files that belong to sibling tasks, and the allowed commands, including `make check` for changes.
 
    ~~~text
    Role: <task lead | builder | reviewer | helper>. <Leads: "You are expressly assigned the task-lead role.">
@@ -264,9 +275,8 @@ Start a **separate thread** (`t3_thread_launch`) only when the owner asks for on
 ## 5. Exact-SHA Reviews
 
 - **Select by risk and maker.** Follow `AGENTS.md` Section 7 for risk levels, and take the reviewer from Section 3.
-  - **Low:** mechanical edits. **Normal:** ordinary behaviour changes.
-  - **High:** architecture, concurrency, lifecycle, permissions, or agent rules.
-  - **Critical:** security controls, or a possible irreversible data loss. Critical and security changes also need an independent second opinion.
+  - **High-risk, critical, and security changes** use the row "High-risk, critical, or security main review".
+  - **Critical and security changes** also need someone from the row "Second opinion".
 - **Establish independence.** The reviewer's maker must differ from the maker of every model that wrote part of the change, regardless of hosting. Native and hosted Claude are both Anthropic. `large4`, `m5-flash`, and `m5-nano` are all Mistral. If only the author's maker is available, use a fresh session with zero chat history and document why. Prefer a third maker for the second opinion, and never show it the first reviewer's findings.
 - **Review one exact commit.** The first round is a full review. Later rounds may be fix reviews, but a high-risk, critical, or security change needs a full review of the final SHA to get `APPROVE`. `AGENTS.md` Section 7 defines both. Name the scope and the starting SHA in the brief. For a fix review, continue the same reviewer thread (`t3_thread_send`) if its plan passes the [quota gate](#quota-gate) and is still among the candidates in [Choosing a plan](#choosing-a-plan), because it already knows the change. Otherwise use another reviewer. Give a full final review to a fresh session. Freeze the branch or review an immutable SHA. Any change starts a new round.
 - **Report and close findings** in the `AGENTS.md` format. `APPROVE` requires zero blocking findings.
@@ -278,7 +288,7 @@ These apply before tiers, plans, pace, or retries.
 
 - **Irreversible or external actions** (pushes, PRs or issues, deploys, payments, emails, production data, deleting unmerged resources) need explicit owner approval under `AGENTS.md`. Only the coordinator performs them, and only on a premium route from Section 2. Leads, builders, reviewers, and helpers never do. If the coordinator is not on a premium route, or has reached the coordinator stop, it pauses and gives the owner the exact action, the reviewed SHA, and the open gates.
 - **Vibe and Muse work stays bounded and easy to check.** No long autonomous runs, browser or computer use, external actions, or task-lead role. They may be builders, helpers, or second reviewers.
-- **Grok is read-only.** It may do current information, exploration, and second opinions on trial. No edits, main reviews, browser, or computer use. Use it only through the owner's Cursor account with Privacy Mode (no training) on, and never through an API key. It is not confirmed that this setting covers use through T3 Code, so Grok stays Public-only.
+- **Grok is read-only.** It may do current information, exploration, and second opinions on trial. No edits, main reviews, browser, or computer use. Use it only through the owner's Cursor account, never through an API key, and only after the owner has confirmed that Privacy Mode (no training) is on. It is not confirmed that this setting covers use through T3 Code, so Grok stays Public-only.
 - **Helium output needs evidence.** For code changes, require tests that would fail without the change. For research and exploration, require sources or `file:line` references, and spot-check them. Do not accept its own claim of success.
 - **Data boundaries:** `AGENTS.md` applies to every route. Keep secrets out of all models and prompts. Permanent personal or customer data may go only to a local model on the owner's machine, and only if the repository permits it.
 - **Public-only gate:** Routes tagged **Public-only** may reach only public project material, unless the owner approves that route for a defined scope of short-lived private project material. Public means free of confidentiality limits and embargoes, and already published or intended for release. Establish that for unpushed work first. This applies even if the repository's `AGENTS.md` does not mention it.

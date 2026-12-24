@@ -454,6 +454,20 @@ class CopyTest(unittest.TestCase):
         self.first_copy("links")
         self.assertEqual((self.project / ".agents/routing.md").read_text(), "routes 1\n")
 
+    def test_rules_that_get_too_long_for_gemini_are_copied_with_a_note(self):
+        shared = len("# Rules\n\nfirst\n\n")
+        for extra, note in ((0, False), (1, True)):
+            with self.subTest(extra=extra):
+                self.setUp()
+                own = "## 9. Ours\n"
+                own += "x" * (24000 + extra - shared - len(own))
+                self.put(self.project, "AGENTS.md", "# Rules\n\nfirst\n\n" + own)
+                self.save(self.project)
+                code, out = self.copy("--skills", "links")
+                self.assertEqual(code, 0, out)
+                self.assertEqual("Shorten the project's Section 9 by 1 bytes" in out, note, out)
+                self.assertTrue((self.project / "AGENTS.md").read_text().endswith(own))
+
     def test_the_files_next_to_the_rules_are_copied(self):
         self.first_copy("links")
         for name in ("publishing", "dependencies"):

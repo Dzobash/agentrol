@@ -36,7 +36,9 @@ down, so more text alone does not prevent it.
 - **The check does not enforce a small model for the tiny task.** The rule asks for one. A list of
   model names in the tool would go out of date and then block every refresh, while a larger model
   costs one short answer.
-- **If the check itself fails or takes too long, the start is refused.**
+- **If the check itself fails or takes too long, the start is refused.** For Grok this includes every
+  call inside its wrapper, even `STOP`, because its form is not documented and cannot be read safely
+  without the quota tool.
 
 ## Other options
 

@@ -29,6 +29,7 @@ SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills", ".agents/hooks")
 # Settings of the agent tools belong to the project. Only the entry of the quota check is shared (ADR 0009).
 SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json",
             ".grok/hooks/quota-start.json", ".vibe/hooks.toml")
+BARE_SHELL = re.compile(r"\s*(\S*/)?(ba|da|k|z)?sh\s*")
 CHECK_USE = re.compile(r"quota-start\.sh(?![\w.-])")  # under any path
 SECTION_9 = re.compile(rb"^## 9\. ", re.M)
 
@@ -134,8 +135,6 @@ def merge_json(own: dict, shared: dict) -> dict:
 def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[bytes]) -> bytes:
     """The project's settings with the current quota check instead of an earlier version of it.
     Its other settings stay as they are."""
-    if name.endswith(".json") and has_bare_shell(json.loads(shared)):
-        raise Stop(f"this version of the master copy still has an unsafe entry in {name}. Fetch, and copy a newer version")
     if own is None:
         return shared
     try:
@@ -164,8 +163,6 @@ def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[b
         raise Stop(f"cannot add the quota check to {name}: {error}. Add it by hand first") from error
     if CHECK_USE.search(json.dumps(hooks)):
         raise Stop(f"the project changed the entry of the quota check in {name}. Remove that entry first, and move the change to the master copy")
-    if has_bare_shell(hooks):
-        raise Stop(f"{name} has a hook whose command is only a shell. Remove it, or name its script in the command itself")
     return result
 
 
@@ -176,7 +173,7 @@ def has_bare_shell(data) -> bool:
         return any(map(has_bare_shell, data))
     if not isinstance(data, dict):
         return False
-    return str(data.get("command", "")).strip().rsplit("/", 1)[-1] in ("sh", "bash", "dash", "zsh") or any(map(has_bare_shell, data.values()))
+    return bool(BARE_SHELL.fullmatch(str(data.get("command", "")))) or any(map(has_bare_shell, data.values()))
 
 
 def files_below(folder: Path) -> list[Path]:
@@ -313,6 +310,14 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
     settings = {name: merge_settings(name, data, (project / name).read_bytes() if (project / name).exists() else None,
                                      master.versions[name])
                 for name, data in master.settings.items()}
+    for name in SETTINGS:  # An old version of the master copy may not have all of these files.
+        data = settings.get(name) or ((project / name).read_bytes() if (project / name).is_file() else b"{}")
+        try:
+            unsafe = name.endswith(".json") and has_bare_shell(json.loads(data))
+        except ValueError as error:
+            raise Stop(f"cannot read {name}: {error}") from error
+        if unsafe:
+            raise Stop(f"{name} would have a hook whose command is only a shell. Copy a newer version, or remove that hook from the project")
 
     # From here on, files change.
     for path in old:

@@ -357,7 +357,7 @@ class CopyTest(unittest.TestCase):
                 self.add_check(1)
                 self.put(self.master, name, entry(command="sh", args=[script]))
                 self.save(self.master)
-                self.refused("still has an unsafe entry", "--skills", "links")
+                self.refused("would have a hook whose command is only a shell", "--skills", "links")
                 self.put(self.master, name, entry(command="sh x/.agents/hooks/quota-start.sh"))
                 self.put(self.master, ".grok/hooks/quota-start.json", entry(command="sh x/.agents/hooks/quota-start.sh grok"))
                 self.save(self.master)
@@ -370,6 +370,17 @@ class CopyTest(unittest.TestCase):
                 self.assertEqual((self.project / name).read_text().count("quota-start.sh"), 1)
                 self.assertNotIn("args", (self.project / name).read_text())
                 self.assertTrue((self.project / ".grok/hooks/quota-start.json").is_file())
+
+    def test_an_old_master_without_settings_leaves_no_unsafe_hook(self):
+        for command, stops in (("sh", True), ("/bin/bash", True), ("test -x /bin/sh", False), ("sh ours.sh", False)):
+            with self.subTest(command):
+                self.setUp()
+                self.put(self.project, ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"command": command, "args": ["x"]}]}]}}))
+                self.save(self.project)
+                if stops:
+                    self.refused("only a shell", "--skills", "links")
+                else:
+                    self.first_copy("links")
 
     def test_a_linked_hooks_folder_is_never_read(self):
         self.add_check(1)

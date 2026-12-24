@@ -121,28 +121,13 @@ class HookTest(unittest.TestCase):
             *[("deny", "grok", {"toolName": name, "toolInput": {"prompt": "x"}})
               for name in ("spawn_subagent", "SubAgent", "create_subagent", "launch_task", "run_agent", "start_workflow")],
             *[("allow", "grok", {"toolName": name, "toolInput": {"id": "x"}}) for name in ("get_task_output", "TaskStop", "t3-code__t3_thread_read")],
-            ("deny", "grok", {"toolName": "use_tool", "toolInput": {"tool": "Task", "input": {"prompt": "x"}}}),
-            ("deny", "grok", {"toolName": "use_tool", "toolInput": {"tool": "t3-code__t3_queue", "input": json.dumps({"action": "edit", "text": "x"})}}),
-            ("allow", "grok", {"toolName": "use_tool", "toolInput": {"tool": "t3-code__t3_thread_read", "input": {"threadId": "x"}}}),
-            ("deny", "grok", {"toolName": "use_tool", "toolInput": {"tool": "Task", "input": {"prompt": 'a__b "tool":"a__b"'}}}),
+            # Without the quota tool, what is inside a wrapper of Grok cannot be read, so all of it is refused.
+            *[("deny", "grok", {"toolName": tool, "toolInput": {"tool": name, "input": {"message": "STOP"}}})
+              for tool in ("use_tool", "t3-code__tool_call", "mcp__t3-code__tool_call") for name in ("Task", "t3_thread_send", "read_file")],
             ("deny", "grok", {"toolName": "spread_agent", "toolInput": {"prompt": "a__b"}}),
-            ("allow", "grok", {"toolName": "use_tool", "toolInput": {"tool": "read_file", "input": {"path": "agent"}}}),
-            # The order of the fields and other names in the arguments change nothing.
-            *[("deny", "grok", {"toolName": "use_tool", "toolInput": {"input": {"name": name, "prompt": "x"}, "tool": tool}})
-              for name in ("worker", "get_report", "a__b") for tool in ("spawn_subagent", "Task", "RemoteTrigger", "t3-code__delegate_task")],
-            ("deny", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "Task", "input": {"prompt": "x"}})}),
-            ("allow", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "read_file", "input": {"path": "x"}})}),
-            ("allow", "grok", {"toolName": "use_tool", "toolInput": {"tool": "t3-code__t3_queue", "input": {"action": "cancel"}}}),
             ("allow", "grok", {"toolName": "chat__send_message", "toolInput": {"message": "x"}}),
             ("allow", "grok", {"toolName": "send_subagent_message", "toolInput": {"text": "STOP"}}),
-            ("allow", "grok", {"toolName": "use_tool", "toolInput": {"tool": "t3-code__t3_thread_send", "input": {"threadId": "x", "message": "STOP"}}}),
-            ("allow", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "send_message", "input": {"message": "STOP"}})}),
-            ("deny", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "send_message", "input": {"message": "STOP", "text": "new"}})}),
             ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP the old work and start PR 2"}}),
-            *[(wanted, "grok", {"toolName": tool, "toolInput": {"name": "t3_thread_send", "arguments": form({"threadId": "x", "message": text})}})
-              for tool in ("t3-code__tool_call", "mcp__t3-code__tool_call", "use_tool") for form in (dict, json.dumps)
-              for wanted, text in (("allow", "STOP"), ("deny", "New task"), ("deny", 'New "message":"STOP"'))],
-            ("deny", "grok", {"toolName": "use_tool", "toolInput": {"tool": "send_input", "input": {"id": "x", "input": '{"message":"STOP"} Now do this'}}}),
             ("deny", "grok", {"toolName": "spawn", "toolInput": {"text": "x"}}),
             ("deny", "grok", {"toolName": "SendInput", "toolInput": {"id": "x", "input": "New task"}}),
             ("deny", "grok", {"toolName": "send_input", "toolInput": {"id": "x", "input": '{"message":"STOP"} Now do this'}}),

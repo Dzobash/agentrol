@@ -120,6 +120,10 @@ func isWrapper(tool string) bool {
 	return endsWithTool(tool, "tool_call") || endsWithTool(tool, "use_tool")
 }
 
+func isT3Start(tool string) bool {
+	return isWrapper(tool) || slices.Contains(t3StartTools, shortToolName(tool))
+}
+
 func parseHookCall(raw []byte) (hookCall, error) {
 	var in any
 	if err := decodeLoose(raw, &in); err != nil {
@@ -153,10 +157,12 @@ func parseHookCall(raw []byte) (hookCall, error) {
 		names := []string{"name", "toolName", "tool_name", "tool"}
 		call.Tool = strOrEmpty(firstTruthy(inner, names...))
 		if truthy(m["toolName"]) { // Grok does not document which field names the tool, so any start counts.
-			for _, field := range names {
-				if name := strOrEmpty(inner[field]); looksLikeGrokStart(name) || isWrapper(name) {
-					call.Tool = name
-					break
+			// The name of an agent can stand next to the tool, so the tools of T3 Code go first.
+			for _, wanted := range []func(string) bool{looksLikeGrokStart, isT3Start} {
+				for _, field := range names {
+					if name := strOrEmpty(inner[field]); wanted(name) {
+						call.Tool = name
+					}
 				}
 			}
 		}

@@ -1,6 +1,6 @@
 # Quota check
 
-`quota-start.sh` runs before an agent's tool call and refuses a start on a subscription that is too low. The rule is in [routing: Quota gate](../routing.md#quota-gate). The limits and the decision are in the quota tool `t3-quota-mcp`, which must be installed on the computer. If it is missing or too old, every start is refused.
+`quota-start.sh` runs before an agent's tool call and refuses a start on a subscription that is too low. The rule is in [routing: Quota gate](../routing.md#quota-gate). The limits and the decision are in the quota tool `t3-quota-mcp`, which must be installed on the computer. If it is missing or too old, every start is refused, and in Grok also every call that is wrapped in another one, even `STOP`.
 
 | Agent tool | Settings file | What the owner does once | Seen to refuse a real call |
 |---|---|---|---|

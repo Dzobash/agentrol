@@ -6,6 +6,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Added
 
+- GitHub Actions runs `make check` and scans files and Git history with Betterleaks.
+  Dependabot groups monthly updates for actions and Go dependencies
+  ([ADR 0014](docs/adr/0014-public-ci.md)).
+
 - Job routing in `t3-quota-mcp` with a read-only preview, locked start
   bookings, seven-day thread counts, stale-data recovery and local diagnostics
   ([ADR 0011](docs/adr/0011-the-program-chooses-the-route.md)).
@@ -54,6 +58,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   conclusion not to add one now.
 
 ### Changed
+
+- The owner accepted all [known gaps](docs/known-gaps.md) on 2026-12-24.
+  A new full review is still due before the repository becomes public.
 
 - The route check is switched on: every start needs a JOB line, and the quota tool chooses plan and model. Leads start
   their own reviewers, and nobody reserves plans or writes a `Start:` line. Install the quota tool again before you use

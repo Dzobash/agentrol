@@ -75,7 +75,10 @@ func TestRouteBatchAndReviewRounds(t *testing.T) {
 	thread := m{"target": solJob(leadLine)["tool_input"].(m)["target"], "prompt": leadLine}
 	checkRoute(t, "claude", call("create_threads", m{"threads": []m{thread, thread, thread}}), true, "full")
 	// The denied batch left no reservations.
-	checkRoute(t, "claude", call("create_threads", m{"threads": []m{thread, thread}}), false)
+	batch := call("create_threads", m{"threads": []m{thread, thread}})
+	if out, err := routeProcess("claude", batch).Output(); err != nil || !json.Valid(out) || bytes.Contains(out, []byte("deny")) || bytes.Count(out, []byte("Usage -> Limits")) != 1 {
+		t.Error("expected one refresh notice for the approved batch")
+	}
 	checkRoute(t, "claude", solJob(leadLine), true, "full")
 
 	routeWorld(t, world(plenty))
@@ -181,6 +184,7 @@ func TestRouteExistingAndExplicitTarget(t *testing.T) {
 	} {
 		checkRoute(t, "claude", call("delegate_task", args), true)
 	}
+	routeWorld(t, map[string]left{"codex": plenty, "claude": {5, 50, 0}, gemini: {5, 50, 0}})
 	const review = "JOB: review; risk=normal; authors=OpenAI"
 	for _, fresh := range []bool{false, true} {
 		checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": review, "freshContext": fresh}), true, "new thread")
@@ -218,12 +222,15 @@ func TestRouteLifecycle(t *testing.T) {
 
 func TestRouteRefresh(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": {80, 80, 61}, "claude": {80, 80, 61}})
-	checkRoute(t, "claude", solJob(leadLine), true, refreshText, "Usage -> Limits", "providerInstanceId=codex", "model=gpt-6.1-terra", "options.reasoningEffort=medium")
+	checkRoute(t, "claude", solJob(leadLine), true, `\"`+refreshText+`\"`, "Usage -> Limits", "providerInstanceId=codex", "model=gpt-6.1-terra", "options.reasoningEffort=medium")
 	refresh := launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium")
 	checkRoute(t, "claude", launch(refreshText, "claudeAgent", "claude-haiku-5-5", "effort", "medium"), true, "Usage -> Limits")
 	checkRoute(t, "claude", solJob(refreshText), true)
 	checkRoute(t, "claude", refresh, false)
 	checkRoute(t, "claude", refresh, true, "10 minutes")
+	runs(t, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,status) VALUES
+		('first',unixepoch(),'codex','running'),('second',unixepoch(),'codex','running')`)
+	checkRoute(t, "claude", refresh, true, "full")
 }
 
 func TestRouteQueueTarget(t *testing.T) {
@@ -346,5 +353,69 @@ func TestRouteBusyCache(t *testing.T) {
 		} else {
 			t.Error("waited for the lock instead of checking the cache")
 		}
+	}
+}
+
+func TestRouteStaleIndependent(t *testing.T) {
+	old := left{80, 80, 61}
+	const review = "JOB: review; risk=critical; authors=OpenAI"
+	for _, other := range []left{old, {5, 50, 0}} {
+		routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: other, hosted: other})
+		checkRoute(t, "vibe", launch(review, "codex", "gpt-6.3-astra", "reasoningEffort", "high"), true,
+			"claude", "owner", "Usage -> Limits")
+	}
+}
+
+func TestRouteSkippedPlans(t *testing.T) {
+	old := left{80, 80, 61}
+	routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: old})
+	hints := []string{"claude", "Usage -> Limits", gemini, refreshText}
+	c := previewRoute(m{"caller": "claude", "job": leadLine})
+	for _, hint := range hints {
+		if c.Plan != "codex" || strings.Count(c.Reason, hint) != 1 {
+			t.Errorf("preview missing or repeating %s: %+v", hint, c)
+		}
+	}
+	checkRoute(t, "claude", solJob(leadLine), false, hints...)
+	checkRoute(t, "claude", launch(leadLine, "codex", "gpt-6.2-sol", "reasoningEffort", "medium"), true, hints...)
+	for _, tool := range []string{"cursor", "grok"} {
+		routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: old})
+		input := solJob(leadLine)
+		if tool == "grok" {
+			input = m{"toolName": "t3-code__delegate_task", "toolInput": input["tool_input"]}
+		}
+		checkRoute(t, tool, input, false, hints...)
+	}
+	if c := previewRoute(m{"caller": "wrong", "job": leadLine}); !strings.Contains(c.Reason, "codex") || !strings.Contains(c.Reason, hosted) {
+		t.Errorf("missing valid callers: %s", c.Reason)
+	}
+}
+
+func TestRouteCancelledQueue(t *testing.T) {
+	routeWorld(t, nil)
+	runs(t, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,completed_at,provider,status) VALUES
+		('codex-thread',unixepoch()-120,NULL,'codex','running'),
+		('codex-thread',unixepoch()-90,unixepoch(),'codex','cancelled'),
+		('codex-thread',unixepoch()-80,NULL,'codex','interrupted'),
+		('codex-thread',unixepoch()-70,unixepoch(),'codex','superseded'),
+		('other',unixepoch()-60,NULL,'codex','superseded')`)
+	for _, want := range []int{1, 0} {
+		if want == 0 {
+			runs(t, doneRun)
+		}
+		a, err := loadActivity(time.Now(), "claude", "codex-thread")
+		if err != nil || a.running["codex"] != want || a.active != (want == 1) {
+			t.Errorf("want %d running, got %d, active %v: %v", want, a.running["codex"], a.active, err)
+		}
+	}
+}
+
+func TestRouteBrokenRuns(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": plenty})
+	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,payload_json) VALUES
+		(NULL,unixepoch(),'codex',NULL),('',unixepoch(),'codex',NULL),('broken',unixepoch(),'codex','{')`)
+	checkRoute(t, "claude", solJob(leadLine), false)
+	if out, err := exec.Command(testBinary, "doctor").Output(); err != nil || !bytes.Contains(out, []byte("Skipped run rows 3")) {
+		t.Error("doctor missed broken run rows")
 	}
 }

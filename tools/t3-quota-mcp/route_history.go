@@ -82,10 +82,11 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 		return a, err
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT r.thread_id, r.requested_at, r.completed_at IS NULL,
+	rows, err := db.Query(`SELECT coalesce(r.thread_id,''), r.requested_at, r.completed_at IS NULL,
 		lower(coalesce(r.status,'')), coalesce(nullif(r.provider_instance_id,''),nullif(r.provider,''),
 		nullif(t.provider_instance_id,''),t.default_provider,''),
-		coalesce(json_extract(r.payload_json,'$.modelSelection.model'),json_extract(t.payload_json,'$.modelSelection.model'),'')
+		CASE WHEN json_valid(coalesce(r.payload_json,'{}')) AND json_valid(coalesce(t.payload_json,'{}'))
+		THEN coalesce(json_extract(r.payload_json,'$.modelSelection.model'),json_extract(t.payload_json,'$.modelSelection.model'),'') END
 		FROM orchestration_v2_projection_runs r LEFT JOIN orchestration_v2_projection_threads t USING(thread_id)`)
 	if err != nil {
 		return a, err
@@ -95,19 +96,20 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 	finished := map[string]float64{}
 	var latest float64
 	for rows.Next() {
-		var id, status, provider, model string
+		var id, status, provider string
+		var model *string
 		var raw any
 		var pending bool
 		if err := rows.Scan(&id, &raw, &pending, &status, &provider, &model); err != nil {
 			return a, err
 		}
 		at, ok := parseTimestamp(raw)
-		if !ok || at <= 0 || at > float64(now.UnixNano())/1e9 {
+		if strings.TrimSpace(id) == "" || model == nil || !ok || at <= 0 || at > float64(now.UnixNano())/1e9 {
 			a.skippedRuns++
 			continue
 		}
 		provider = normalizeProviderName(provider)
-		plan := targetName(provider, poolOf(provider, model))
+		plan := targetName(provider, poolOf(provider, *model))
 		key := [2]string{id, plan}
 		if first[key] == 0 || at < first[key] {
 			first[key] = at
@@ -116,9 +118,11 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 			latest, a.last = at, plan
 		}
 		a.count[threadKey(id, plan)]++
-		if !pending || slices.Contains([]string{"completed", "failed", "cancelled", "canceled", "interrupted", "rolled_back", "stopped"}, status) {
+		// Cancelling a queued message does not finish the run ahead of it.
+		if status == "completed" {
 			finished[id] = max(finished[id], at)
-		} else if at > float64(now.Add(-24*time.Hour).Unix()) {
+		} else if pending && at > float64(now.Add(-24*time.Hour).Unix()) &&
+			!slices.Contains([]string{"failed", "cancelled", "canceled", "interrupted", "rolled_back", "stopped", "superseded"}, status) {
 			open[key] = max(open[key], at)
 		}
 	}

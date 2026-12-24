@@ -109,13 +109,13 @@ func quotaHint(plan, state string) string {
 		return "quota cache busy, try again"
 	}
 	if plan == "claude" {
-		return "missing or old data. Open Usage -> Limits in T3 Code, then check again"
+		return "old or missing data. Ask the owner to open Usage -> Limits in T3 Code"
 	}
 	m := policy.Models[policy.Refresh[plan]]
 	if len(m.Efforts) == 0 {
 		return "missing or old data"
 	}
-	return fmt.Sprintf("missing or old data. Use delegate_task providerInstanceId=%s model=%s options.%s=%s with exactly %s Once per 10 minutes, then check again",
+	return fmt.Sprintf("old or missing data. Use delegate_task providerInstanceId=%s model=%s options.%s=%s task=%q (once per 10 minutes), then recheck",
 		m.Provider, m.Model, m.Option, m.Efforts[0], refreshText)
 }
 
@@ -175,7 +175,9 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		}
 	case w.Text == refreshText && !w.Several && !w.Extra && thread == "" && !w.Message:
 		e.Kind, e.Reason = "refresh", plan+" "+quotaHint(plan, q)
-		if q == "unknown" && m.Plan == plan && m.Model == policy.Models[policy.Refresh[plan]].Model && !a.full(plan, j) {
+		if a.full(plan, j) {
+			e.Reason = plan + " is full. Wait for a slot before refreshing."
+		} else if q == "unknown" && m.Plan == plan && m.Model == policy.Models[policy.Refresh[plan]].Model {
 			_, e.Allowed = bookRefresh(plan, func() float64 { return float64(time.Now().Unix()) })
 			e.Thread, e.Ticket = plan, a.count[plan]+1
 		}
@@ -199,8 +201,12 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 	}
 	if c.Plan == plan && slices.Contains(c.Routes, routeOption{m.Provider, m.Model, m.Option, effort}) {
 		e.Model, e.Allowed, e.Reason, e.Override = m.Model, true, c.Reason, c.UsedKey
+		note := strings.TrimSpace(c.notice)
 		if c.sameMaker {
-			a.note = c.Reason
+			note = c.Reason
+		}
+		if note != "" && !strings.Contains(a.note, note) {
+			a.note = strings.TrimSpace(a.note + " " + note)
 		}
 		e.Thread = threadKey(thread, plan)
 		e.Ticket = a.count[e.Thread] + 1
@@ -339,7 +345,16 @@ func routeAnswer(harness string, out io.Writer, timeout time.Duration, done <-ch
 	case <-time.After(timeout):
 		d = startDecision{Target: "unknown", Reason: "Route check timed out. Ask the owner."}
 	}
-	answer, err := marshalNoEscape(hookAnswer(harness, d))
+	fields := hookAnswer(harness, d)
+	if d.Allow && d.Note != "" {
+		switch harness {
+		case "cursor":
+			fields = append(fields, kv{"agent_message", d.Note})
+		case "grok":
+			fields = append(fields, kv{"reason", d.Note})
+		}
+	}
+	answer, err := marshalNoEscape(fields)
 	if err != nil || len(answer) == 0 {
 		return 1
 	}

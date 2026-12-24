@@ -50,7 +50,7 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 		"JOB: build; risk=normal; scope=approved:m5-flash":   4,
 		"JOB: build; risk=normal; scope=approved:m5-nano":    3,
 		"JOB: build; risk=critical":                          0,
-		"JOB: review; risk=normal; authors=Anthropic":        1,
+		"JOB: review; risk=normal; authors=Anthropic":        0,
 		"JOB: second; risk=critical; authors=Mistral":        2,
 		"JOB: opinion; risk=normal; seat=grok":               0,
 		"JOB: opinion; risk=normal; seat=grok; scope=public": 1,
@@ -205,6 +205,13 @@ func TestRouteMakerException(t *testing.T) {
 	s := routeState{own: "claude", quota: map[string]targetState{"codex": ok, "claude": ok, "mistral-vibe": ok, "cursor": ok}}
 	for _, kind := range []string{"review", "hard-review"} {
 		j := job{kind: kind, authors: []string{"OpenAI", "Anthropic"}}
+		for _, state := range []string{"", "unknown", "busy"} {
+			s.quota[gemini] = targetState{state: state}
+			if c := chooseRoute(j, s); c.Plan != "" || !strings.Contains(c.Reason, gemini) {
+				t.Errorf("%s waived independence on %q: %+v", kind, state, c)
+			}
+		}
+		s.quota[gemini] = targetState{state: "low"}
 		if c := chooseRoute(j, s); c.Plan != "codex" || !strings.Contains(c.Reason, "review and PR") {
 			t.Errorf("%s fallback: %+v", kind, c)
 		}

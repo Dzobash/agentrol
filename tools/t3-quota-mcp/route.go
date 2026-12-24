@@ -124,6 +124,7 @@ type routeOption struct {
 
 type choice struct {
 	sameMaker bool
+	notice    string
 
 	Health  obj           `json:"route_health,omitempty"`
 	Plan    string        `json:"plan,omitempty"`
@@ -142,7 +143,7 @@ func (c choice) refusal(tool string) string {
 	if tool == "t3_thread_launch" {
 		key = "instanceId"
 	}
-	return fmt.Sprintf("%s Use %s=%s model=%s options.%s=%s.", c.Reason, key, r.Provider, r.Model, r.Option, r.Effort)
+	return fmt.Sprintf("Use %s=%s model=%s options.%s=%s. %s", key, r.Provider, r.Model, r.Option, r.Effort, c.Reason)
 }
 
 func (s routeState) full(plan string, j job) bool {
@@ -154,6 +155,10 @@ func (s routeState) full(plan string, j job) bool {
 }
 
 func chooseRoute(j job, s routeState) choice {
+	if policy.Limits[s.own] == 0 && s.own != "muse" && s.own != "antigravity" {
+		names := append(slices.Sorted(maps.Keys(policy.Limits)), "antigravity", "muse")
+		return choice{Reason: "Unknown caller. Use one of " + strings.Join(names, ", ") + "."}
+	}
 	kind := j.kind
 	hard := j.risk == "high" || j.risk == "critical" || j.risk == "security"
 	if hard {
@@ -166,12 +171,9 @@ func chooseRoute(j job, s routeState) choice {
 			return choice{Reason: "Use hard-lead for a high-risk, critical or security build."}
 		}
 	}
-	if policy.Limits[s.own] == 0 && s.own != "muse" && s.own != "antigravity" {
-		return choice{Reason: "Unknown caller plan. Name the exact pool."}
-	}
 	routes := policy.Rows[kind].Routes
 	if kind == "council-core" && j.seat == "opus" && !hard && s.quota["claude"].state != "ok" {
-		routes = []string{"hosted-opus@high"}
+		routes = []string{"opus@high", "hosted-opus@high"}
 	}
 	if kind == "opinion" && slices.Contains(policy.Rows["council-core"].Routes, j.seat+"@high") {
 		routes = append(slices.Clone(routes), j.seat+"@high")
@@ -183,7 +185,7 @@ func chooseRoute(j job, s routeState) choice {
 		pace  float64
 	}
 	var candidates, overflow []candidate
-	var blocked []string
+	var blocked, skipped []string
 	var free, first, fullIndependent string
 	var earliest float64
 	for _, r := range routes {
@@ -197,22 +199,27 @@ func chooseRoute(j job, s routeState) choice {
 			continue
 		}
 		q := s.quota[plan]
-		if q.state != "ok" || s.full(plan, j) {
-			reason := quotaHint(plan, q.state)
+		if q.state != "ok" && q.state != "low" {
+			if !slices.Contains(skipped, plan) {
+				skipped = append(skipped, plan)
+			}
+			continue
+		}
+		if q.state == "low" || s.full(plan, j) {
+			reason := "low"
 			if s.full(plan, j) {
 				reason = "full"
 				if q.state == "ok" {
 					fullIndependent = plan
 				}
-			} else if q.state == "low" {
-				reason = "low"
+			} else {
 				if reset := q.target.EligibleAgainAt; reset != nil {
 					if ts, ok := parseTimestamp(*reset); ok && (free == "" || ts < earliest) {
 						first, free, earliest = plan, epochToISO(ts), ts
 					}
 				}
 			}
-			label := plan + " " + reason
+			label := plan + " " + reason + "."
 			if !slices.Contains(blocked, label) {
 				blocked = append(blocked, label)
 			}
@@ -240,10 +247,17 @@ func chooseRoute(j job, s routeState) choice {
 	if len(candidates) == 0 {
 		candidates = overflow
 	}
+	var notice string
+	for _, plan := range skipped {
+		notice += " Skipped " + plan + " — " + quotaHint(plan, s.quota[plan].state) + "."
+	}
 	if len(candidates) == 0 && j.review() && !j.council() && len(j.authors) > 0 {
-		// Lack of capacity alone never waives independence (ADR 0011).
+		// Only confirmed low quota can rule out an in-scope independent plan (ADR 0011).
 		if fullIndependent != "" {
-			return choice{Reason: fullIndependent + " is full. Wait for a slot from an independent maker."}
+			return choice{Reason: fullIndependent + " is full. Wait for a slot from an independent maker." + notice}
+		}
+		if notice != "" {
+			return choice{Free: free, Reason: "Check independent plans first." + notice}
 		}
 		j.authors = nil
 		c := chooseRoute(j, s)
@@ -254,7 +268,7 @@ func chooseRoute(j job, s routeState) choice {
 		return c
 	}
 	if len(candidates) == 0 {
-		why := "No eligible route. " + strings.Join(blocked, ". ") + " "
+		why := strings.Join(append([]string{"No eligible route." + notice}, blocked...), " ") + " "
 		if free == "" {
 			return choice{Reason: why + "Next free time unknown. Wait for a slot or fresh quota data."}
 		}
@@ -290,5 +304,7 @@ func chooseRoute(j job, s routeState) choice {
 	if answer.UsedKey {
 		answer.Reason = "Owner override on " + pick.plan + "."
 	}
+	answer.notice = notice
+	answer.Reason += notice
 	return answer
 }

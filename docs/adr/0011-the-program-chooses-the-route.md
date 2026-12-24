@@ -18,13 +18,16 @@ The owner asked for an enforceable choice. The following details are proposed fo
   The hook adds known makers from commit trailers and raises risk for sensitive paths when both commits exist.
   High, critical and security risks select the harder lead and main review rows. Send such builds to a hard lead.
 - Main reviews and second opinions wait for a slot if an independent maker qualifies but is full.
-  If maker, data scope or quota exclude all independent routes, apply the normal ranking to the authors' makers.
+  Missing readings, readings over 60 minutes old and a busy cache cannot justify a same-maker review.
+  Refresh the independent plans or retry. For Claude, ask the owner to open Usage → Limits in T3 Code.
+  If maker, data scope or confirmed low quota exclude all independent routes, rank the authors' makers as usual.
   This same-maker exception requires a new thread with no history. Explain it in the review and the PR.
   A council seat from an author's maker can advise but cannot approve.
 - Count each thread once per plan, including owner threads, if its first run there began within seven days.
   This matches a quota week and survives coordinator changes. It includes other projects and gives repeat rounds no extra weight.
   A running thread and its queue share one slot per plan. Release it at completion, terminal status, a later
-  finished run in that thread, or after 24 hours to bound abandoned records.
+  completed run in that thread, or after 24 hours to bound abandoned records. Cancelling, interrupting
+  or superseding a queued run leaves the earlier run in place.
   Count at least one caller. An unknown Antigravity caller pool makes both pools own plans.
 - Book each batch member under a Unix lock. A refusal cancels the batch. Until T3 shows the next thread on the plan
   or the next run of a known thread, hold the slot for up to three minutes. Store a digest for known threads.
@@ -47,7 +50,7 @@ Exact launch IDs would improve attribution but need T3 support. The history read
 ## Consequences
 
 - A concurrent unrelated first run can release a booking early. Drop the missed-hook alarm until reliable launch IDs exist.
-  Skip damaged log entries and invalid or future run times. This can undercount jobs. A timeout refuses without an unlocked write.
+  Skip damaged log entries and runs with invalid times, broken JSON or missing thread IDs. This can undercount jobs. A timeout refuses without an unlocked write.
 - Claude logs supply token counts only. A tiny task cannot force T3 to update quota. Keep direct requests disabled.
   Test Usage → Limits, thread model options, run status, and each hook with owner approval before enabling routing here.
 - Compare executable fingerprints with `doctor` and `choose_route`. Align mismatched builds and restart T3 Code.

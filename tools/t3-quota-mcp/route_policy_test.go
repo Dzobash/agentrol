@@ -45,15 +45,20 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 	ok := targetState{state: "ok"}
 	s := routeState{own: "codex", quota: map[string]targetState{"claude": ok, "mistral-vibe": ok, "cursor": ok}}
 	for line, count := range map[string]int{
-		"JOB: build; risk=normal":                            3,
-		"JOB: build; risk=normal; scope=public":              4,
-		"JOB: build; risk=normal; scope=approved:m5-flash":   4,
-		"JOB: build; risk=normal; scope=approved:m5-nano":    3,
-		"JOB: build; risk=critical":                          0,
-		"JOB: review; risk=normal; authors=Anthropic":        0,
-		"JOB: second; risk=critical; authors=Mistral":        2,
-		"JOB: opinion; risk=normal; seat=grok":               0,
-		"JOB: opinion; risk=normal; seat=grok; scope=public": 1,
+		"JOB: build; risk=normal":                     4,
+		"JOB: build; risk=critical":                   0,
+		"JOB: review; risk=normal; authors=Anthropic": 0,
+		"JOB: review; risk=normal; authors=none":      1,
+		"JOB: second; risk=critical; authors=Mistral": 2,
+		"JOB: second; risk=critical; authors=none":    4,
+		"JOB: opinion; risk=normal; seat=grok":        1,
+		"JOB: opinion; risk=normal; seat=m5-flash":    1,
+		// m5-flash and m5-nano get no hole that is not fixed yet (ADR 0012).
+		"JOB: second; risk=security; authors=none":   3,
+		"JOB: docs; risk=security":                   1,
+		"JOB: bulk; risk=security":                   1,
+		"JOB: opinion; risk=security; seat=m5-flash": 0,
+		"JOB: security-search; risk=security":        1,
 	} {
 		j, err := parseJob(line)
 		if err != nil {
@@ -69,8 +74,8 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 	}
 	old := policy.Overflow
 	defer func() { policy.Overflow = old }()
-	policy.Overflow = []string{"haiku", "glm", "deepseek", "large4"}
-	if c := chooseRoute(job{kind: "build"}, s); len(c.Routes) != 3 {
+	policy.Overflow = []string{"haiku", "glm", "deepseek", "m5-flash", "large4"}
+	if c := chooseRoute(job{kind: "build"}, s); len(c.Routes) != 4 {
 		t.Errorf("all overflow routes: %+v", c)
 	}
 	delete(s.quota, "mistral-vibe")
@@ -224,12 +229,47 @@ func TestRouteMakerException(t *testing.T) {
 		}
 		s.running = nil
 	}
-	j := job{kind: "second", authors: []string{"Z.ai", "DeepSeek", "Mistral"}}
+	j := job{kind: "second", authors: []string{"Z.ai", "DeepSeek", "Mistral", "xAI"}}
 	if c := chooseRoute(j, s); c.Plan != "mistral-vibe" || !strings.Contains(c.Reason, "new thread") {
-		t.Errorf("private second opinion: %+v", c)
+		t.Errorf("second opinion: %+v", c)
 	}
-	j.scope = "public"
-	if c := chooseRoute(j, s); c.Plan != "cursor" {
-		t.Errorf("public second opinion: %+v", c)
+}
+
+// ADR 0012. Nobody checks their own finding, so there is no same-maker exception here.
+func TestRouteSecurityJobs(t *testing.T) {
+	ok := targetState{state: "ok"}
+	s := routeState{own: "claude", quota: map[string]targetState{"codex": ok, "mistral-vibe": ok, "cursor": ok}}
+	for line, want := range map[string]string{
+		"JOB: security-search; risk=security":                       "mistral-vibe",
+		"JOB: security-verify; risk=security; authors=DeepSeek,xAI": "codex",
+		"JOB: security-verify; risk=security; authors=OpenAI":       "",
+	} {
+		j, err := parseJob(line)
+		if err != nil {
+			t.Fatal(line, err)
+		}
+		if c := chooseRoute(j, s); c.Plan != want || !strings.Contains(c.Reason, "security-check/SKILL.md") || strings.Contains(c.Reason, "Wait for a slot") {
+			t.Errorf("%s got %+v", line, c)
+		}
+	}
+	for _, line := range []string{"JOB: security-verify; risk=security", "JOB: security-search; risk=security; authors=xAI",
+		"JOB: security-verify; risk=security; authors=xAI; base=abcdef1; head=abcdef2", "JOB: review; risk=low; authors=none,OpenAI"} {
+		if _, err := parseJob(line); err == nil {
+			t.Error("accepted", line)
+		}
+	}
+}
+
+func TestRouteOverflowNoticeAndLowReset(t *testing.T) {
+	ok, reset := targetState{state: "ok"}, "2099-01-01T00:00:00Z"
+	s := routeState{own: "codex", quota: map[string]targetState{"mistral-vibe": ok, gemini: ok, "claude": {state: "unknown"}}}
+	if c := chooseRoute(job{kind: "build", risk: "normal"}, s); c.Plan == "" || strings.Contains(c.Reason, "claude") {
+		t.Errorf("unused overflow plan named: %+v", c)
+	}
+	low := targetState{state: "low", target: DispatchTarget{EligibleAgainAt: &reset}}
+	s.quota["mistral-vibe"], s.quota[gemini] = low, low
+	s.running = map[string]int{"mistral-vibe": 2, gemini: 2}
+	if c := chooseRoute(job{kind: "build", risk: "normal"}, s); !strings.Contains(c.Reason, "claude") || c.Free == "" {
+		t.Errorf("want the overflow hint, and the reset of a plan that is low and full: %+v", c)
 	}
 }

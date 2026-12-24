@@ -23,11 +23,9 @@ Use the exact IDs below and always set the effort option. Use only the listed va
 | `glm` | `acpRegistry_mistral_vibe` | `zai-glm-5-3` | Z.ai | `thinking` | `low`, `high`, `max` with justification | `GLM-5.3 <noreply@z.ai>` |
 | `glm-flash` | `acpRegistry_mistral_vibe` | `zai-glm-5-3-flash` | Z.ai | `thinking` | `low`, `high` | `GLM-5.3-Flash <noreply@z.ai>` |
 | `deepseek` | `acpRegistry_mistral_vibe` | `deepseek-v4-1-flash-1017` | DeepSeek | `thinking` | `low`, `high`, `max` with justification | `DeepSeek V4.1 Flash <noreply@deepseek.com>` |
-| `m5-flash` (**Public-only**) | `acpRegistry_mistral_vibe` | `mistral-5-0-flash` | Mistral | `thinking` | `high`, `max` with justification | `Mistral 5 Flash <noreply@mistral.ai>` |
-| `m5-nano` (**Public-only**) | `acpRegistry_mistral_vibe` | `mistral-5-0-nano` | Mistral | `thinking` | `low`, `high` | `Mistral 5 Nano <noreply@mistral.ai>` |
-| `grok` (**Public-only**, trial) | `cursor` | `grok-4.7` | xAI | `reasoning_effort` | `medium`, read-only work | — (never commits) |
-
-**Public-only** routes must pass the data gate in [Section 6](#6-hard-rules) before every launch.
+| `m5-flash` | `acpRegistry_mistral_vibe` | `mistral-5-0-flash` | Mistral | `thinking` | `high`, `max` with justification | `Mistral 5 Flash <noreply@mistral.ai>` |
+| `m5-nano` | `acpRegistry_mistral_vibe` | `mistral-5-0-nano` | Mistral | `thinking` | `low`, `high` | `Mistral 5 Nano <noreply@mistral.ai>` |
+| `grok` (trial) | `cursor` | `grok-4.7` | xAI | `reasoning_effort` | `medium`, read-only work | — (never commits) |
 
 **Only on explicit owner request:** `claude-fable-5-2` (`claudeAgent`, trailer `Claude Fable 5.2 <noreply@anthropic.com>`), and any effort above the allowed values. First check that it is available, and confirm the effort and any credit use with the owner. No automatic or fallback use.
 
@@ -78,7 +76,9 @@ Every route in a row is good enough for that row. Pick among them by plan, as [S
 | Non-English text or translation | `large4@high`, `sol@high`, `sonnet@medium` |
 | Low-risk or normal main review | `sol@high`, `helium@xhigh`, `sonnet@high`, `astra@medium`, `neon@medium` |
 | High-risk, critical, or security main review | `astra@high`, `neon@high`, `opus@high`, `sol@max` |
-| Second opinion | `glm@high`, `deepseek@high`, `grok@medium`, `large4@high` |
+| Second opinion | `glm@high`, `deepseek@high`, `grok@medium`, `m5-flash@high`, `large4@high` |
+| Security search: find holes or leaks, read-only | `deepseek@high`, `grok@medium` |
+| Security check: try to disprove each finding, read-only | `astra@high`, `sol@high` |
 
 ## 4. Scheduling and Delegation
 
@@ -94,7 +94,7 @@ Owner
        └─ Helper (sub-agent, read-only): research or exploration
 ```
 
-- **Coordinator:** keeps the overview and stays small. It does not build large changes, read long logs, or manage review rounds. For a routine change that is quicker to make than to brief, it may act as the task lead itself, on a branch and with the same review.
+- **Coordinator:** keeps the overview and stays small. It does not build large changes, read long logs, or manage review rounds. It gives research, on the web or through many files, to a sub-agent and gets back a short answer with sources. For a routine change that is quicker to make than to brief, it may act as the task lead itself, on a branch and with the same review.
   - When a [command](skills/README.md#commands) clearly fits, it may end its answer with one line, such as "This would be a good moment for `council`: say 'council'." At most one per answer, and not again for the same work if the owner does not take it up. It never starts the command itself.
 - **Task lead:** owns one task and one branch until a review says `APPROVE`. It normally builds the change itself, so it already knows the code when fixes are needed. It launches the reviewer.
 - **Builder:** writes one bounded part, such as tests or a small fix, in the lead's worktree. The lead edits nothing while the builder runs, then checks the result and commits it with the builder's trailer. One builder at a time.
@@ -110,7 +110,7 @@ Every change has a lead and a review. Read-only work needs only a helper.
 1. fails [Section 6](#6-hard-rules);
 2. is on a plan the quota gate blocks;
 3. is on a plan that already runs two tasks, counting the coordinator (more only if the owner asks, or for the Vibe seats of an [opinion council](#councils));
-4. for reviews: comes from a maker that wrote any part of the change;
+4. for reviews: comes from a maker that wrote any part of the change, or for a security check: did the search;
 5. is an overflow route (`haiku`), unless nothing else in the row is left.
 
 **Then choose** from what is left:
@@ -135,12 +135,12 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 | Council | Seats, one per maker |
 |---|---|
 | Review (`council`), core seats | `opus@high`, `astra@high`, `neon@high` |
-| Review (`council`), extra seats | `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `grok@medium` |
-| Opinion (`council-opinion`) | `opus@medium`, `astra@medium`, `neon@medium`, `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `grok@medium` |
+| Review (`council`), extra seats | `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
+| Opinion (`council-opinion`) | `opus@medium`, `astra@medium`, `neon@medium`, `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
 
 - **Quota:** check before each round, and again before a seat that starts later. Leave out a seat whose plan is blocked, and name it in the report.
 - **Missing core seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The other two have no stand-in. With two core seats left, continue only if at least one is from a maker that wrote no part of the change. With one, use a normal review.
-- **Extra seats** have no stand-in, and the council goes on without a missing one. They never give the main review, whatever their verdict.
+- **Extra seats** have no stand-in, also `m5-flash` when the subject is [a security hole](#6-hard-rules), and the council goes on without a missing one. They never give the main review, whatever their verdict.
 - **Mistral Vibe** may run its three opinion seats at the same time, because they are short and read-only. This is the only exception to the limit, and only while no other task runs there. A review council keeps the normal limit, so its Vibe seats wait until a slot is free.
 - **Full plan:** a seat whose plan has no free slot waits. Launch it as soon as a slot is free, and tell the owner that it is waiting. The round ends when every seat has reported.
 - **Opinion seats are helpers.** Their answers are never a main review.
@@ -160,6 +160,7 @@ Before launching a lead, builder, reviewer, or helper, look the task up here and
 | Ansible files | `ansible` |
 | Bash scripts, not plain `sh` | `bash-scripts` |
 | GitHub Actions | `secure-ci` |
+| Looking for security holes or leaks, checking such a finding, or fixing one | `security-check` |
 | Backups, or adding, moving, or upgrading a service that stores data | `backup-restore` |
 | `AGENTS.md`, a file directly in `.agents/`, or a skill | `writing-for-agents` |
 
@@ -254,7 +255,6 @@ Also offer a fresh thread after each milestone, or once the thread passes about 
    Guides to open first: <up to two paths from "Guides for a task", such as .agents/skills/podman/SKILL.md, or "none">
    Do not touch: <restrictions from AGENTS.md and this task>
    Allowed commands and approval gates:
-   Public-only data scope: <scope and any owner approval per Section 6, or "not used">
    Reserved builder and reviewer (route and plan), risk level: <leads only>
    Commit trailer: Co-Authored-By: <exact string from Section 1>
    How to verify:
@@ -286,17 +286,13 @@ These apply before tiers, plans, pace, or retries.
 
 - **Irreversible or external actions** (pushes, PRs or issues, deploys, payments, emails, production data, deleting unmerged resources) need explicit owner approval under `AGENTS.md`. Only the coordinator performs them, and only on a premium route from Section 2. Leads, builders, reviewers, and helpers never do. If the coordinator is not on a premium route, or has reached the coordinator stop, it pauses and gives the owner the exact action, the reviewed SHA, and the open gates.
 - **Vibe work stays bounded and easy to check.** No long autonomous runs, browser or computer use, external actions, or task-lead role. Its routes may be builders, helpers, or second reviewers.
-- **Grok is read-only.** It may do current information, exploration, and second opinions on trial. No edits, main reviews, browser, or computer use. Use it only through the owner's Cursor account, never through an API key, and only after the owner has confirmed that Privacy Mode (no training) is on. It is not confirmed that this setting covers use through T3 Code, so Grok stays Public-only.
+- **Grok is read-only.** It may do current information, exploration, security search, and second opinions on trial. No edits, main reviews, browser, or computer use. Use it only through the owner's Cursor account, where Privacy Mode is on and training is off, never through an API key.
 - **Helium output needs evidence.** For code changes, require tests that would fail without the change. For research and exploration, require sources or `file:line` references, and spot-check them. Do not accept its own claim of success.
-- **Data boundaries:** `AGENTS.md` applies to every route. Keep secrets out of all models and prompts. Permanent personal or customer data may go only to a local model on the owner's machine, and only if the repository permits it.
-- **Public-only gate:** Routes tagged **Public-only** may reach only public project material, unless the owner approves that route for a defined scope of short-lived private project material. Public means free of confidentiality limits and embargoes, and already published or intended for release. Establish that for unpushed work first. This applies even if the repository's `AGENTS.md` does not mention it.
-  - Before every launch, the coordinator or lead establishes what the route can reach: the prompt, shared context, checkouts and worktrees, ignored files such as `.tmp/`, every Git ref, object, and stash (worktrees share them, including unpublished branches), and every tool grant, such as reading other T3 threads or projects. A public task or a clean working tree is not enough.
-  - Do not open restricted files or private threads, or scan for secrets, to decide this. Never widen access to make a route eligible. If the scope is uncertain, use a route without the tag, or pause if there is none.
-  - Record the basis, data class, and any owner approval in the plan and the brief, without sensitive details.
+- **Data:** secrets, and permanent personal or customer data, go to no cloud model, on any route. `m5-flash` and `m5-nano` also get no security hole that is not fixed yet, because Mistral may train on what they see. Give them no task, file, or branch about one.
 
 ## 7. Periodic Benchmark Reference
 
-Snapshot checked 2026-12-22. Use Sections 1–6 for daily routing. Prices are API prices, so they only hint at how fast a subscription drains.
+Checked 2026-12-22, or as noted. Use Sections 1–6 for daily routing. Prices are API prices, so they only hint at how fast a subscription drains.
 
 **[CursorBench 4.1](https://cursor.com/cursorbench)** (score, cost per task):
 
@@ -313,6 +309,8 @@ Snapshot checked 2026-12-22. Use Sections 1–6 for daily routing. Prices are AP
 
 The benchmark has no Mistral, GLM, or DeepSeek rows. Small differences may be noise.
 
-**Artificial Analysis Intelligence Index v5.1:** Opus 5.6 medium 59 / high 61, Sonnet 5.6 medium 49 / high 54 ([source](https://artificialanalysis.ai/providers/anthropic)). Helium 55 at `xhigh` ([source](https://antigravity.google/blog/gemini-helium-in-google-antigravity/)). Older v5.0.2 scores are not comparable: GLM 32, DeepSeek 32, Large 4 26.
+**Artificial Analysis Intelligence Index v5.1:** Opus 5.6 medium 59 / high 61, Sonnet 5.6 medium 49 / high 54 ([source](https://artificialanalysis.ai/providers/anthropic)). Helium 55 at `xhigh` ([source](https://antigravity.google/blog/gemini-helium-in-google-antigravity/)). v5.1.1 on 2026-12-24: DeepSeek 40, `m5-flash` 37, `m5-nano` 34, Haiku 34, Grok 34 at `xhigh`, Large 4 24. For code: `m5-flash` 43, GLM 40, `m5-nano` 31.
+
+**[Cyber Index v1](https://artificialanalysis.ai/evaluations/artificial-analysis-cyber-index)** on 2026-12-24: DeepSeek and Grok lead in finding holes, but are weak at judging a finding. There the GPT models lead.
 
 **Recheck** when T3 lists a new model, and at least monthly.

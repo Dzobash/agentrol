@@ -21,7 +21,6 @@ Use one seat per maker, as [routing: Councils](../../../.agents/routing.md#counc
 - **"small council":** only the three premium seats.
 - **"high":** the premium seats use `high` effort.
 - **"deep":** the seats discuss the question in more rounds, as section 5 describes.
-- **Public-only seats** join only if they pass the data gate in `routing.md` Section 6. In doubt, leave them out.
 
 Continue with at least three makers. With fewer, tell the owner and ask. Say in one line which seats are missing and why.
 

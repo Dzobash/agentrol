@@ -367,18 +367,20 @@ def check_routes(text: str, policy: dict) -> list[str]:
                         f"`{name}`" for name in policy["overflow"]) + ")")
         if limits != policy["limits"] or not all(phrase in rules.replace("−", "-") for phrase in expected):
             return ["plan limits, pace or overflow differ from routing.md"]
+        if " and ".join(f"`{name}`" for name in policy["noSecurity"]) + " also get no security hole" not in text:
+            return ["routes without security work differ from routing.md"]
         plans = {route: codes(plan)[0] for _, plan, routes in table("Plan") for route in codes(routes)}
         models = {}
         for name, provider, model, maker, option, efforts, trailer in table("Route"):
             route = codes(name)[0]
             models[route] = dict(provider=codes(provider)[0], model=codes(model)[0], maker=maker,
                                  option=codes(option)[0], efforts=codes(efforts), plan=plans[route],
-                                 publicOnly="Public-only" in name, trailer=next(iter(codes(trailer)), ""))
+                                 trailer=next(iter(codes(trailer)), ""))
         if (models != policy["models"] or len(models) != len(table("Route"))
                 or set(plans) != set(models) or set(plans.values()) != set(policy["limits"])):
             return ["route catalog differs from routing.md"]
         kinds = ("coordinator lead hard-lead build explore docs research news bulk visual browser "
-                 "translate review hard-review second council-core council-extra opinion").split()
+                 "translate review hard-review second security-search security-verify council-core council-extra opinion").split()
         rows = {}
         for kind, (title, routes) in zip(kinds, table("Task") + table("Council"), strict=True):
             entries = codes(routes)

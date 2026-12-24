@@ -146,8 +146,6 @@ For reviews, "council, only the big three" saves quota, "council 9" asks for a s
 
 **When you dictate,** prefer "full send". "Full stop" can look like punctuation, so the coordinator may ask what you meant.
 
-Meta's and xAI's models join a council only when everything they can reach is public.
-
 ## How reviews work
 
 1. The first review always reads the whole change.
@@ -210,7 +208,8 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 
 ## One-time setup
 
-- [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents still use Grok only for public material.
+- [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents use Grok also in private projects, so tell them if you turn this off.
+- [ ] **Mistral:** it reports no quota. Now and then, read the used percent and the reset date on Mistral's page and type `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>`. The choice of routes then uses it for 7 days.
 - [ ] **Old skills:** remove personal copies of the tstack skills. In Claude Code a personal skill wins over the project's skill with the same name, and the old `full-send` merges by itself.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
 - [ ] **Quota check:** it refuses new work on a subscription that is too low. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex, Mistral Vibe, and Grok, as [this table](.agents/hooks/README.md) shows. Codex and Grok need this in the main folder of every project. Vibe also needs `~/.t3/worktrees`, because agents often work there. Until then these three skip it.

@@ -1,6 +1,6 @@
 # 0011: The program chooses the route
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -9,7 +9,7 @@ An old reading blocked a finished report. The shared hook still follows [ADR 000
 
 ## Decision
 
-The owner asked for an enforceable choice. The following details are proposed for confirmation.
+The owner asked for an enforceable choice. The owner confirmed the following details on 2026-12-24.
 
 - Compare [one embedded policy](../../tools/t3-quota-mcp/routes.json) with the [shared rules](../../.agents/routing.md).
   Limit `antigravity:claude-gpt` to one running job because the pool is small. Omit `hosted-opus@high` for leads.

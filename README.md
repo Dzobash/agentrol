@@ -57,7 +57,7 @@ You
 | [AGENTS.md](AGENTS.md) | The rules every agent follows |
 | [.agents/routing.md](.agents/routing.md) | Which model does what, and how a plan is chosen |
 | [.agents/publishing.md](.agents/publishing.md) and [.agents/dependencies.md](.agents/dependencies.md) | Steps that agents open only when they need them |
-| [.agents/skills/](.agents/skills/README.md) | 28 skills: commands that you start, and guides that the coordinator picks for a task |
+| [.agents/skills/](.agents/skills/README.md) | 29 skills: commands that you start, and guides that the coordinator picks for a task |
 | [tools/t3-quota-mcp](tools/t3-quota-mcp/README.md) | The tool that tells agents how much quota each plan has left |
 
 ## Skills
@@ -93,6 +93,7 @@ agents never merge by themselves. Thank you to:
 | Addy Osmani | [agent-skills](https://github.com/addyosmani/agent-skills) | Accessibility, and the summary at the end of "grill me" |
 | Lauren Tan | [how](https://github.com/poteto/how) | Explaining how code works |
 | Travis McDade, with a part from GitHub | [agent-engineering-baseline](https://github.com/thetechgy/agent-engineering-baseline) | Podman, Ansible, and safe CI |
+| Anthropic | [claude-code-security-review](https://github.com/anthropics/claude-code-security-review) | Looking for security holes |
 
 All of these use the MIT licence. The [notices](.agents/skills/LICENSE-third-party.md) list every
 source and the skills written for this project.
@@ -107,7 +108,7 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Codex | Coordinator, standard and hard engineering, reviews |
 | Google Antigravity | Coordinator, long tasks, reviews |
 | Mistral Vibe | Small tasks, writing, second opinions |
-| Grok | Research and second opinions, for public material only |
+| Grok | Research, looking for security holes, second opinions |
 
 ## Use it
 

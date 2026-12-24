@@ -8,7 +8,13 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 - Optional job routing in `t3-quota-mcp` with a read-only preview, locked start
   bookings, seven-day thread counts, stale-data recovery and local diagnostics. The shared hook keeps its current
-  behaviour ([proposed ADR 0011](docs/adr/0011-the-program-chooses-the-route.md)).
+  behaviour ([ADR 0011](docs/adr/0011-the-program-chooses-the-route.md)).
+
+- Two security jobs, `security-search` and `security-verify`, with a guide, `security-check`. The program names
+  the guide in its answer ([ADR 0012](docs/adr/0012-more-routes-security-jobs-and-a-mistral-pace.md)).
+- `t3-quota-mcp mistral` stores the used percent and reset date that the owner reads on Mistral's page. The route
+  choice makes a pace from them. The quota check without `--route` does not use them.
+- `authors=none` in a JOB line, for a change that only a person wrote.
 
 - Shared agent rules (`AGENTS.md`) and model routing (`.agents/routing.md`), based on
   the rules of the sister projects: coordinator and task leads, even use of all plans,
@@ -49,6 +55,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- Mistral 5 Flash, Mistral 5 Nano, and Grok may work on private projects. The Public-only tag, its gate, and the
+  `scope=` field are gone. Mistral 5 Flash replaces Large 4 in both councils and can give second opinions. It and
+  Nano get no security hole that is not fixed yet.
+- Job routing: a plan that is low and full now shows its reset time, an unused overflow plan is no longer named as
+  skipped, a refresh text with a line break at its end counts, and the page reader says when quota is too low.
 - Muse is no longer used, and agents do not start it any more. The quota tool can still read its data.
 - `AGENTS.md` is about 30% shorter, and a table at its top says which file to open when. The steps for
   publishing, clean-up, and handoffs are in `.agents/publishing.md`, the dependency check is in

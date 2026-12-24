@@ -33,6 +33,8 @@ class CopyTest(unittest.TestCase):
             git(repo, "config", "user.email", "builder@example.com")
         self.put(self.master, "AGENTS.md", "# Rules\n\nfirst\n\n## 9. Master only\n")
         self.put(self.master, ".agents/routing.md", "routes 1\n")
+        self.put(self.master, ".agents/publishing.md", "publishing 1\n")
+        self.put(self.master, ".agents/dependencies.md", "dependencies 1\n")
         self.put(self.master, ".agents/skills/README.md", "table 1\n")
         self.put(self.master, ".agents/skills/podman/SKILL.md", "podman 1\n")
         self.put(self.master, ".agents/skills/retired/SKILL.md", "retired\n")
@@ -101,7 +103,8 @@ class CopyTest(unittest.TestCase):
     def test_a_shared_file_changed_in_the_project_stops_the_copy(self):
         self.first_copy("copies")
         self.update_master()
-        for name in ("AGENTS.md", ".agents/routing.md", ".agents/skills/README.md",
+        for name in ("AGENTS.md", ".agents/routing.md", ".agents/publishing.md", ".agents/dependencies.md",
+                     ".agents/skills/README.md",
                      ".agents/skills/podman/SKILL.md", ".claude/skills/podman/SKILL.md",
                      ".agents/skills/podman/extra.md", ".agents/skills/retired/SKILL.md"):
             with self.subTest(name):
@@ -450,6 +453,11 @@ class CopyTest(unittest.TestCase):
         self.put(self.master, ".agents/routing.md", "not committed\n")
         self.first_copy("links")
         self.assertEqual((self.project / ".agents/routing.md").read_text(), "routes 1\n")
+
+    def test_the_files_next_to_the_rules_are_copied(self):
+        self.first_copy("links")
+        for name in ("publishing", "dependencies"):
+            self.assertEqual((self.project / f".agents/{name}.md").read_text(), f"{name} 1\n")
 
     def test_a_trial_runs_the_checks_and_leaves_the_project_alone(self):
         for command, expected in (("grep -q podman .agents/skills/podman/SKILL.md", 0), ("false", 1)):

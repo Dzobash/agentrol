@@ -45,5 +45,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- `AGENTS.md` is shorter. The steps for publishing, clean-up, and handoffs are in
+  `.agents/publishing.md`, and the dependency check is in `.agents/dependencies.md`. Agents open them
+  only when they need them. `make copy` brings both to other projects
+  ([ADR 0010](docs/adr/0010-shorter-agents-file.md)).
+- `make check` refuses an `AGENTS.md` that is longer than Codex reads. Before this, Codex missed the
+  last lines of our rules.
 - The quota gate says what counts as a start, asks for a visible line before each one, and compares
   the subscriptions again for every review round. Reviewers may start read-only helpers.

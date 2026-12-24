@@ -56,6 +56,7 @@ You
 | [HOW-TO.md](HOW-TO.md) | **Start here:** how to work with the coordinator, with example prompts |
 | [AGENTS.md](AGENTS.md) | The rules every agent follows |
 | [.agents/routing.md](.agents/routing.md) | Which model does what, and how a plan is chosen |
+| [.agents/publishing.md](.agents/publishing.md) and [.agents/dependencies.md](.agents/dependencies.md) | Steps that agents open only when they need them |
 | [.agents/skills/](.agents/skills/README.md) | 28 skills: commands that you start, and guides that the coordinator picks for a task |
 | [tools/t3-quota-mcp](tools/t3-quota-mcp/README.md) | The tool that tells agents how much quota each plan has left |
 

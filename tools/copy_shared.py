@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ".agents/skills/"
 LINKS = ".claude/skills"
 RECORD = SKILLS + "shared.json"
-SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/skills", ".agents/hooks")
+SHARED = ("AGENTS.md", ".agents/routing.md", ".agents/publishing.md", ".agents/dependencies.md", ".agents/skills", ".agents/hooks")
 # Settings of the agent tools belong to the project. Only the entry of the quota check is shared (ADR 0009).
 SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".cursor/hooks.json",
             ".grok/hooks/quota-start.json", ".vibe/hooks.toml")
@@ -200,7 +200,7 @@ def check_project(project: Path, root: Path) -> None:
     if branch in ("", "main", "master"):
         raise Stop(f"the project is on {branch or 'no branch'}. Create a branch first")
     folders = sorted({n.split("/")[0] for n in SETTINGS} | {".agents/hooks", ".grok/hooks"})
-    for name in ("AGENTS.md", ".agents/routing.md", ".agents/skills", LINKS, *folders, *SETTINGS):
+    for name in (*SHARED, LINKS, *folders, *SETTINGS):
         if (project / name).is_symlink():
             raise Stop(f"{name} is a link in the project")
     if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS, *SETTINGS).strip():

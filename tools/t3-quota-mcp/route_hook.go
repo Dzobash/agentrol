@@ -234,6 +234,9 @@ func routeLock() (func(), error) {
 
 func checkRoutes(harness string, raw []byte) startDecision {
 	call, err := parseHookCall(raw)
+	if harness == "claude" && call.Cursor {
+		harness = "cursor" // The answer keeps Claude's format, which both of them read.
+	}
 	provider, known := hookHarnesses[harness]
 	if !known {
 		harness = "unknown"
@@ -283,6 +286,10 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	}
 	now := time.Now().UTC()
 	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread)
+	key := callKey(harness, tool, call)
+	if d := a.answered(key, now); d != nil && loadErr == nil {
+		return *d
+	}
 	a.quota, err = routeQuota(now, true)
 	result := startDecision{Allow: true}
 	events := make([]routeEvent, len(starts))
@@ -313,11 +320,14 @@ func checkRoutes(harness string, raw []byte) startDecision {
 		}
 		events[i].Time = time.Now().UTC()
 	}
-	if writeEvents(events) != nil {
-		return startDecision{Target: "unknown", Reason: "Cannot record the start decision."}
-	}
 	if result.Allow {
 		result.Note = a.note
+	}
+	if key != "" {
+		events[0].Call, events[0].Answer = key, &result
+	}
+	if writeEvents(events) != nil {
+		return startDecision{Target: "unknown", Reason: "Cannot record the start decision."}
 	}
 	return result
 }

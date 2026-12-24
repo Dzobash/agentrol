@@ -22,10 +22,19 @@ func TestRouteGroupsAndBoundaryTies(t *testing.T) {
 		own, session, other, third pyFloat
 		want                       string
 	}{
-		{20, 51, -15, -20, "claude"},
-		{21, 50, -15, -20, "claude"},
-		{21, 51, -15, -20, "codex"},
-		{21, 0, -15, -20, "codex"},
+		{20, 51, 10, -20, "claude"},
+		{21, 50, 11, -20, "claude"},
+		{21, 51, 11, -20, "codex"},
+		{21, 0, 11, -20, "codex"},
+		// The own plan also joins when it is more than 10 points above the best other one (ADR 0013).
+		{-1, 51, -14.9, -20, "codex"},
+		{-1, 0, -14.9, -20, "codex"},
+		{-1, 50, -14.9, -20, "claude"},
+		{-8, 51, -14, -20, "claude"},
+		{-5, 51, -15, -20, "claude"}, // exactly 10 is not enough
+		{-4.9, 51, -15, -20, "codex"},
+		{-1, 51, -20, -9, gemini},     // the best other plan counts
+		{-1, 50, -15.1, -20, "codex"}, // no other plan is at -15 or higher
 		{-15, 50, -16, -16, "codex"},
 		{-40, 50, -25, -16, "claude"}, // both inside the band, row order
 		{-40, 50, -27, -16, gemini},
@@ -257,6 +266,18 @@ func TestRouteSecurityJobs(t *testing.T) {
 		if _, err := parseJob(line); err == nil {
 			t.Error("accepted", line)
 		}
+	}
+}
+
+func TestRouteNoFittingRoute(t *testing.T) {
+	s := routeState{own: "claude", quota: map[string]targetState{"codex": {state: "ok"}}}
+	c := chooseRoute(job{kind: "security-verify", risk: "security", authors: []string{"OpenAI"}}, s)
+	if c.Plan != "" || !strings.Contains(c.Reason, "Ask the owner") || strings.Contains(c.Reason, "council") {
+		t.Errorf("security check: %+v", c)
+	}
+	c = chooseRoute(job{kind: "opinion", risk: "security", seat: "m5-flash"}, s)
+	if !strings.Contains(c.Reason, "Leave out this council seat") {
+		t.Errorf("council seat: %+v", c)
 	}
 }
 

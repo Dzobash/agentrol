@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,6 +69,139 @@ func TestRouteOwnLeadAndCriticalHosted(t *testing.T) {
 	checkRoute(t, "codex", launch("JOB: hard-lead; risk=critical", "antigravity", "claude-opus-5-5", "thought_level", "high"), true, "claude-opus-5-6")
 	routeWorld(t, map[string]left{"codex": {60, 64, 0}, "claude": {60, 40, 0}})
 	checkRoute(t, "codex", solJob(leadLine), false)
+}
+
+// ADR 0013. Cursor runs its own entry and Claude's for the same tool call.
+func TestRouteCursorRunsTwoEntries(t *testing.T) {
+	cursor := func(input m, id string) m {
+		out := m{"hook_event_name": "preToolUse", "cursor_version": "9.9.9", "conversation_id": "x", "tool_use_id": id}
+		for k, v := range input {
+			out[k] = v
+		}
+		return out
+	}
+	booked := func(want int) {
+		t.Helper()
+		if a, err := loadActivity(time.Now(), "vibe", ""); err != nil || a.started["codex"] != want || a.running["codex"] != want {
+			t.Fatalf("want %d bookings, got %d (%v)", want, a.started["codex"], err)
+		}
+	}
+	routeWorld(t, map[string]left{"codex": plenty})
+	first, second, third := cursor(solJob(leadLine), "1"), cursor(solJob(leadLine), "2"), cursor(solJob(leadLine), "3")
+	// The entries may see another name for the tool, and the arguments as one text.
+	other, args := cursor(solJob(leadLine), "1"), first["tool_input"]
+	text, _ := json.Marshal(args)
+	other["tool_name"], other["tool_input"] = "MCP:delegate_task", string(text)
+	checkRoute(t, "cursor", other, false)
+	checkRoute(t, "claude", first, false)
+	booked(1)
+	checkRoute(t, "claude", second, false) // the other order, and the same text as a new call
+	checkRoute(t, "cursor", second, false)
+	booked(2)
+	checkRoute(t, "cursor", third, true, "full")
+	checkRoute(t, "claude", third, true, "full", "hookSpecificOutput")
+	booked(2)
+
+	// Both at the same time.
+	routeWorld(t, map[string]left{"codex": plenty})
+	done := make(chan bool)
+	for _, tool := range []string{"cursor", "claude"} {
+		go func() {
+			answer, err := routeProcess(tool, first).Output()
+			done <- err == nil && json.Valid(answer) && !bytes.Contains(answer, []byte("deny"))
+		}()
+	}
+	if a, b := <-done, <-done; !a || !b {
+		t.Fatal("a parallel entry refused the start")
+	}
+	booked(1)
+
+	// The same ID with other work, or no ID, gets its own decision.
+	checkRoute(t, "claude", cursor(solJob(leadLine+"\nother"), "1"), false)
+	booked(2)
+	checkRoute(t, "claude", cursor(solJob(leadLine), ""), true, "full")
+
+	// A project with only one of the two files: each entry decides alone, and as Cursor.
+	for _, tool := range []string{"cursor", "claude"} {
+		routeWorld(t, map[string]left{"codex": plenty})
+		checkRoute(t, tool, cursor(solJob("no job line"), "1"), true, "JOB:")
+		checkRoute(t, tool, first, false)
+		booked(1)
+	}
+	routeWorld(t, map[string]left{"claude": plenty})
+	page := m{"tool_name": "Agent", "tool_input": m{"subagent_type": "web-fetch"}}
+	checkRoute(t, "claude", cursor(page, "1"), true, "hookSpecificOutput", "delegate_task")
+	page["tool_input"].(m)["cursor_version"] = "9.9.9" // Only the agent tool can write the field at the top.
+	checkRoute(t, "claude", page, false)
+}
+
+// The real script with a real program, for the input of all six agent tools.
+func TestRouteThroughTheHookScript(t *testing.T) {
+	script, err := filepath.Abs("../../.agents/hooks/quota-start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := map[string]func(args any) m{
+		"claude": func(a any) m {
+			return m{"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task", "tool_input": a}
+		},
+		"codex": func(a any) m {
+			return m{"hook_event_name": "PreToolUse", "tool_name": "mcp__t3_code__delegate_task", "tool_input": a}
+		},
+		"antigravity": func(a any) m {
+			return m{"toolCall": m{"name": "call_mcp_tool", "args": m{"ToolName": "delegate_task", "Arguments": a}}}
+		},
+		"vibe": func(a any) m {
+			return m{"hook_event_name": "pre_tool", "tool_name": "mcp_t3_code.tool_call", "tool_input": m{"name": "delegate_task", "arguments": a}}
+		},
+		"cursor": func(a any) m {
+			return m{"hook_event_name": "preToolUse", "cursor_version": "9.9.9", "tool_name": "MCP:delegate_task", "tool_input": a}
+		},
+		"grok": func(a any) m {
+			return m{"hookEventName": "PreToolUse", "toolName": "t3-code__delegate_task", "toolInput": a}
+		},
+	}
+	check := func(tool string, input m, deny bool, format string) {
+		t.Helper()
+		raw, _ := json.Marshal(input)
+		cmd := exec.Command("sh", script, tool)
+		cmd.Stdin = bytes.NewReader(raw)
+		answer, err := cmd.Output()
+		if err != nil || !json.Valid(answer) || bytes.Contains(answer, []byte(`"deny"`)) != deny || deny && !bytes.Contains(answer, []byte(format)) {
+			t.Errorf("%s: want deny=%v, got %s (%v)", tool, deny, answer, err)
+		}
+	}
+	for tool, input := range inputs {
+		f := routeWorld(t, map[string]left{"codex": plenty, "claude": plenty})
+		bin := filepath.Join(f.home, "go", "bin")
+		if err := errors.Join(os.MkdirAll(bin, 0o755), os.Symlink(testBinary, filepath.Join(bin, "t3-quota-mcp"))); err != nil {
+			t.Fatal(err)
+		}
+		format := map[string]string{"claude": "hookSpecificOutput", "codex": "hookSpecificOutput", "cursor": `"permission"`}[tool]
+		if format == "" {
+			format = `"decision"`
+		}
+		check(tool, input(solJob("no job line")["tool_input"]), true, format)
+		check(tool, input(launch(leadLine, "codex", "gpt-6.2-sol", "reasoningEffort", "max")["tool_input"]), true, format)
+		check(tool, input(solJob(leadLine)["tool_input"]), false, format)
+		if tool == "grok" { // Grok reads the entries of Claude and Cursor too, and must get its own format.
+			for _, entry := range []string{"claude", "cursor"} {
+				check(entry, input(solJob("no job line")["tool_input"]), true, format)
+			}
+		}
+		if tool == "cursor" {
+			check("claude", input(solJob("no job line")["tool_input"]), true, "hookSpecificOutput")
+		}
+	}
+}
+
+// The old answer counts for a short time only. A tool that repeats its IDs must not open a door.
+func TestRouteAnswerExpires(t *testing.T) {
+	now := time.Now()
+	a := activity{events: []routeEvent{{Time: now.Add(-repeatLife), Call: "x", Answer: &startDecision{Allow: true}}, {Time: now}}}
+	if a.answered("x", now) != nil || a.answered("", now) != nil || a.answered("x", now.Add(-time.Second)) == nil {
+		t.Error("wrong lifetime")
+	}
 }
 
 func TestRouteBatchAndReviewRounds(t *testing.T) {
@@ -263,7 +397,7 @@ func TestRouteToolRules(t *testing.T) {
 	checkRoute(t, "claude", page, false)
 	routeWorld(t, map[string]left{"claude": {10, 70, 0}})
 	checkRoute(t, "claude", page, true, "Too little quota")
-	routeWorld(t, map[string]left{"codex": {60, 38, 0}, gemini: {60, 57, 0}})
+	routeWorld(t, map[string]left{"codex": {60, 38, 0}, gemini: {60, 47, 0}})
 	checkRoute(t, "antigravity", solJob(leadLine), false)
 }
 
@@ -312,7 +446,9 @@ func TestRouteLegacyText(t *testing.T) {
 	if dispatchRule != oldDispatch {
 		t.Error("legacy dispatch text changed")
 	}
-	if mcpInstructions != oldInstructions {
+	// Projects with the JOB line must not also do the old steps by hand (ADR 0013).
+	const jobRule = "If your project's rules ask for a JOB line, follow them and use choose_route instead of the rest of this text. "
+	if strings.Replace(mcpInstructions, jobRule, "", 1) != oldInstructions || !strings.Contains(mcpInstructions, jobRule) {
 		t.Error("legacy MCP instructions changed")
 	}
 	for _, response := range []obj{rpcResult(1, obj{}), rpcError(1, -32601, "unknown")} {

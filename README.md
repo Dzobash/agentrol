@@ -41,8 +41,8 @@ You
      └─ Task lead B        works at the same time on another plan
 ```
 
-- **Even use.** The coordinator compares the quota left with the time left in the
-  week and prefers plans that would otherwise go to waste.
+- **Even use.** At every start, the quota tool compares the quota left with the time left in
+  the week and picks a plan that would otherwise go to waste.
 - **A reserve for you.** No new task starts on a plan with 15% or less of its 5-hour
   limit left, or 10% or less of its weekly limit. Work that is already running may finish.
 - **The right model for the job.** Small tasks go to small models, risky ones to the
@@ -117,8 +117,9 @@ subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
 
 1. Install the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code. Without it, the
    [quota check](.agents/hooks/README.md) refuses every new task.
-2. Make your own copy of this repository, and edit the tables in `.agents/routing.md` so
-   they list only the plans you have. That copy is your master.
+2. Make your own copy of this repository, and edit the tables in `.agents/routing.md` and
+   `tools/t3-quota-mcp/routes.json` so they list only the plans you have. `make check` compares the
+   two. Then install the tool again. That copy is your master.
 3. Copy `AGENTS.md` from it into each project, and rewrite only Section 9 there. `make copy` then
    brings the rest, as [HOW-TO.md](HOW-TO.md#use-these-files-in-another-project) describes.
 4. Start a thread and follow [HOW-TO.md](HOW-TO.md).
@@ -127,8 +128,8 @@ subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
 
 - This is young, and there is no release yet. The routing tables describe one
   person's plans, and the model list needs an update about once a month.
-- The rules are instructions for AI agents. Agents normally follow them, but only the quota limit is
-  enforced technically, and [not in every AI tool](.agents/hooks/README.md).
+- The rules are instructions for AI agents. Agents normally follow them, but only the quota limit and
+  the choice of plan and model are enforced technically, and [not in every AI tool](.agents/hooks/README.md).
 - The quota tool reads files that T3 Code and the AI tools keep on your computer.
   An update of those programs can break it. Some plans, such as Mistral, report no quota.
 - Tested on Linux only.

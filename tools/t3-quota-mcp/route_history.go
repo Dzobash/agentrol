@@ -20,6 +20,7 @@ const (
 	history     = 7 * 24 * time.Hour
 	keyLife     = 15 * time.Minute
 	skew        = time.Minute
+	repeatLife  = 30 * time.Second
 )
 
 // Only enumerated values and locally generated reasons belong here.
@@ -39,6 +40,10 @@ type routeEvent struct {
 	Thread   string    `json:"thread,omitempty"`
 	Build    string    `json:"build"`
 	Policy   string    `json:"policy"`
+
+	// Only on the first event of a call whose agent tool sends an ID.
+	Call   string         `json:"call,omitempty"`
+	Answer *startDecision `json:"answer,omitempty"`
 }
 
 func routeLog() string {
@@ -160,6 +165,28 @@ func threadKey(id, plan string) string {
 		return plan
 	}
 	return fmt.Sprintf("%.12x", sha256.Sum256([]byte(id+"\x00"+plan)))
+}
+
+// callKey is the same for every hook entry that sees the same tool call. Without an ID it is
+// empty, because two starts with the same text can be two real starts. Cursor documents the ID as
+// tool_use_id: https://cursor.com/docs/hooks#pretooluse
+func callKey(harness, tool string, c hookCall) string {
+	args, err := json.Marshal(c.Args)
+	if c.ID == "" || err != nil {
+		return ""
+	}
+	return threadKey(c.ID, harness+"\x00"+tool+"\x00"+string(args))
+}
+
+// answered returns the decision that another hook entry already got for this very call. Cursor
+// runs its own entry and Claude's (ADR 0013). Each of them asks here, so neither relies on the other.
+func (a *activity) answered(key string, now time.Time) *startDecision {
+	for _, e := range a.events {
+		if key != "" && e.Call == key && e.Answer != nil && now.Sub(e.Time) < repeatLife {
+			return e.Answer
+		}
+	}
+	return nil
 }
 
 func (a *activity) book(e routeEvent) {

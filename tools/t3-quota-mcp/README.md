@@ -10,7 +10,7 @@ It runs **only on demand**: there is no daemon, no cron job and no polling loop.
 |---|---|
 | CLI | Prints a JSON snapshot (or a routing recommendation) and exits |
 | MCP (`--mcp`) | JSON-RPC 2.0 MCP server over stdio, with tools `get_provider_quotas`, `recommend_available_providers`, `check_dispatch_eligibility` and `choose_route` |
-| Start check (`--start-check`) | Runs before an agent's tool call and refuses a start on a subscription that is too low ([details](#start-check---start-check)) |
+| Start check (`--start-check`) | Runs before an agent's tool call and refuses a start on a subscription that is too low ([details](#start-check---start-check)). With `--route` it also [chooses the route](#job-routing) |
 
 ---
 
@@ -80,7 +80,7 @@ The binary is self-contained, so you can copy it to any machine with the same OS
 | `--detail` | off | `--dispatch`: include per-target windows |
 | `--no-live-probe` | off | Strictly offline (CLI and `--mcp`): never runs `agy`/`codex`/`muse`, even if a request asks for it |
 | `--start-check TOOL` | off | Run as a hook before a tool call of `claude`, `codex`, `antigravity`, `vibe`, `cursor`, `grok` or `muse` (see below) |
-| `--route` | off | Add [job routing](#opt-in-routing) to `--start-check TOOL` |
+| `--route` | off | Add [job routing](#job-routing) to `--start-check TOOL` |
 | `--compact` | off | Single-line JSON |
 | `--mcp` | off | Run the MCP stdio server |
 | `--version` | – | Print the version |
@@ -134,10 +134,12 @@ exceptions go to `starts.log` next to the quota cache, without task texts. `refr
 sure that a target gets only one refresh task in 10 minutes. See
 [ADR 0009](../../docs/adr/0009-quota-check-before-a-start.md) and the [setup](../../.agents/hooks/README.md).
 
-### Opt-in routing
+### Job routing
 
-The shared hook still uses the original quota gate. `--start-check TOOL --route` opts into
-[ADR 0011](../../docs/adr/0011-the-program-chooses-the-route.md) on Unix. The hook has an eight-second deadline.
+`--start-check TOOL --route` also chooses plan and model, on Unix
+([ADR 0011](../../docs/adr/0011-the-program-chooses-the-route.md)). The [shared hook](../../.agents/hooks/README.md) uses it since
+[ADR 0013](../../docs/adr/0013-route-check-switched-on.md). It has an eight-second deadline. If two hook entries send the same tool call
+with the same ID within 30 seconds, the second gets the first answer again, and nothing is booked twice.
 
 Preview with `choose_route` using `{"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}`.
 Put the same JOB line first in the task. Use a returned `providerInstanceId` (`instanceId` in `modelSelection`),
@@ -181,7 +183,8 @@ t3-quota-mcp mistral clear
 They stay on this computer, in `mistral.json` next to the quota cache. Only the route choice uses them
 ([ADR 0012](../../docs/adr/0012-more-routes-security-jobs-and-a-mistral-pace.md)). The pace is % left minus % of the month
 left, counted as 30 days up to the end of the reset date. At 10% left or less the plan counts as low. An entry that is
-missing, older than 7 days or past its reset date changes nothing: pace 0, never blocked. `choose_route` then says so.
+missing, older than 7 days or past its reset date changes nothing: pace 0, never blocked. `choose_route` then says so
+if the job could use Mistral.
 
 ### Weekly pace
 

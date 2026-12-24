@@ -6,9 +6,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Added
 
-- Optional job routing in `t3-quota-mcp` with a read-only preview, locked start
-  bookings, seven-day thread counts, stale-data recovery and local diagnostics. The shared hook keeps its current
-  behaviour ([ADR 0011](docs/adr/0011-the-program-chooses-the-route.md)).
+- Job routing in `t3-quota-mcp` with a read-only preview, locked start
+  bookings, seven-day thread counts, stale-data recovery and local diagnostics
+  ([ADR 0011](docs/adr/0011-the-program-chooses-the-route.md)).
 
 - Two security jobs, `security-search` and `security-verify`, with a guide, `security-check`. The program names
   the guide in its answer ([ADR 0012](docs/adr/0012-more-routes-security-jobs-and-a-mistral-pace.md)).
@@ -55,6 +55,15 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- The route check is switched on: every start needs a JOB line, and the quota tool chooses plan and model. Leads start
+  their own reviewers, and nobody reserves plans or writes a `Start:` line. Install the quota tool again before you use
+  this version ([ADR 0013](docs/adr/0013-route-check-switched-on.md)).
+- Cursor runs two hook entries for one start. They now get one decision and one booking.
+- The caller's own plan is also chosen when its pace is more than 10 points above the best other plan.
+- `.agents/routing.md` is shorter, and `sol-loop` lets the quota tool pick the reviewer.
+- `choose_route` mentions missing Mistral numbers only for a job that could use Mistral, a refused security check no
+  longer mentions a council seat, and the Mistral numbers are written in one step.
+
 - Mistral 5 Flash, Mistral 5 Nano, and Grok may work on private projects. The Public-only tag, its gate, and the
   `scope=` field are gone. Mistral 5 Flash replaces Large 4 in both councils and can give second opinions. It and
   Nano get no security hole that is not fixed yet.
@@ -70,5 +79,4 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   says when another project goes over that. Before this, Gemini missed Sections 8 and 9 of our rules,
   and Codex the last lines.
 - A new coordinator that starts early asks the owner to confirm which thread is the old one. Grok needs the owner's word that Privacy Mode is on.
-- The quota gate says what counts as a start, asks for a visible line before each one, and compares
-  the subscriptions again for every review round. Reviewers may start read-only helpers.
+- The quota gate says what counts as a start. Reviewers may start read-only helpers.

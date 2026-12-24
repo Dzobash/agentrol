@@ -116,7 +116,7 @@ func mistralCommand(args []string, now time.Time, out io.Writer) int {
 		}
 		data, _ := json.Marshal(e)
 		if _, err = cacheFilePath(); err == nil { // creates the folder
-			err = os.WriteFile(mistralFile(), data, 0o600)
+			err = writeFileAtomic(mistralFile(), data)
 		}
 	default:
 		fmt.Fprintln(out, "Use: t3-quota-mcp mistral [<used percent> <reset date YYYY-MM-DD> | clear]")

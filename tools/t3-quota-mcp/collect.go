@@ -618,13 +618,17 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 	}
 }
 
-// writeCacheAtomic writes the cache via temp file + rename so a crash never
-// leaves a truncated JSON file behind.
 func writeCacheAtomic(path string, state *cacheState) error {
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err
 	}
+	return writeFileAtomic(path, data)
+}
+
+// writeFileAtomic writes via temp file + rename so a crash never leaves a
+// truncated file behind.
+func writeFileAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".snapshots-*.tmp")
 	if err != nil {
 		return err

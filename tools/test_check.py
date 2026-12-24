@@ -53,15 +53,16 @@ def git(repo, *args, hooks=True, env=None):
 
 
 class RouteTest(unittest.TestCase):
-    def test_only_the_named_lead_exception_is_allowed(self):
+    def test_the_rules_and_the_program_say_the_same(self):
         text = (REPO / ".agents/routing.md").read_text()
         policy = json.loads((REPO / "tools/t3-quota-mcp/routes.json").read_text())
         self.assertEqual(check.check_routes(text, policy), [])
-        for old, new in [(word, "changed") for word in ("two tasks", "−15", "+20", "50%", "10 points", "(`haiku`)")] + [
-                         ("`claudeAgent`", "`other`"), ("`m5-flash` and `m5-nano` also", "`m5-nano` also"),
+        for old, new in [(word, "changed") for word in ("two tasks", "takes one", "−15", "+20", "50%", "more than 10 points", "within 10 points", "(`haiku`)")] + [
+                         ("`claude-opus-5-6`", "`other`"), ("| Anthropic |", "| Google |"), ("Claude Opus 5.6", "Claude"),
+                         ("| `lead` |", "| `hard-lead` |"), ("| `opinion` |", "| `other` |"), ("`m5-flash` and `m5-nano` also", "`m5-nano` also"),
                          ("`sol@high`, `sonnet@high`", "`sonnet@high`, `sol@high`"),
                          ("core seats | `opus@high`", "core seats | `opus@medium`"),
-                         ("`hosted-opus@high` |", "`haiku@high` |")]:
+                         ("`sonnet@medium` |\n| `hard-lead`", "`sonnet@medium`, `hosted-opus@high` |\n| `hard-lead`")]:
             with self.subTest(old=old):
                 self.assertTrue(check.check_routes(text.replace(old, new), policy))
         policy["rows"]["lead"]["routes"].append("hosted-opus@high")

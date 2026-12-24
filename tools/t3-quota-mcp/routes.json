@@ -1,12 +1,12 @@
 {
   "minPace": -15,
   "ownPace": 20,
+  "ownLead": 10,
   "ownSession": 50,
   "band": 10,
   "overflow": ["haiku"],
   "noSecurity": ["m5-flash","m5-nano"],
   "refresh": {"codex":"terra","antigravity:gemini":"helium","antigravity:claude-gpt":"hosted-opus","cursor":"grok"},
-  "exception": "Remove hosted-opus@high from lead until step 2. The pool is too small for long jobs.",
   "limits": {"claude":2,"codex":2,"antigravity:gemini":2,"antigravity:claude-gpt":1,"mistral-vibe":2,"cursor":2},
   "models": {
     "opus": {"provider":"claudeAgent","model":"claude-opus-5-6","maker":"Anthropic","option":"effort","efforts":["medium","high"],"plan":"claude","trailer":"Claude Opus 5.6 <noreply@anthropic.com>"},

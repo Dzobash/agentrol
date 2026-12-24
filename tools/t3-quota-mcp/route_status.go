@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -118,7 +119,11 @@ func previewRoute(args map[string]any) choice {
 		return choice{Reason: "Cannot read quota data."}
 	}
 	c := chooseRoute(j, a.routeState)
-	if q := a.quota["mistral-vibe"]; q.state == "ok" && q.why != "" {
+	usesMistral := slices.ContainsFunc(policy.Rows[j.row()].Routes, func(r string) bool {
+		name, _, _ := strings.Cut(r, "@")
+		return policy.Models[name].Plan == "mistral-vibe" && j.fits(name)
+	})
+	if q := a.quota["mistral-vibe"]; usesMistral && q.state == "ok" && q.why != "" {
 		c.Reason += " " + q.why
 	}
 	if j.review() {

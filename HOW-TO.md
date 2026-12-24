@@ -18,7 +18,7 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
 1. **Pick the plan for the coordinator.** Only Claude, Codex, and Google can do this job. Ask any open thread:
 
-   > Check the quota tool. Which of Claude, Codex and Gemini is not blocked and has the highest weekly pace?
+   > Ask the quota tool with `choose_route` for `JOB: coordinator; risk=normal`. Which plan does it choose?
 
 2. **Start a new thread** on that plan, with effort `medium`:
 

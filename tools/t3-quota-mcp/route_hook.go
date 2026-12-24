@@ -158,8 +158,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		return
 	case native || promote || w.Message && !strings.HasPrefix(w.Text, "JOB:"):
 		e.Kind, e.Reason = "message", "Existing work."
-		queued := call.Args["mode"] == "queue" || tool == "t3_queue" // An edited message is still a queued one.
-		active := a.active && !queued && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
+		active := a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
 		follow := followUpLine.MatchString(w.Text)
 		if !native && !promote && (a.last != plan || !active && !follow) {
 			e.Reason = "Use JOB for new or switched threads. For existing work on the same plan use FOLLOW-UP: <task>."
@@ -203,7 +202,8 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		return
 	}
 	e.Risk = j.risk
-	c := chooseRoute(j, a.routeState)
+	key := threadKey(thread, plan)
+	c := chooseRoute(j, a.forThread(key, plan))
 	e.Chosen, e.Reason = c.Plan, c.refusal(tool)
 	if c.sameMaker && !slices.Contains([]string{"delegate_task", "create_threads", "t3_thread_launch"}, tool) {
 		return
@@ -217,7 +217,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		if note != "" && !strings.Contains(a.note, note) {
 			a.note = strings.TrimSpace(a.note + " " + note)
 		}
-		e.Thread = threadKey(thread, plan)
+		e.Thread = key
 		e.Ticket = a.count[e.Thread] + 1
 		a.book(*e)
 		if c.UsedKey {
@@ -260,8 +260,8 @@ func checkRoutes(harness string, raw []byte) startDecision {
 		switch {
 		case tool == "t3_thread_configure" && truthy(call.Args["modelSelection"]):
 			invalid = "Cannot change plan, model or effort. Start a new job with a JOB line."
-		case tool == "t3_queue" && call.Args["action"] == "edit" && !truthy(call.Args["threadId"]):
-			invalid = "Add threadId to edit a queued message, even in your own thread."
+		case tool == "t3_queue" && call.Args["action"] == "edit":
+			invalid = "Do not edit a queued message. Cancel it and send a new one."
 		case tool == "schedule_task" || tool == "run_scheduled_task_now":
 			invalid = "Scheduled starts are unsupported in route mode. Ask the owner."
 		case tool == "t3_thread_launch" && truthy(call.Args["reviewPullRequest"]) && !truthy(call.Args["message"]):

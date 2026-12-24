@@ -142,6 +142,10 @@ func (c choice) refusal(tool string) string {
 	return fmt.Sprintf("Use %s=%s model=%s options.%s=%s. %s", key, r.Provider, r.Model, r.Option, r.Effort, c.Reason)
 }
 
+func (s routeState) isOwn(plan string) bool {
+	return plan == s.own || strings.HasPrefix(plan, s.own+":")
+}
+
 func (s routeState) full(plan string, j job) bool {
 	n := s.running[plan]
 	if j.kind == "opinion" && plan == "mistral-vibe" {
@@ -202,7 +206,7 @@ func pickRoute(j job, s routeState) choice {
 		pace  float64
 		roomy bool // more than OwnSession of the 5-hour window is left
 	}
-	own := func(plan string) bool { return plan == s.own || strings.HasPrefix(plan, s.own+":") }
+	own := s.isOwn
 	var candidates, overflow []candidate
 	var blocked, skipped, skippedOverflow []string
 	var free, first, fullIndependent string

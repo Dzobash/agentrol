@@ -413,19 +413,18 @@ func TestRouteRefresh(t *testing.T) {
 
 func TestRouteQueueTarget(t *testing.T) {
 	routeWorld(t, world(plenty))
-	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "text": leadLine}), true, "threadId")
-	// A changed queued message follows the rule for a queued one, also while the thread is working.
-	routeWorld(t, map[string]left{"codex": plenty})
 	runs(t, `INSERT INTO orchestration_v2_projection_runs VALUES ('codex-thread',unixepoch()-60,NULL,'','codex','running',NULL)`)
-	edit := func(text string) m {
-		return call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": text})
+	for _, text := range []string{"new task", "FOLLOW-UP: fix", leadLine, "STOP"} {
+		for _, args := range []m{{"action": "edit", "text": text}, {"action": "edit", "text": text, "threadId": "codex-thread"}} {
+			checkRoute(t, "claude", call("t3_queue", args), true, "Cancel it and send a new one")
+		}
 	}
-	checkRoute(t, "claude", send("codex-thread", "report"), false)
-	checkRoute(t, "claude", edit("new task"), true, "JOB", "FOLLOW-UP")
-	checkRoute(t, "claude", edit("FOLLOW-UP: fix"), false)
-	checkRoute(t, "claude", edit(leadLine), false)
-	for _, action := range []string{"list", "cancel", "reorder"} {
+	// The others bring no new text, need no JOB line, and book nothing.
+	for _, action := range []string{"list", "read", "cancel", "reorder", "promote_to_steer"} {
 		checkRoute(t, "claude", call("t3_queue", m{"action": action, "threadId": "codex-thread"}), false)
+	}
+	if a, err := loadActivity(time.Now(), "claude", ""); err != nil || a.running["codex"] != 1 || a.started["codex"] != 1 {
+		t.Errorf("the queue booked a slot: %v %v (%v)", a.running, a.started, err)
 	}
 }
 
@@ -436,12 +435,11 @@ func TestRouteToolRules(t *testing.T) {
 	if a, err := loadActivity(time.Now(), "claude", ""); err != nil || a.running["codex"] != 0 {
 		t.Error("FOLLOW-UP booked a slot")
 	}
-	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": "FOLLOW-UP: fix"}), false)
 	checkRoute(t, "claude", call("t3_queue", m{"action": "promote_to_steer", "threadId": "codex-thread"}), false)
 	runs(t, `UPDATE orchestration_v2_projection_runs SET provider='claude'`,
 		`UPDATE orchestration_v2_projection_threads SET payload_json='{"modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}' WHERE thread_id='codex-thread'`)
 	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: switched"), true)
-	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": leadLine}), false)
+	checkRoute(t, "claude", send("codex-thread", leadLine), false)
 	checkRoute(t, "claude", call("t3_thread_configure", m{"threadId": "claude-thread", "modelSelection": m{"instanceId": "codex", "model": "gpt-6.2-sol", "options": m{"reasoningEffort": "high"}}}), true, "new job", "JOB line")
 	checkRoute(t, "claude", call("t3_thread_configure", m{"threadId": "codex-thread"}), false)
 	checkRoute(t, "claude", call("t3_thread_launch", m{"reviewPullRequest": "example"}), true, "message", "JOB")
@@ -605,8 +603,8 @@ func TestRouteCancelledQueue(t *testing.T) {
 			runs(t, doneRun)
 		}
 		a, err := loadActivity(time.Now(), "claude", "codex-thread")
-		if err != nil || a.running["codex"] != want || a.active != (want == 1) {
-			t.Errorf("want %d running, got %d, active %v: %v", want, a.running["codex"], a.active, err)
+		if err != nil || a.running["codex"] != want || (a.working == "codex") != (want == 1) {
+			t.Errorf("want %d running, got %d, working %q: %v", want, a.running["codex"], a.working, err)
 		}
 	}
 }

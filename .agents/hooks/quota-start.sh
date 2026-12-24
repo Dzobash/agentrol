@@ -19,8 +19,9 @@ case $tool$raw in
 esac
 
 # Some agent tools let a call through when its hook takes too long, so give up before that.
+# Two programs may run, one after the other. The route check itself stops after eight seconds.
 limit=
-command -v timeout >/dev/null 2>&1 && limit='timeout 25'
+command -v timeout >/dev/null 2>&1 && limit='timeout 12'
 
 mine=$HOME/go/bin/t3-quota-mcp
 other=$(command -v t3-quota-mcp)

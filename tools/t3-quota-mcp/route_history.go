@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -72,15 +73,16 @@ type activity struct {
 	skipped     int
 	skippedRuns int
 	count       map[string]int
-	last        string
-	active      bool
+	holds       map[string]bool // threadKey of every thread that holds a slot, running or queued
+	last        string          // plan of the thread's latest run
+	working     string          // plan of its turn that is running right now
 	note        string
 }
 
 // Count first runs per (thread, plan), and keep open runs only until a
 // subsequent completion in the same thread. Never compare timestamp strings.
 func loadActivity(now time.Time, own, thread string) (activity, error) {
-	a := activity{count: map[string]int{}}
+	a := activity{count: map[string]int{}, holds: map[string]bool{}}
 	a.own, a.started, a.running = own, map[string]int{}, map[string]int{}
 	db, err := openT3State()
 	if err != nil {
@@ -99,7 +101,8 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 	defer rows.Close()
 	first, open := map[[2]string]float64{}, map[[2]string]float64{}
 	finished := map[string]float64{}
-	var latest float64
+	var latest, turn float64
+	var working string
 	for rows.Next() {
 		var id, status, provider string
 		var model *string
@@ -129,6 +132,9 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 		} else if pending && at > float64(now.Add(-24*time.Hour).Unix()) &&
 			!slices.Contains([]string{"failed", "cancelled", "canceled", "interrupted", "rolled_back", "stopped", "superseded"}, status) {
 			open[key] = max(open[key], at)
+			if id == thread && status == "running" && at >= turn { // A queued or unknown run cannot receive a message.
+				turn, working = at, plan
+			}
 		}
 	}
 	for pair, at := range first {
@@ -140,14 +146,17 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 	for pair, at := range open {
 		if at >= finished[pair[0]] {
 			a.running[pair[1]]++
-			a.active = a.active || pair[0] == thread
+			a.holds[threadKey(pair[0], pair[1])] = true
 		}
+	}
+	if turn >= finished[thread] {
+		a.working = working
 	}
 	for plan := range policy.Limits {
 		if strings.HasPrefix(plan, "antigravity:") {
 			a.running[plan] += a.running["antigravity"]
 		}
-		if plan == own || strings.HasPrefix(plan, own+":") {
+		if a.isOwn(plan) {
 			a.running[plan] = max(1, a.running[plan])
 		}
 	}
@@ -189,8 +198,26 @@ func (a *activity) answered(key string, now time.Time) *startDecision {
 	return nil
 }
 
+// forThread is the state for a job in this thread, whose own slot is free for it.
+func (a *activity) forThread(key, plan string) routeState {
+	s := a.routeState
+	if a.holds[key] {
+		s.running = maps.Clone(s.running)
+		s.running[plan]--
+		if s.isOwn(plan) {
+			s.running[plan] = max(1, s.running[plan])
+		}
+	}
+	return s
+}
+
 func (a *activity) book(e routeEvent) {
-	a.running[e.Used]++
+	if !a.holds[e.Thread] {
+		a.running[e.Used]++
+	}
+	if e.Thread != e.Used { // Without a thread ID, each booking is another thread.
+		a.holds[e.Thread] = true
+	}
 	if a.count[e.Thread] == 0 || e.Thread == e.Used {
 		a.started[e.Used]++
 	}

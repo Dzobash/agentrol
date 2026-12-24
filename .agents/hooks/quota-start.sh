@@ -8,9 +8,8 @@
 tool=$1
 input=$(cat)
 
-# The call without blanks, and without line breaks around the word STOP. In JSON, a quote inside a text is
-# escaped, so '"x":' is always a field.
-raw=$(printf '%s' "$input" | tr -d ' \t\r\n' | sed -E 's/"(\\[nrt])*([Ss][Tt][Oo][Pp][.!]?)(\\[nrt])*"/"\2"/g')
+# The call without blanks. In JSON, a quote inside a text is escaped, so '"x":' is always a field.
+raw=$(printf '%s' "$input" | tr -d ' \t\r\n')
 
 # Grok can also run the Claude entry. Claude always writes hook_event_name, and Grok writes hookEventName.
 case $tool$raw in
@@ -40,23 +39,31 @@ allow() {
   exit 0
 }
 
+unescape() { sed 's/\\\(.\)/\1/g'; } # takes away one level of escaping
+plain_stop() { sed -E 's/"(\\[nrt])*([Ss][Tt][Oo][Pp][.!]?)(\\[nrt])*"/"\2"/g'; } # no line breaks around STOP
+
 # Without the quota tool, look at the call as plain text. Quotes inside a text are escaped in
 # JSON, so a pattern with a plain quote finds only real fields and never the text of a task.
 flat=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
 case $flat in
   # Some agent tools send the arguments as one text, so take away one level of escaping.
-  *'"tool_input":"{'*|*'"arguments":"{'*|*'"args":"{'*) flat=$(printf '%s' "$flat" | sed 's/\\\(.\)/\1/g') ;;
+  *'"tool_input":"{'*|*'"arguments":"{'*|*'"args":"{'*) flat=$(printf '%s' "$flat" | plain_stop | unescape) ;;
 esac
+flat=$(printf '%s' "$flat" | plain_stop)
 if [ "$tool" = grok ]; then
   # Grok does not document its tools. So a call passes only if its name does not look like a start.
   # What is inside a wrapper cannot be read reliably here, so every wrapped call is refused.
+  case $raw in
+    *'"toolInput":{'*) ;;
+    *'"toolInput":"{'*) raw=$(printf '%s' "$raw" | unescape) ;; # all arguments are one text
+  esac
+  raw=$(printf '%s' "$raw" | plain_stop)
   names=$(printf '%s' "$raw" | grep -oE '"toolName":"[^"]+"')
   [ -n "$names" ] || names='"toolName":"use_tool"'
   names=$(printf '%s\n' "$names" | sed 's/^"[^"]*":"/_/; s/"$/_/; s/\([a-z]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]')
 
   always='use_tool|tool_call|delegate_task|create_threads|t3_thread_launch|t3_thread_send|t3_thread_send_attachments|schedule_task|run_scheduled_task_now'
   case $raw in
-    *'"toolInput":"'*) always="$always|t3_queue|t3_thread_configure" ;; # the arguments are one text
     *'"action":"edit"'*|*'"action":"promote_to_steer"'*) always="$always|t3_queue" ;;
     *'"modelSelection":'*) always="$always|t3_thread_configure" ;;
   esac

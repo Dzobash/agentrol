@@ -131,6 +131,15 @@ class HookTest(unittest.TestCase):
             ("allow", "grok", {"toolName": "send_subagent_message", "toolInput": {"text": "STOP"}}),
             ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP the old work and start PR 2"}}),
             ("allow", "grok", {"toolName": "t3-code__t3_thread_send", "toolInput": {"threadId": "x", "message": " STOP\n"}}),
+            # Some agent tools send all arguments as one text.
+            *[(wanted, tool, form(json.dumps({"threadId": "x", "message": text}))) for wanted, text in (
+                ("allow", "STOP"), ("allow", "STOP\n"), ("deny", "STOP\nNew task"), ("deny", 'New "message":"STOP"'), ("deny", 'New "message":"STOP\n"'))
+              for tool, form in (
+                ("grok", lambda a: {"toolName": "t3-code__t3_thread_send", "toolInput": a}),
+                ("cursor", lambda a: call("MCP:t3_thread_send", a)),
+                ("vibe", lambda a: call("mcp_t3_code.tool_call", {"name": "t3_thread_send", "arguments": a})),
+                ("antigravity", lambda a: {"toolCall": {"name": "call_mcp_tool", "args": {"ToolName": "t3_thread_send", "Arguments": a}}}))],
+            ("deny", "grok", {"toolName": "t3-code__t3_queue", "toolInput": json.dumps({"action": "edit", "text": "x"})}),
             ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP", "Message": "New task"}}),
             ("deny", "grok", {"toolName": "", "toolInput": {"prompt": "x"}}),
             ("deny", "grok", {"toolName": "spawn", "toolInput": {"text": "x"}}),

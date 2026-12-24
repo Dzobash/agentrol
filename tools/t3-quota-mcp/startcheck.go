@@ -167,10 +167,8 @@ func parseHookCall(raw []byte) (hookCall, error) {
 			}
 		}
 		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input", "toolInput", "parameters", "params"))
-		if call.Args == nil { // The arguments may be in a field with an unknown name.
-			for _, value := range inner {
-				call.Bad = call.Bad || looseMap(value) != nil
-			}
+		for field := range inner { // Without known arguments, any other field may hold them.
+			call.Bad = call.Bad || call.Args == nil && !slices.Contains(names, field)
 		}
 	}
 	if call.Tool == "" {
@@ -464,7 +462,7 @@ func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart 
 		}
 		s := self(text)
 		s.Message = true
-		s.Extra = texts > 1 // STOP with a second text is no plain STOP.
+		s.Extra = texts > 1 || extra(a) // STOP with a second text or an attachment is no plain STOP.
 		if own == "antigravity" {
 			s.Pool = "" // The other agent may run on another model, and the call does not say which.
 		}

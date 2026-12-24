@@ -439,6 +439,8 @@ func TestStartCheckFormatOfEachAgentTool(t *testing.T) {
 		{"Grok, wrapper with a second name", "grok", m{"toolName": "use_tool", "toolInput": m{"name": "worker", "tool": "Task", "input": m{"prompt": "x"}}}, `"decision":"deny"`},
 		{"Grok, wrapper with parameters", "grok", m{"toolName": "use_tool", "toolInput": m{"tool": "t3-code__t3_thread_send", "parameters": args}}, "codex"},
 		{"Grok, wrapper with an unknown field", "grok", m{"toolName": "use_tool", "toolInput": m{"tool": "t3-code__t3_thread_launch", "payload": args}}, "cannot be read"},
+		{"Grok, wrapper without a field for the arguments", "grok", m{"toolName": "use_tool", "toolInput": m{"tool": "t3-code__t3_thread_send", "threadId": "x", "message": "x"}}, "cannot be read"},
+		{"Grok, STOP with an attachment", "grok", m{"toolName": "send_message", "toolInput": m{"message": "STOP", "attachments": []m{{"id": "x"}}}}, `"decision":"deny"`},
 		{"Grok, wrapper of T3 Code", "grok", m{"toolName": "t3-code__tool_call", "toolInput": m{"name": "t3_thread_send", "arguments": args}}, `"decision":"deny"`},
 		{"Grok, wrapper with the name of an agent", "grok", m{"toolName": "use_tool", "toolInput": m{"name": "review-agent", "tool": "t3-code__t3_thread_send", "input": args}}, "codex"},
 		{"Grok, two wrappers and a second name", "grok", m{"toolName": "use_tool", "toolInput": m{"name": "review-agent", "tool": "t3-code__tool_call",

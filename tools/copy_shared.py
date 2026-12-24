@@ -31,6 +31,7 @@ SETTINGS = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", 
             ".grok/hooks/quota-start.json", ".vibe/hooks.toml")
 BARE_SHELL = re.compile(r"\s*(\S*/)?(a|ba|c|da|fi|k|tc|z)?sh\s*")
 CHECK_USE = re.compile(r"quota-start\.sh(?![\w.-])")  # under any path
+READ_LIMIT = 24000  # Gemini reads no more of AGENTS.md and does not say so (ADR 0010)
 SECTION_9 = re.compile(rb"^## 9\. ", re.M)
 
 
@@ -345,8 +346,11 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
     record = {"source": "agentrol", "commit": master.commit, "claude_skills": mode}
     write(project / RECORD, (json.dumps(record, indent=2) + "\n").encode())
     kept = sorted(p.name for p in (project / SKILLS).iterdir() if p.is_dir() and p.name not in master.skills)
+    size = len(master.agents + own)
+    too_long = (f"\nNOTE: AGENTS.md now has {size} bytes, but Gemini reads only the first {READ_LIMIT}. "
+                f"Shorten the project's Section 9 by {size - READ_LIMIT} bytes") if size > READ_LIMIT else ""
     return (f"copied {master.commit[:10]}: {len(master.skills)} skills as {mode}, {len(old)} old files removed\n"
-            f"the project's own skills, unchanged: {', '.join(kept) or 'none'}")
+            f"the project's own skills, unchanged: {', '.join(kept) or 'none'}{too_long}")
 
 
 def try_copy(master: Master, project: Path, wanted: str | None) -> int:

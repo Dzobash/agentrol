@@ -22,14 +22,14 @@ do not warn:
 
 - **`AGENTS.md` keeps what every agent needs:** privacy, everything that needs the owner's OK,
   planning, and reviews.
-- **Steps that only some agents need move to files next to `routing.md`.** `AGENTS.md` says when to
-  open them. The files are as binding as `AGENTS.md`.
+- **Steps that only some agents need are in files next to it.** A table at the top of `AGENTS.md`
+  says when to open them. The files are as binding as `AGENTS.md`.
+  - `.agents/routing.md`: also the details of delegation and briefs
   - `.agents/publishing.md`: push, PR, CI, ready, clean-up, and handoffs
   - `.agents/dependencies.md`: the check of libraries and tools, and forge security
 - **Section numbers stay,** because skills and `routing.md` refer to them.
-- **`make check` refuses an `AGENTS.md` above 32,768 bytes.** Once a second change has moved the
-  delegation details and shortened the text, the limit becomes 24,000 bytes, so that Gemini also sees
-  everything.
+- **`make check` refuses an `AGENTS.md` above 24,000 bytes,** the smaller of the two limits.
+  `make copy` tells the owner when a project goes over it with its own Section 9, but still copies.
 
 ## Other options
 
@@ -44,7 +44,7 @@ do not warn:
 - An agent can miss a rule if it does not open the file. The same questions are therefore put to a
   Gemini and a GLM agent before and after the change. A rule that is then missed goes back into
   `AGENTS.md`.
-- Until the second change, Gemini still does not see the end of `AGENTS.md`.
 - Each project adds its own Section 9, which counts towards the same limit.
+- A new rule in `AGENTS.md` may need an old one to become shorter or move.
 - A project whose checks refuse unknown files under `.agents/` must allow the two new ones first.
   `make copy-try` shows this before anything is written.

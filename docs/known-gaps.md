@@ -30,14 +30,3 @@ The hooks work only after `make setup` in each clone.
   even if the lockout was lifted earlier.
 - Names of limits from other tools are shown as they are.
 - On Windows, replacing an older backup of a broken cache file may fail. Only Linux is tested.
-
-## Shared agent rules (`.agents/routing.md`)
-
-The review of `142ed7f` rated these as unlikely and harmless:
-
-- Early start of a new coordinator: "all directly launched children" can mean those listed in
-  the handoff file or all in the project. If a wrong file lists only children of another
-  thread that the owner started in the same project, the check does not notice it.
-- The same rule does not name the `createdBy` field, which shows who started a thread, and says
-  "does not open" where it also means "does not wait for".
-- The Grok rule does not say that an agent must ask the owner whether Privacy Mode is on.

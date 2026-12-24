@@ -485,14 +485,14 @@ class WorkingTest(RepoTest):
         result = run("python3", "tools/check.py", cwd=self.repo)
         self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_rules_that_codex_would_cut_off_are_refused(self):
+    def test_rules_that_an_agent_tool_would_cut_off_are_refused(self):
         rules = self.repo / "AGENTS.md"
-        rules.write_text("x" * 32768)
+        rules.write_text("x" * 24000)
         self.assertEqual(run("python3", "tools/check.py", cwd=self.repo).returncode, 0)
-        rules.write_text("x" * 32766 + "\u00e9y")  # 32768 characters, but one byte more
+        rules.write_text("x" * 23998 + "\u00e9y")  # 24000 characters, but one byte more
         result = run("python3", "tools/check.py", cwd=self.repo)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("AGENTS.md: 32769 bytes", result.stdout)
+        self.assertIn("AGENTS.md: 24001 bytes", result.stdout)
 
     def test_a_skill_link_that_breaks_in_a_copy_is_caught(self):
         skill = self.repo / ".agents" / "skills" / "demo" / "SKILL.md"

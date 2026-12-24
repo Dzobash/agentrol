@@ -162,7 +162,19 @@ def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[b
         raise Stop(f"cannot add the quota check to {name}: {error}. Add it by hand first") from error
     if CHECK_USE.search(json.dumps(hooks)):
         raise Stop(f"the project changed the entry of the quota check in {name}. Remove that entry first, and move the change to the master copy")
+    if has_bare_shell(hooks):
+        raise Stop(f"{name} has a hook that is only a shell, without a script. Remove that hook first")
     return result
+
+
+def has_bare_shell(data) -> bool:
+    """A hook that is only a shell would run its input, such as the text of a task, as commands."""
+    if isinstance(data, list):
+        return any(map(has_bare_shell, data))
+    if not isinstance(data, dict):
+        return False
+    shell = str(data.get("command", "")).strip().rsplit("/", 1)[-1] in ("sh", "bash", "dash", "zsh")
+    return (shell and not data.get("args")) or any(map(has_bare_shell, data.values()))
 
 
 def files_below(folder: Path) -> list[Path]:

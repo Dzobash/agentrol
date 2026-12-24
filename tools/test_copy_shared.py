@@ -348,19 +348,22 @@ class CopyTest(unittest.TestCase):
     def test_the_first_unsafe_claude_entry_is_replaced_or_stops_the_copy(self):
         name = ".claude/settings.json"
         entry = lambda **hook: json.dumps({"hooks": {"PreToolUse": [{"matcher": "start", "hooks": [{"type": "command", **hook}]}]}})
-        for path, known in (("x/.agents/hooks/quota-start.sh", True), ("x/.agents/hooks/./quota-start.sh", False)):
-            with self.subTest(path):
+        script = "x/.agents/hooks/quota-start.sh"
+        changed = f"changed the entry of the quota check in {name}"
+        for own, message in (({"args": [script]}, None), ({"args": ["x/.agents/hooks/./quota-start.sh"]}, changed),
+                             ({}, "only a shell"), ({"args": []}, "only a shell")):
+            with self.subTest(own):
                 self.setUp()
                 self.add_check(1)
-                self.put(self.master, name, entry(command="sh", args=["x/.agents/hooks/quota-start.sh"]))
+                self.put(self.master, name, entry(command="sh", args=[script]))
                 self.save(self.master)
                 self.put(self.master, name, entry(command="sh x/.agents/hooks/quota-start.sh"))
                 self.put(self.master, ".grok/hooks/quota-start.json", entry(command="sh x/.agents/hooks/quota-start.sh grok"))
                 self.save(self.master)
-                self.put(self.project, name, entry(command="sh", args=[path]))
+                self.put(self.project, name, entry(command="sh", **own))
                 self.save(self.project)
-                if not known:
-                    self.refused(f"changed the entry of the quota check in {name}", "--skills", "links")
+                if message:
+                    self.refused(message, "--skills", "links")
                     continue
                 self.first_copy("links")
                 self.assertEqual((self.project / name).read_text().count("quota-start.sh"), 1)

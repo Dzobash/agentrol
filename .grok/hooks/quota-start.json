@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": ".*([Aa]gent|[Tt]ask|[Ww]orkflow|[Ss]chedul|use_tool|tool_call|create_threads|t3_thread_|t3_queue|[Mm]essage|send_input|RemoteTrigger).*",
+        "matcher": ".*([Aa]gent|[Tt]ask|[Ww]orkflow|[Ss]chedul|[Ss]pawn|[Ss]warm|use_tool|tool_call|create_threads|t3_thread_|t3_queue|[Mm]essage|[Ss]end_?[Ii]nput|RemoteTrigger).*",
         "hooks": [
           {
             "type": "command",

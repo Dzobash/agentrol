@@ -146,7 +146,16 @@ func parseHookCall(raw []byte) (hookCall, error) {
 			return hookCall{}, errors.New("the hook input wraps a tool too often")
 		}
 		inner := call.Args
-		call.Tool = strOrEmpty(firstTruthy(inner, "name", "toolName", "tool_name", "tool"))
+		names := []string{"name", "toolName", "tool_name", "tool"}
+		call.Tool = strOrEmpty(firstTruthy(inner, names...))
+		if truthy(m["toolName"]) { // Grok does not document which field names the tool, so any start counts.
+			for _, field := range names {
+				if name := strOrEmpty(inner[field]); looksLikeGrokStart(name) {
+					call.Tool = name
+					break
+				}
+			}
+		}
 		call.Args, call.Bad = arguments(firstTruthy(inner, "arguments", "args", "input", "tool_input", "toolInput"))
 	}
 	if call.Tool == "" {
@@ -211,7 +220,7 @@ func shortToolName(name string) string {
 
 var (
 	camelCase    = regexp.MustCompile(`([a-z])([A-Z])`)
-	grokStart    = regexp.MustCompile(`agent|task|workflow|schedul`)
+	grokStart    = regexp.MustCompile(`agent|task|workflow|schedul|spawn|swarm`)
 	grokMessage  = regexp.MustCompile(`message|send_input`)
 	grokHarmless = regexp.MustCompile(`(^|_)(get|list|read|wait|kill|stop|cancel|delete|status|output)(_|$)`)
 )
@@ -236,6 +245,11 @@ func grokTool(name string) string {
 		return "Agent"
 	}
 	return short
+}
+
+func looksLikeGrokStart(name string) bool {
+	kind := grokTool(name)
+	return slices.Contains(t3StartTools, kind) || ownStartTools[kind] || ownMessageTools[kind] || kind == "RemoteTrigger"
 }
 
 // ---------------------------------------------------------------------------
@@ -420,6 +434,12 @@ func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart 
 		return []workStart{self(strOrEmpty(firstTruthy(a, "prompt", "message", "task")))}
 	}
 	if ownMessageTools[tool] {
+		texts := 0
+		for _, field := range []string{"message", "Message", "input", "text", "prompt"} {
+			if truthy(a[field]) {
+				texts++
+			}
+		}
 		text := strOrEmpty(firstTruthy(a, "message", "Message", "input", "text", "prompt"))
 		if text == "" && truthy(a["notify_when_idle"]) {
 			return nil // asks for a notice only
@@ -429,6 +449,7 @@ func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart 
 		}
 		s := self(text)
 		s.Message = true
+		s.Extra = texts > 1 // STOP with a second text is no plain STOP.
 		if own == "antigravity" {
 			s.Pool = "" // The other agent may run on another model, and the call does not say which.
 		}

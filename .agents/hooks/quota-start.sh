@@ -8,8 +8,9 @@
 tool=$1
 input=$(cat)
 
-# Grok can also run the Claude entry. Only Grok writes this field name, and inside a text its quotes are escaped.
+# Grok can also run the Claude entry. Claude always writes hook_event_name, and Grok writes hookEventName.
 case $tool$input in
+  *'"hook_event_name"'*) ;;
   claude*'"hookEventName"'*) tool=grok ;;
 esac
 
@@ -38,26 +39,49 @@ allow() {
 # Without the quota tool, look at the call as plain text. Quotes inside a text are escaped in
 # JSON, so a pattern with a plain quote finds only real fields and never the text of a task.
 flat=$(printf '%s' "$input" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
-case $tool$flat in
+case $flat in
   # Some agent tools send the arguments as one text, so take away one level of escaping.
-  *'"tool_input":"{'*|*'"arguments":"{'*|*'"args":"{'*|*'"toolinput":"{'*|grok*'"input":"{'*) flat=$(printf '%s' "$flat" | sed 's/\\\(.\)/\1/g') ;;
+  *'"tool_input":"{'*|*'"arguments":"{'*|*'"args":"{'*) flat=$(printf '%s' "$flat" | sed 's/\\\(.\)/\1/g') ;;
 esac
-start= # Grok does not document the names of its tools, so every name that looks like a start counts as one.
 if [ "$tool" = grok ]; then
-  names=$(printf '%s' "$input" | tr -d ' \t\r\n' | grep -oE '"(tool|name|tool_?[nN]ame)":"[^"]*"')
-  name=$(printf '%s\n' "$names" | grep '^"toolName"' | head -n 1)
-  case $name in # a wrapper names the real tool in its arguments
-    *'"use_tool"'|*'"tool_call"') name=$(printf '%s\n' "$names" | grep -vE ':"(use_tool|tool_call)"$' | head -n 1) ;;
+  # Grok does not document its tools. So a call passes only if no tool name in it looks like a start.
+  # Text without its escapes can only add names here, so a task text can never hide one.
+  raw=$(printf '%s' "$input" | tr -d ' \t\r\n')
+  case $raw in
+    *'"toolInput":{'*) ;;
+    *'"toolInput":"{'*) raw=$(printf '%s' "$raw" | sed 's/\\\(.\)/\1/g') ;; # all arguments are one text
   esac
-  name=$(printf '%s' "$name" | sed 's/^"[^"]*":"/_/; s/"$/_/; s/\([a-z]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]')
-  case $name in
-    '') start=yes ;;
-    ?*__*) ;; # a tool of an MCP server, such as T3 Code
-    *_get_*|*_list_*|*_read_*|*_wait_*|*_kill_*|*_stop_*|*_cancel_*|*_delete_*|*_status_*|*_output_*) allow ;;
-    *agent*|*task*|*workflow*|*schedul*|*message*) start=yes ;;
+  plain=$(printf '%s' "$raw" | sed 's/\\\(.\)/\1/g')
+  names=$(printf '%s' "$raw" | grep -oE '"toolName":"[^"]*"')
+  case $names in # A wrapper names the real tool in its arguments, so there every name counts.
+    *'"use_tool"'*|*'"tool_call"'*) names=$(printf '%s' "$plain" | grep -oE '"(tool|name|tool_?[nN]ame)":"[^"]*"' | grep -vE ':"(use_tool|tool_call)"$') ;;
   esac
+  [ -n "$names" ] || names='"toolName":"unknown_task"'
+  names=$(printf '%s\n' "$names" | sed 's/^"[^"]*":"/_/; s/"$/_/; s/\([a-z]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]')
+
+  t3='delegate_task|create_threads|t3_thread_launch|t3_thread_send|t3_thread_send_attachments|schedule_task|run_scheduled_task_now'
+  printf '%s' "$plain" | grep -qE '"action":"(edit|promote_to_steer)"' && t3="$t3|t3_queue"
+  printf '%s' "$plain" | grep -q '"modelSelection":' && t3="$t3|t3_thread_configure"
+  starts=$(
+    printf '%s\n' "$names" | grep -E "[^a-z]($t3)_\$"
+    # Other names with "__" belong to MCP servers that start nothing.
+    printf '%s\n' "$names" | grep -vE '.__.|_(get|list|read|wait|kill|stop|cancel|delete|status|output)_' |
+      grep -E 'agent|task|workflow|schedul|spawn|swarm|message|send_input|remote_trigger'
+  )
+  [ -n "$starts" ] || allow
+
+  # A message passes only if its one text is the single word STOP, with nothing attached.
+  if ! printf '%s\n' "$starts" | grep -qvE '(t3_thread_send|message|send_input)_$'; then
+    rest=$(printf '%s' "$raw" | sed -E 's/"(message|input|text|prompt)":"[Ss][Tt][Oo][Pp][.!]?"//')
+    case $rest in
+      *'"message":'*|*'"input":"'*|*'"text":'*|*'"prompt":'*|*'"task":'*|*'"arguments":"'*|*'"args":"'*|*'"attachments":'*|*'"outputSchema":'*) ;;
+      "$raw") ;; # no STOP
+      *) allow ;;
+    esac
+  fi
 fi
-case $flat in # The order of the lines matters.
+case $tool$flat in # The order of the lines matters.
+  grok*) ;; # decided above
   # These always start something.
   *delegate_task'"'*|*create_threads'"'*|*t3_thread_launch'"'*|*t3_thread_send_attachments'"'*) ;;
   *schedule_task'"'*|*run_scheduled_task_now'"'*) ;;
@@ -73,7 +97,7 @@ case $flat in # The order of the lines matters.
   *'"attachments":'*|*'"outputschema":'*) ;;
   *'"message":"stop"'*|*'"message":"stop."'*|*'"message":"stop!"'*|*'"input":"stop"'*) allow ;;
   *t3_thread_send'"'*|*send_message'"'*|*'name":"sendmessage"'*|*send_input'"'*|*followup_task'"'*) ;;
-  *) [ "$start" = yes ] || allow ;;
+  *) allow ;;
 esac
 
 why='Start refused: the quota tool is missing, too old, or failed. Ask the owner to install it: make -C tools/t3-quota-mcp install, in the agentrol folder.'

@@ -55,7 +55,7 @@ class HookTest(unittest.TestCase):
 
     def test_grok(self):
         group, = load(".grok/hooks/quota-start.json")["hooks"]["PreToolUse"]
-        self.matches(group["matcher"], ["t3-code__"], ["spawn_subagent", "send_subagent_message", "Task", "Agent", "workflow", "use_tool", "SendMessage", "RemoteTrigger"],
+        self.matches(group["matcher"], ["t3-code__"], ["spawn_subagent", "send_subagent_message", "Task", "Agent", "workflow", "use_tool", "SendMessage", "SendInput", "RemoteTrigger"],
                      harmless=("Bash", "Read", "run_terminal_command"))
         self.assertTrue(group["hooks"][0]["failClosed"])
 
@@ -78,7 +78,7 @@ class HookTest(unittest.TestCase):
     def test_the_claude_entry_answers_claude_and_grok_in_their_format(self):
         command = load(".claude/settings.json")["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         text = {"prompt": 'x `echo RAN >&2` "hookEventName"'}
-        claude = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": text}
+        claude = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {**text, "hookEventName": "hookEventName"}}
         grok = {"hookEventName": "PreToolUse", "toolName": "Agent", "toolInput": text}
         for env, start, answer in (("CLAUDE_PROJECT_DIR", claude, "hookSpecificOutput"), ("GROK_WORKSPACE_ROOT", grok, "decision")):
             done = subprocess.run(["/bin/sh", "-c", command], cwd="/", input=json.dumps(start), text=True, capture_output=True,
@@ -127,6 +127,24 @@ class HookTest(unittest.TestCase):
             ("deny", "grok", {"toolName": "use_tool", "toolInput": {"tool": "Task", "input": {"prompt": 'a__b "tool":"a__b"'}}}),
             ("deny", "grok", {"toolName": "spread_agent", "toolInput": {"prompt": "a__b"}}),
             ("allow", "grok", {"toolName": "use_tool", "toolInput": {"tool": "read_file", "input": {"path": "agent"}}}),
+            # The order of the fields and other names in the arguments change nothing.
+            *[("deny", "grok", {"toolName": "use_tool", "toolInput": {"input": {"name": name, "prompt": "x"}, "tool": tool}})
+              for name in ("worker", "get_report", "a__b") for tool in ("spawn_subagent", "Task", "RemoteTrigger", "t3-code__delegate_task")],
+            ("deny", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "Task", "input": {"prompt": "x"}})}),
+            ("allow", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "read_file", "input": {"path": "x"}})}),
+            ("allow", "grok", {"toolName": "use_tool", "toolInput": {"tool": "t3-code__t3_queue", "input": {"action": "cancel"}}}),
+            ("allow", "grok", {"toolName": "chat__send_message", "toolInput": {"message": "x"}}),
+            ("allow", "grok", {"toolName": "send_subagent_message", "toolInput": {"text": "STOP"}}),
+            ("allow", "grok", {"toolName": "use_tool", "toolInput": {"tool": "t3-code__t3_thread_send", "input": {"threadId": "x", "message": "STOP"}}}),
+            ("allow", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "send_message", "input": {"message": "STOP"}})}),
+            ("deny", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "send_message", "input": {"message": "STOP", "text": "new"}})}),
+            ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP the old work and start PR 2"}}),
+            ("deny", "grok", {"toolName": "spawn", "toolInput": {"text": "x"}}),
+            ("deny", "grok", {"toolName": "SendInput", "toolInput": {"id": "x", "input": "New task"}}),
+            ("deny", "grok", {"toolName": "send_input", "toolInput": {"id": "x", "input": '{"message":"STOP"} Now do this'}}),
+            ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "New task", "text": "STOP"}}),
+            ("deny", "grok", {"toolName": "spawn_subagent", "toolInput": {"prompt": "x", "message": "STOP"}}),
+            ("deny", "grok", {"toolName": "spawn_subagent", "toolInput": {"message": "STOP"}}),
             ("deny", "grok", {"toolName": "t3-code__delegate_task", "toolInput": {"task": "x"}}),
             ("deny", "claude", call("mcp__t3-code__t3_thread_configure", {"modelSelection": {"instanceId": "codex", "model": "x"}})),
             ("deny", "vibe", call("mcp_t3_code.tool_call", {"name": "t3_queue", "arguments": json.dumps({"action": "edit", "text": "New"})})),

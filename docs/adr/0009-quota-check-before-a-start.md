@@ -59,8 +59,9 @@ down, so more text alone does not prevent it.
   for their own tools, and the names that Codex gives to hooks come from its source code.
 - Codex and Mistral Vibe skip the check without a warning in T3 Code until the owner has trusted it.
   In a worktree, Codex reads the settings from the main project folder, so a change to them counts
-  only after the merge. Vibe must also trust the folder of the worktrees. On 2026-12-24 both tools
-  refused a real message to a thread, sent from a worktree.
+  only after the merge. Vibe must also trust the folder of the worktrees. On 2026-12-24 the check
+  refused a call from a worktree in both tools. It was a message to a made-up thread, refused because
+  its subscription was unknown. A real low quota was not tested there.
 - Agent tools read each other's settings. Grok loads the Claude entry too, and it is not documented
   whether it passes on `args`. Without them, the first version of that entry was a bare `sh`, which would have run
   the text of a task as commands. This was found on 2026-12-24 and never seen to happen. Since then

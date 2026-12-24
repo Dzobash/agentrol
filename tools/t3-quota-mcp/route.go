@@ -1,0 +1,310 @@
+package main
+
+// ADR 0011. Nothing in the chooser reads the clock, the database or the log.
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+//go:embed routes.json
+var policyJSON []byte
+
+type routeModel struct {
+	Provider, Model, Maker, Option, Plan, Trailer string
+	Efforts                                       []string
+	PublicOnly                                    bool
+}
+
+type routingPolicy struct {
+	MinPace, OwnPace, OwnSession, Band float64
+	Overflow                           []string
+	Refresh                            map[string]string
+	Limits                             map[string]int
+	Models                             map[string]routeModel
+	Rows                               map[string]struct{ Routes []string }
+}
+
+var policy = func() routingPolicy {
+	var p routingPolicy
+	if json.Unmarshal(policyJSON, &p) != nil {
+		return routingPolicy{} // no valid jobs
+	}
+	return p
+}()
+
+type job struct {
+	kind, risk, scope, seat, base, head string
+	authors                             []string
+}
+
+func (j job) review() bool {
+	return slices.Contains([]string{"review", "hard-review", "second", "council-core", "council-extra"}, j.kind)
+}
+
+func (j job) council() bool { return strings.HasPrefix(j.kind, "council-") || j.kind == "opinion" }
+
+var commitID = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+
+func jobHelp() string {
+	return "First line: JOB: <kind>; risk=<low|normal|high|critical|security>[; authors=<maker,...>][; base=<sha>; head=<sha>][; scope=public|approved:<route>][; seat=<route>]. " +
+		"Reviews need authors, councils need seat. Kinds: " + strings.Join(slices.Sorted(maps.Keys(policy.Rows)), ", ") +
+		". For example: JOB: review; risk=normal; authors=Anthropic"
+}
+
+func parseJob(text string) (job, error) {
+	line, _, _ := strings.Cut(text, "\n")
+	fields := strings.Split(strings.TrimSuffix(line, "\r"), ";")
+	kind, ok := strings.CutPrefix(fields[0], "JOB: ")
+	bad := errors.New(jobHelp())
+	if !ok || len(policy.Rows[kind].Routes) == 0 {
+		return job{}, bad
+	}
+	values := map[string]string{}
+	for _, part := range fields[1:] {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || v == "" || values[k] != "" || !slices.Contains([]string{"risk", "authors", "base", "head", "scope", "seat"}, k) {
+			return job{}, bad
+		}
+		values[k] = v
+	}
+	j := job{kind: kind, risk: values["risk"], scope: values["scope"], seat: values["seat"], base: values["base"], head: values["head"]}
+	if !slices.Contains([]string{"low", "normal", "high", "critical", "security"}, j.risk) {
+		return job{}, bad
+	}
+	if j.scope != "" && j.scope != "public" {
+		r, ok := strings.CutPrefix(j.scope, "approved:")
+		if !ok || !policy.Models[r].PublicOnly {
+			return job{}, bad
+		}
+	}
+	if j.council() != (j.seat != "") || j.council() && !slices.ContainsFunc(policy.Rows[kind].Routes, func(r string) bool {
+		return strings.HasPrefix(r, j.seat+"@")
+	}) {
+		return job{}, bad
+	}
+	if j.review() != (values["authors"] != "") || (j.base != "" || j.head != "") &&
+		(!j.review() || !commitID.MatchString(j.base) || !commitID.MatchString(j.head)) {
+		return job{}, bad
+	}
+	if j.review() {
+		for _, author := range strings.Split(values["authors"], ",") {
+			before := len(j.authors)
+			for _, m := range policy.Models {
+				if strings.EqualFold(m.Maker, strings.TrimSpace(author)) {
+					j.authors = append(j.authors, m.Maker)
+					break
+				}
+			}
+			if len(j.authors) == before {
+				return job{}, bad
+			}
+		}
+	}
+	return j, nil
+}
+
+type routeState struct {
+	quota            map[string]targetState
+	running, started map[string]int
+	own, override    string
+}
+
+type routeOption struct {
+	Provider string `json:"providerInstanceId"`
+	Model    string `json:"model"`
+	Option   string `json:"option"`
+	Effort   string `json:"effort"`
+}
+
+type choice struct {
+	sameMaker bool
+	notice    string
+
+	Health  obj           `json:"route_health,omitempty"`
+	Plan    string        `json:"plan,omitempty"`
+	Routes  []routeOption `json:"routes,omitempty"`
+	Reason  string        `json:"reason"`
+	Free    string        `json:"eligible_again_at,omitempty"`
+	UsedKey bool          `json:"override,omitempty"`
+}
+
+func (c choice) refusal(tool string) string {
+	if len(c.Routes) == 0 {
+		return c.Reason
+	}
+	r := c.Routes[0]
+	key := "providerInstanceId"
+	if tool == "t3_thread_launch" {
+		key = "instanceId"
+	}
+	return fmt.Sprintf("Use %s=%s model=%s options.%s=%s. %s", key, r.Provider, r.Model, r.Option, r.Effort, c.Reason)
+}
+
+func (s routeState) full(plan string, j job) bool {
+	n := s.running[plan]
+	if j.kind == "opinion" && plan == "mistral-vibe" {
+		return n >= 3
+	}
+	return n >= policy.Limits[plan]
+}
+
+func chooseRoute(j job, s routeState) choice {
+	if policy.Limits[s.own] == 0 && s.own != "muse" && s.own != "antigravity" {
+		names := append(slices.Sorted(maps.Keys(policy.Limits)), "antigravity", "muse")
+		return choice{Reason: "Unknown caller. Use one of " + strings.Join(names, ", ") + "."}
+	}
+	kind := j.kind
+	hard := j.risk == "high" || j.risk == "critical" || j.risk == "security"
+	if hard {
+		switch kind {
+		case "review":
+			kind = "hard-review"
+		case "lead":
+			kind = "hard-lead"
+		case "build":
+			return choice{Reason: "Use hard-lead for a high-risk, critical or security build."}
+		}
+	}
+	routes := policy.Rows[kind].Routes
+	if kind == "council-core" && j.seat == "opus" && !hard && s.quota["claude"].state != "ok" {
+		routes = []string{"opus@high", "hosted-opus@high"}
+	}
+	if kind == "opinion" && slices.Contains(policy.Rows["council-core"].Routes, j.seat+"@high") {
+		routes = append(slices.Clone(routes), j.seat+"@high")
+	}
+	type candidate struct {
+		plan  string
+		route routeOption
+		group int
+		pace  float64
+	}
+	var candidates, overflow []candidate
+	var blocked, skipped []string
+	var free, first, fullIndependent string
+	var earliest float64
+	for _, r := range routes {
+		name, effort, _ := strings.Cut(r, "@")
+		model := policy.Models[name]
+		plan := model.Plan
+		if j.council() && j.seat != name && name != "hosted-opus" {
+			continue
+		}
+		if model.PublicOnly && j.scope != "public" && j.scope != "approved:"+name || !j.council() && slices.Contains(j.authors, model.Maker) {
+			continue
+		}
+		q := s.quota[plan]
+		if q.state != "ok" && q.state != "low" {
+			if !slices.Contains(skipped, plan) {
+				skipped = append(skipped, plan)
+			}
+			continue
+		}
+		if q.state == "low" || s.full(plan, j) {
+			reason := "low"
+			if s.full(plan, j) {
+				reason = "full"
+				if q.state == "ok" {
+					fullIndependent = plan
+				}
+			} else {
+				if reset := q.target.EligibleAgainAt; reset != nil {
+					if ts, ok := parseTimestamp(*reset); ok && (free == "" || ts < earliest) {
+						first, free, earliest = plan, epochToISO(ts), ts
+					}
+				}
+			}
+			label := plan + " " + reason + "."
+			if !slices.Contains(blocked, label) {
+				blocked = append(blocked, label)
+			}
+			continue
+		}
+		c := candidate{plan: plan, route: routeOption{model.Provider, model.Model, model.Option, effort}}
+		if q.target.WeeklyPace != nil {
+			c.pace = float64(*q.target.WeeklyPace)
+		}
+		session := q.target.SessionPercent
+		if c.pace < policy.MinPace {
+			c.group = 3
+		} else if (plan == s.own || strings.HasPrefix(plan, s.own+":")) &&
+			!(c.pace > policy.OwnPace && (session == nil || float64(*session) > policy.OwnSession)) {
+			c.group = 2
+		} else {
+			c.group = 1
+		}
+		if slices.Contains(policy.Overflow, name) {
+			overflow = append(overflow, c)
+		} else {
+			candidates = append(candidates, c)
+		}
+	}
+	if len(candidates) == 0 {
+		candidates = overflow
+	}
+	var notice string
+	for _, plan := range skipped {
+		notice += " Skipped " + plan + " — " + quotaHint(plan, s.quota[plan].state) + "."
+	}
+	if len(candidates) == 0 && j.review() && !j.council() && len(j.authors) > 0 {
+		// Only confirmed low quota can rule out an in-scope independent plan (ADR 0011).
+		if fullIndependent != "" {
+			return choice{Reason: fullIndependent + " is full. Wait for a slot from an independent maker." + notice}
+		}
+		if notice != "" {
+			return choice{Free: free, Reason: "Check independent plans first." + notice}
+		}
+		j.authors = nil
+		c := chooseRoute(j, s)
+		if c.Plan != "" {
+			c.sameMaker = true
+			c.Reason += " Same-maker exception: use a new thread with no history. Name this exception and why in the review and PR."
+		}
+		return c
+	}
+	if len(candidates) == 0 {
+		why := strings.Join(append([]string{"No eligible route." + notice}, blocked...), " ") + " "
+		if free == "" {
+			return choice{Reason: why + "Next free time unknown. Wait for a slot or fresh quota data."}
+		}
+		return choice{Free: free, Reason: why + "First known reset: " + first + " at " + free + "."}
+	}
+	group, best := 4, 0.0
+	for _, c := range candidates {
+		if c.group < group || c.group == group && c.pace > best {
+			group, best = c.group, c.pace
+		}
+	}
+	var pick candidate
+	for _, c := range candidates {
+		if c.plan == s.override {
+			pick = c
+			break
+		}
+		if c.group == group && round1(best-c.pace) <= policy.Band &&
+			(pick.plan == "" || s.started[c.plan] < s.started[pick.plan]) {
+			pick = c
+		}
+	}
+	answer := choice{Plan: pick.plan, UsedKey: pick.plan == s.override}
+	for _, c := range candidates {
+		if c.plan == pick.plan {
+			answer.Routes = append(answer.Routes, c.route)
+		}
+	}
+	answer.Reason = fmt.Sprintf("%s wins group %d at pace %+.1f with %d threads in 7 days.", pick.plan, group, pick.pace, s.started[pick.plan])
+	if j.council() {
+		answer.Reason = "Council seat " + j.seat + " on " + pick.plan + "."
+	}
+	if answer.UsedKey {
+		answer.Reason = "Owner override on " + pick.plan + "."
+	}
+	answer.notice = notice
+	answer.Reason += notice
+	return answer
+}

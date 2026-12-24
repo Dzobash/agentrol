@@ -105,6 +105,20 @@ func mcpTools() []any {
 				{"additionalProperties", false},
 			}},
 		},
+		obj{
+			{"name", "choose_route"},
+			{"description", "Preview an opt-in route check without booking a slot. Use the same first line at launch. " + jobHelp()},
+			{"annotations", obj{{"readOnlyHint", true}}},
+			{"inputSchema", obj{
+				{"type", "object"},
+				{"required", []string{"caller", "job"}},
+				{"properties", obj{
+					{"caller", obj{{"type", "string"}, {"description", "Your own quota target including pool"}}},
+					{"job", obj{{"type", "string"}, {"description", "JOB line only"}}},
+				}},
+				{"additionalProperties", false},
+			}},
+		},
 	}
 }
 
@@ -310,6 +324,10 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 		}
 
 		switch name {
+		case "choose_route":
+			c := previewRoute(args)
+			c.Health = health()
+			return toolText(req.ID, c, c.Plan == "")
 		case "get_provider_quotas":
 			report, err := collectQuotas(providers, allowProbe, nil)
 			if err != nil {

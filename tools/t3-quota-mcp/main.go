@@ -31,6 +31,9 @@ func main() {
 }
 
 func run(argv []string) int {
+	if len(argv) > 0 && (argv[0] == "doctor" || argv[0] == "starts" || argv[0] == "override") {
+		return routeCommand(argv)
+	}
 	fs := flag.NewFlagSet("t3-quota-mcp", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: t3-quota-mcp [flags]\n\n"+
@@ -50,6 +53,7 @@ func run(argv []string) int {
 	noLiveProbe := fs.Bool("no-live-probe", false, "Strictly offline: read local disk caches/SQLite only; never call vendor CLIs")
 	compact := fs.Bool("compact", false, "Emit single-line compact JSON instead of pretty-printed JSON")
 	version := fs.Bool("version", false, "Print version and exit")
+	route := fs.Bool("route", false, "Opt in to job routing with --start-check")
 
 	if err := fs.Parse(argv); err != nil {
 		if err == flag.ErrHelp {
@@ -61,12 +65,19 @@ func run(argv []string) int {
 		fmt.Fprintf(os.Stderr, "t3-quota-mcp: unexpected arguments: %v\n", fs.Args())
 		return 2
 	}
+	if *route && *startCheck == "" {
+		fmt.Fprintln(os.Stderr, "--route requires --start-check TOOL")
+		return 2
+	}
 	if *version {
 		fmt.Printf("%s %s\n", ServerName, ServerVersion)
 		return 0
 	}
 
 	if *startCheck != "" {
+		if *route {
+			return runRouteCheck(*startCheck, os.Stdin, os.Stdout, routeTimeout)
+		}
 		return runStartCheck(*startCheck, os.Stdin, os.Stdout, !*noLiveProbe)
 	}
 

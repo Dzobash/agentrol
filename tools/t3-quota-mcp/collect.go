@@ -30,15 +30,15 @@ func homeDir() string {
 }
 
 func cacheFilePath() (string, error) {
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		base = filepath.Join(homeDir(), ".cache")
-	}
-	dir := filepath.Join(base, "t3-quota-mcp")
+	dir := quotaDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "snapshots_v1.json"), nil
+}
+
+func quotaDir() string {
+	return filepath.Join(envOr("XDG_CACHE_HOME", filepath.Join(homeDir(), ".cache")), "t3-quota-mcp")
 }
 
 func deriveStatus(windows []Window, resetLockout *string) string {
@@ -413,40 +413,10 @@ func collectQuotasWithin(providers []string, allowLiveProbe bool, nowOverride *f
 	}
 	defer unlock()
 
-	state := cacheState{}
-	data, err := os.ReadFile(cpath)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		// Missing cache file is normal; start fresh.
-	case err != nil:
-		return nil, fmt.Errorf("cache read: %w", err)
-	default:
-		trimmed := bytes.TrimSpace(data)
-		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-			err = errors.New("empty or null cache")
-		} else {
-			err = json.Unmarshal(data, &state)
-		}
-		if err != nil {
-			// Move the broken cache aside (replacing any older backup) so the
-			// next call can start fresh instead of failing forever.
-			backup := cpath + ".corrupt"
-			if rerr := os.Rename(cpath, backup); rerr != nil {
-				return nil, fmt.Errorf("cache backup: %w", rerr)
-			}
-			return nil, fmt.Errorf("cache corrupt (moved to %s): %w", backup, err)
-		}
+	state, err := readCache(cpath, true)
+	if err != nil {
+		return nil, err
 	}
-	if state.Snapshots == nil {
-		state.Snapshots = map[string]Snapshot{}
-	}
-	if state.Backoffs == nil {
-		state.Backoffs = map[string]float64{}
-	}
-	if state.ProbeTimes == nil {
-		state.ProbeTimes = map[string]float64{}
-	}
-
 	var needsRefresh []string
 	for _, p := range requested {
 		snap, ok := state.Snapshots[p]
@@ -460,7 +430,7 @@ func collectQuotasWithin(providers []string, allowLiveProbe bool, nowOverride *f
 	}
 
 	if len(needsRefresh) > 0 {
-		refreshProviders(needsRefresh, &state, allowLiveProbe, now)
+		refreshProviders(needsRefresh, &state, allowLiveProbe, now, true)
 		if err := writeCacheAtomic(cpath, &state); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: could not write cache %s: %v\n", cpath, err)
 		}
@@ -479,16 +449,51 @@ func collectQuotasWithin(providers []string, allowLiveProbe bool, nowOverride *f
 	}, nil
 }
 
-func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe bool, now float64) {
+func readCache(cpath string, repair bool) (cacheState, error) {
+	var state cacheState
+	data, err := os.ReadFile(cpath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return state, fmt.Errorf("cache read: %w", err)
+	}
+	if err == nil {
+		if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+			err = errors.New("null cache")
+		} else {
+			err = json.Unmarshal(data, &state)
+		}
+		if err != nil && repair {
+			backup := cpath + ".corrupt"
+			if rerr := os.Rename(cpath, backup); rerr != nil {
+				return state, fmt.Errorf("cache backup: %w", rerr)
+			}
+			return state, fmt.Errorf("cache corrupt (moved to %s): %w", backup, err)
+		}
+		if err != nil {
+			return state, err
+		}
+	}
+	if state.Snapshots == nil {
+		state.Snapshots = map[string]Snapshot{}
+	}
+	if state.Backoffs == nil {
+		state.Backoffs = map[string]float64{}
+	}
+	if state.ProbeTimes == nil {
+		state.ProbeTimes = map[string]float64{}
+	}
+	return state, nil
+}
+
+func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe bool, now float64, countTokens bool) {
 	home := homeDir()
 	t3Home := envOr("T3_HOME", filepath.Join(home, ".t3"))
 	t3Caches := readT3ProviderCaches(t3Home, now)
-	t3SQLite, lockoutsKnown := readT3SQLiteUsage5h(t3Home, now)
+	t3SQLite, lockoutsKnown := readT3SQLiteUsage5h(t3Home, now, countTokens)
 
 	var codexLog *codexLocal
 	for _, p := range needsRefresh {
 		if p == "codex" {
-			c := readCodexLocalLogs(home, now)
+			c := scanCodex(home, now, countTokens)
 			codexLog = &c
 		}
 	}
@@ -502,16 +507,18 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 
 		t3Tokens := t3s.Tokens
 		var harness TokenCounters
-		switch provider {
-		case "codex":
+		switch {
+		case !countTokens:
+			// A route check needs only quota windows and lockouts.
+		case provider == "codex":
 			if codexLog != nil {
 				harness = codexLog.Tokens5h
 			}
-		case "claude":
+		case provider == "claude":
 			harness = readClaudeLocalLogs5h(home, now)
-		case "opencode":
+		case provider == "opencode":
 			harness = readOpenCodeSQLite5h(home, now)
-		case "mistral-vibe":
+		case provider == "mistral-vibe":
 			harness = readVibeLocalLogs5h(home, now)
 		}
 

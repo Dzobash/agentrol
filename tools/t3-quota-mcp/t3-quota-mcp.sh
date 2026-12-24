@@ -13,7 +13,7 @@ set -euo pipefail
 DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BIN="$DIR/bin/t3-quota-mcp"
 
-if [[ -x "$BIN" ]] && [[ -z "$(find "$DIR" -maxdepth 1 \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) -newer "$BIN" -print -quit)" ]]; then
+if [[ -x "$BIN" ]] && [[ -z "$(find "$DIR" -maxdepth 1 \( -name '*.go' -o -name 'routes.json' -o -name 'go.mod' -o -name 'go.sum' \) -newer "$BIN" -print -quit)" ]]; then
   exec "$BIN" "$@"
 fi
 

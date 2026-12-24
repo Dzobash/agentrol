@@ -6,6 +6,7 @@ the private-data check.
 """
 
 import io
+import json
 import os
 import re
 import shutil
@@ -49,6 +50,22 @@ def git(repo, *args, hooks=True, env=None):
         # pre-push gate has to be the line of defense.
         cmd += ["-c", "core.hooksPath=.git/hooks"]
     return run(*cmd, *args, env=env)
+
+
+class RouteTest(unittest.TestCase):
+    def test_only_the_named_lead_exception_is_allowed(self):
+        text = (REPO / ".agents/routing.md").read_text()
+        policy = json.loads((REPO / "tools/t3-quota-mcp/routes.json").read_text())
+        self.assertEqual(check.check_routes(text, policy), [])
+        for old, new in [(word, "changed") for word in ("two tasks", "−15", "+20", "50%", "10 points", "(`haiku`)")] + [
+                         ("`claudeAgent`", "`other`"), ("**Public-only**", "private"),
+                         ("`sol@high`, `sonnet@high`", "`sonnet@high`, `sol@high`"),
+                         ("core seats | `opus@high`", "core seats | `opus@medium`"),
+                         ("`hosted-opus@high` |", "`haiku@high` |")]:
+            with self.subTest(old=old):
+                self.assertTrue(check.check_routes(text.replace(old, new), policy))
+        policy["rows"]["lead"]["routes"].append("hosted-opus@high")
+        self.assertTrue(check.check_routes(text, policy))
 
 
 class RepoTest(unittest.TestCase):

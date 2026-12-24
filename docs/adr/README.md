@@ -16,3 +16,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0008](0008-copy-command.md) | A command that copies the shared files | Accepted |
 | [0009](0009-quota-check-before-a-start.md) | A check that refuses starts on a low subscription | Accepted |
 | [0010](0010-shorter-agents-file.md) | A shorter AGENTS.md, with details in files opened when needed | Accepted |
+| [0011](0011-the-program-chooses-the-route.md) | The program chooses the route | Proposed |

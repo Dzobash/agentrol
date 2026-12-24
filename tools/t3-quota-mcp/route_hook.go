@@ -346,13 +346,8 @@ func routeAnswer(harness string, out io.Writer, timeout time.Duration, done <-ch
 		d = startDecision{Target: "unknown", Reason: "Route check timed out. Ask the owner."}
 	}
 	fields := hookAnswer(harness, d)
-	if d.Allow && d.Note != "" {
-		switch harness {
-		case "cursor":
-			fields = append(fields, kv{"agent_message", d.Note})
-		case "grok":
-			fields = append(fields, kv{"reason", d.Note})
-		}
+	if d.Allow && d.Note != "" && harness == "cursor" {
+		fields = append(fields, kv{"agent_message", d.Note})
 	}
 	answer, err := marshalNoEscape(fields)
 	if err != nil || len(answer) == 0 {

@@ -378,13 +378,13 @@ func TestRouteSkippedPlans(t *testing.T) {
 	}
 	checkRoute(t, "claude", solJob(leadLine), false, hints...)
 	checkRoute(t, "claude", launch(leadLine, "codex", "gpt-6.2-sol", "reasoningEffort", "medium"), true, hints...)
-	for _, tool := range []string{"cursor", "grok"} {
-		routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: old})
-		input := solJob(leadLine)
-		if tool == "grok" {
-			input = m{"toolName": "t3-code__delegate_task", "toolInput": input["tool_input"]}
-		}
-		checkRoute(t, tool, input, false, hints...)
+	routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: old})
+	checkRoute(t, "cursor", solJob(leadLine), false, hints...)
+	// Grok documents no field for a note on an allowed call, so the note is only in the log (.agents/hooks/README.md).
+	routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: old})
+	grok := m{"toolName": "t3-code__delegate_task", "toolInput": solJob(leadLine)["tool_input"]}
+	if out, err := routeProcess("grok", grok).Output(); err != nil || strings.TrimSpace(string(out)) != "{}" {
+		t.Errorf("Grok approval must be {}, got %s (%v)", out, err)
 	}
 	if c := previewRoute(m{"caller": "wrong", "job": leadLine}); !strings.Contains(c.Reason, "codex") || !strings.Contains(c.Reason, hosted) {
 		t.Errorf("missing valid callers: %s", c.Reason)

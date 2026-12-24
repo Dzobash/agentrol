@@ -119,7 +119,7 @@ func TestRouteFormats(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": plenty})
 	for _, line := range []string{"", "JOB: lead", "JOB: bad; risk=low", "JOB: lead; risk=wrong",
 		"JOB: review; risk=high", "JOB: review; risk=normal; authors=unknown",
-		"JOB: lead; risk=normal; risk=low", "JOB: lead; risk=normal; scope=all", "text\n" + leadLine} {
+		"JOB: lead; risk=normal; risk=low", "JOB: lead; risk=normal; scope=public", "text\n" + leadLine} {
 		checkRoute(t, "claude", solJob(line), true, "JOB:", "hard-lead", "authors=", "example")
 	}
 	for _, tool := range []string{"claude", "codex", "vibe", "muse", "cursor", "grok", "antigravity"} {
@@ -226,6 +226,7 @@ func TestRouteRefresh(t *testing.T) {
 	refresh := launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium")
 	checkRoute(t, "claude", launch(refreshText, "claudeAgent", "claude-haiku-5-5", "effort", "medium"), true, "Usage -> Limits")
 	checkRoute(t, "claude", solJob(refreshText), true)
+	refresh["tool_input"].(m)["task"] = refreshText + "\n"
 	checkRoute(t, "claude", refresh, false)
 	checkRoute(t, "claude", refresh, true, "10 minutes")
 	runs(t, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,status) VALUES
@@ -261,7 +262,7 @@ func TestRouteToolRules(t *testing.T) {
 	page := m{"tool_name": "Agent", "tool_input": m{"subagent_type": "web-fetch"}}
 	checkRoute(t, "claude", page, false)
 	routeWorld(t, map[string]left{"claude": {10, 70, 0}})
-	checkRoute(t, "claude", page, true)
+	checkRoute(t, "claude", page, true, "Too little quota")
 	routeWorld(t, map[string]left{"codex": {60, 38, 0}, gemini: {60, 57, 0}})
 	checkRoute(t, "antigravity", solJob(leadLine), false)
 }
@@ -385,6 +386,14 @@ func TestRouteSkippedPlans(t *testing.T) {
 	grok := m{"toolName": "t3-code__delegate_task", "toolInput": solJob(leadLine)["tool_input"]}
 	if out, err := routeProcess("grok", grok).Output(); err != nil || strings.TrimSpace(string(out)) != "{}" {
 		t.Errorf("Grok approval must be {}, got %s (%v)", out, err)
+	}
+	// The same for the two other notes: the same-maker exception and the guide.
+	routeWorld(t, map[string]left{"codex": plenty, "claude": {5, 50, 0}, gemini: {5, 50, 0}})
+	for _, line := range []string{"JOB: review; risk=normal; authors=OpenAI", "JOB: security-verify; risk=security; authors=xAI"} {
+		grok["toolInput"] = solJob(line)["tool_input"]
+		if out, err := routeProcess("grok", grok).Output(); err != nil || strings.TrimSpace(string(out)) != "{}" {
+			t.Errorf("Grok approval must be {}, got %s (%v)", out, err)
+		}
 	}
 	if c := previewRoute(m{"caller": "wrong", "job": leadLine}); !strings.Contains(c.Reason, "codex") || !strings.Contains(c.Reason, hosted) {
 		t.Errorf("missing valid callers: %s", c.Reason)

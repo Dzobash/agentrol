@@ -46,6 +46,9 @@ func routeQuota(now time.Time, repair bool) (map[string]targetState, error) {
 	}
 	check := startChecker{collect: func([]string) (*Report, error) { return report, nil }}
 	states, err := check.states(providers)
+	if q, ok := states["mistral-vibe"]; ok {
+		states["mistral-vibe"] = readMistral().apply(q, now)
+	}
 	if busy {
 		for plan, q := range states {
 			if q.state == "unknown" {
@@ -146,8 +149,10 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
 	switch {
 	case tool == "Agent" && e.Tool == "claude" && call.Args["subagent_type"] == "web-fetch":
-		e.Kind, e.Allowed, e.Reason = "web-fetch", q == "ok", "Page reader requires fresh quota."
-		if q == "unknown" || q == "busy" {
+		e.Kind, e.Allowed, e.Reason = "web-fetch", q == "ok", "Page reader."
+		if q == "low" {
+			e.Reason = "Too little quota for the page reader."
+		} else if q != "ok" {
 			e.Reason = quotaHint(plan, q)
 		}
 		return
@@ -169,11 +174,11 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		e.Reason = "Use delegate_task with an explicit target. " + jobHelp()
 		return
 	case call.Args["role"] == "review" || truthy(call.Args["reviewPullRequest"]):
-		if !j.review() {
+		if !j.authored() {
 			e.Reason = "Provide a message with a review JOB and authors. " + jobHelp()
 			return
 		}
-	case w.Text == refreshText && !w.Several && !w.Extra && thread == "" && !w.Message:
+	case strings.TrimSpace(w.Text) == refreshText && !w.Several && !w.Extra && thread == "" && !w.Message:
 		e.Kind, e.Reason = "refresh", plan+" "+quotaHint(plan, q)
 		if a.full(plan, j) {
 			e.Reason = plan + " is full. Wait for a slot before refreshing."

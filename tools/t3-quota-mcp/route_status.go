@@ -118,6 +118,9 @@ func previewRoute(args map[string]any) choice {
 		return choice{Reason: "Cannot read quota data."}
 	}
 	c := chooseRoute(j, a.routeState)
+	if q := a.quota["mistral-vibe"]; q.state == "ok" && q.why != "" {
+		c.Reason += " " + q.why
+	}
 	if j.review() {
 		c.Reason += " Preview uses stated authors. The start check reads authors and raises risk from available commits."
 	}

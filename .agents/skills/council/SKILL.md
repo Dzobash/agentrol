@@ -16,7 +16,7 @@ The owner's request approves these launches and the local fix commits. Run this 
 
 1. Handle known findings, run `make check`, and commit. Skip fixes to code that is about to be replaced.
 2. Set the risk level under `AGENTS.md` Section 7.
-3. Seat one route per maker as [routing: Councils](../../../.agents/routing.md#councils) describes, after the quota gate. Extra seats marked Public-only must also pass the data gate in `routing.md` Section 6. Tell the owner which seats run and which are missing.
+3. Seat one route per maker as [routing: Councils](../../../.agents/routing.md#councils) describes, after the quota gate. Tell the owner which seats run and which are missing.
 
 The owner can change the size: "council, only the big three" leaves out the extra seats, and "council, everyone every round" keeps them all in every round.
 

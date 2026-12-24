@@ -151,8 +151,9 @@ JOB: review; risk=high; authors=Anthropic,Google; base=abcdef1; head=abcdef2
 JOB: opinion; risk=low; seat=glm
 ```
 
-See [kinds and seats](routes.json). Reviews need authors. Councils need a seat.
-Only after the [data gate](../../.agents/routing.md#6-hard-rules) add `; scope=public` or `; scope=approved:<route>`.
+See [kinds and seats](routes.json). Councils need a seat. Reviews need `authors`, or `authors=none` if only a person
+wrote the change. `security-verify` needs them too: there they are the makers that did the search. The answer for both
+security jobs names the guide `.agents/skills/security-check/SKILL.md`. A project without that file can still start them.
 Use `FOLLOW-UP: <task>` for continuation on an idle thread with previous work on the same plan.
 Send `STOP` alone. Use explicit T3 targets for helpers, except Claude's `web-fetch`. Ask the owner about schedules.
 
@@ -161,11 +162,26 @@ Otherwise send one new agent on the plan's smallest listed model exactly
 `QUOTA-REFRESH: Reply with OK only. Do nothing else.` at most once in ten minutes, then recheck.
 
 - `t3-quota-mcp starts` prints seven-day counts and up to 20 recent decisions.
-- `t3-quota-mcp doctor` reports skipped log entries and build fingerprints. Compare with `route_health` from
+- `t3-quota-mcp doctor` reports skipped log entries, skipped run rows and build fingerprints. Compare with `route_health` from
   `choose_route`, align different builds and restart T3 Code.
 - **Owner only. Agents must never run `t3-quota-mcp override PLAN`.** One otherwise eligible start for 15 minutes.
   A shell cannot distinguish an agent from the owner. Grants and uses appear in `routes.log` next to the cache.
   The log keeps fingerprints and decisions without task text, titles or paths. It is not automatically trimmed.
+
+### Mistral numbers
+
+Mistral Vibe reports no quota. The owner reads two numbers on Mistral's page and enters them now and then:
+
+```bash
+t3-quota-mcp mistral <used percent> <reset date YYYY-MM-DD>
+t3-quota-mcp mistral          # shows the entry and its age
+t3-quota-mcp mistral clear
+```
+
+They stay on this computer, in `mistral.json` next to the quota cache. Only the route choice uses them
+([ADR 0012](../../docs/adr/0012-more-routes-security-jobs-and-a-mistral-pace.md)). The pace is % left minus % of the month
+left, counted as 30 days up to the end of the reset date. At 10% left or less the plan counts as low. An entry that is
+missing, older than 7 days or past its reset date changes nothing: pace 0, never blocked. `choose_route` then says so.
 
 ### Weekly pace
 
@@ -256,6 +272,7 @@ make all       # vet + test + build
 | `dispatch.go` | Dispatch gate (`check_dispatch_eligibility`) |
 | `startcheck.go` | Start check for the agent tools (`--start-check`) |
 | `routes.json`, `route.go` | Policy, JOB parser and chooser |
+| `mistral.go` | The numbers the owner enters for Mistral |
 | `route_history.go`, `route_hook.go` | Counts, bookings and enforcement |
 | `route_review.go`, `route_status.go` | Git evidence, diagnostics and preview |
 | `route_test.go`, `route_policy_test.go` | Synthetic start and policy tests |

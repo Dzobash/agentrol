@@ -18,12 +18,11 @@ var policyJSON []byte
 type routeModel struct {
 	Provider, Model, Maker, Option, Plan, Trailer string
 	Efforts                                       []string
-	PublicOnly                                    bool
 }
 
 type routingPolicy struct {
 	MinPace, OwnPace, OwnSession, Band float64
-	Overflow                           []string
+	Overflow, NoSecurity               []string
 	Refresh                            map[string]string
 	Limits                             map[string]int
 	Models                             map[string]routeModel
@@ -39,21 +38,24 @@ var policy = func() routingPolicy {
 }()
 
 type job struct {
-	kind, risk, scope, seat, base, head string
-	authors                             []string
+	kind, risk, seat, base, head string
+	authors                      []string
 }
 
 func (j job) review() bool {
 	return slices.Contains([]string{"review", "hard-review", "second", "council-core", "council-extra"}, j.kind)
 }
 
+// authored jobs exclude the makers of what they check. For security-verify those did the search.
+func (j job) authored() bool { return j.review() || j.kind == "security-verify" }
+
 func (j job) council() bool { return strings.HasPrefix(j.kind, "council-") || j.kind == "opinion" }
 
 var commitID = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 
 func jobHelp() string {
-	return "First line: JOB: <kind>; risk=<low|normal|high|critical|security>[; authors=<maker,...>][; base=<sha>; head=<sha>][; scope=public|approved:<route>][; seat=<route>]. " +
-		"Reviews need authors, councils need seat. Kinds: " + strings.Join(slices.Sorted(maps.Keys(policy.Rows)), ", ") +
+	return "First line: JOB: <kind>; risk=<low|normal|high|critical|security>[; authors=<maker,...|none>][; base=<sha>; head=<sha>][; seat=<route>]. " +
+		"Reviews and security-verify need authors, councils need seat. Kinds: " + strings.Join(slices.Sorted(maps.Keys(policy.Rows)), ", ") +
 		". For example: JOB: review; risk=normal; authors=Anthropic"
 }
 
@@ -68,31 +70,25 @@ func parseJob(text string) (job, error) {
 	values := map[string]string{}
 	for _, part := range fields[1:] {
 		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok || v == "" || values[k] != "" || !slices.Contains([]string{"risk", "authors", "base", "head", "scope", "seat"}, k) {
+		if !ok || v == "" || values[k] != "" || !slices.Contains([]string{"risk", "authors", "base", "head", "seat"}, k) {
 			return job{}, bad
 		}
 		values[k] = v
 	}
-	j := job{kind: kind, risk: values["risk"], scope: values["scope"], seat: values["seat"], base: values["base"], head: values["head"]}
+	j := job{kind: kind, risk: values["risk"], seat: values["seat"], base: values["base"], head: values["head"]}
 	if !slices.Contains([]string{"low", "normal", "high", "critical", "security"}, j.risk) {
 		return job{}, bad
-	}
-	if j.scope != "" && j.scope != "public" {
-		r, ok := strings.CutPrefix(j.scope, "approved:")
-		if !ok || !policy.Models[r].PublicOnly {
-			return job{}, bad
-		}
 	}
 	if j.council() != (j.seat != "") || j.council() && !slices.ContainsFunc(policy.Rows[kind].Routes, func(r string) bool {
 		return strings.HasPrefix(r, j.seat+"@")
 	}) {
 		return job{}, bad
 	}
-	if j.review() != (values["authors"] != "") || (j.base != "" || j.head != "") &&
+	if j.authored() != (values["authors"] != "") || (j.base != "" || j.head != "") &&
 		(!j.review() || !commitID.MatchString(j.base) || !commitID.MatchString(j.head)) {
 		return job{}, bad
 	}
-	if j.review() {
+	if j.authored() && values["authors"] != "none" {
 		for _, author := range strings.Split(values["authors"], ",") {
 			before := len(j.authors)
 			for _, m := range policy.Models {
@@ -155,6 +151,17 @@ func (s routeState) full(plan string, j job) bool {
 }
 
 func chooseRoute(j job, s routeState) choice {
+	c := pickRoute(j, s)
+	if strings.HasPrefix(j.kind, "security-") {
+		// Only named, never checked: a project without the guide can still start the job (ADR 0012).
+		const guide = " Guide: .agents/skills/security-check/SKILL.md."
+		c.Reason += guide
+		c.notice += guide
+	}
+	return c
+}
+
+func pickRoute(j job, s routeState) choice {
 	if policy.Limits[s.own] == 0 && s.own != "muse" && s.own != "antigravity" {
 		names := append(slices.Sorted(maps.Keys(policy.Limits)), "antigravity", "muse")
 		return choice{Reason: "Unknown caller. Use one of " + strings.Join(names, ", ") + "."}
@@ -185,7 +192,7 @@ func chooseRoute(j job, s routeState) choice {
 		pace  float64
 	}
 	var candidates, overflow []candidate
-	var blocked, skipped []string
+	var blocked, skipped, skippedOverflow []string
 	var free, first, fullIndependent string
 	var earliest float64
 	for _, r := range routes {
@@ -195,28 +202,25 @@ func chooseRoute(j job, s routeState) choice {
 		if j.council() && j.seat != name && name != "hosted-opus" {
 			continue
 		}
-		if model.PublicOnly && j.scope != "public" && j.scope != "approved:"+name || !j.council() && slices.Contains(j.authors, model.Maker) {
+		if j.risk == "security" && slices.Contains(policy.NoSecurity, name) || !j.council() && slices.Contains(j.authors, model.Maker) {
 			continue
 		}
 		q := s.quota[plan]
 		if q.state != "ok" && q.state != "low" {
-			if !slices.Contains(skipped, plan) {
+			if slices.Contains(policy.Overflow, name) {
+				skippedOverflow = append(skippedOverflow, plan)
+			} else if !slices.Contains(skipped, plan) {
 				skipped = append(skipped, plan)
 			}
 			continue
 		}
 		if q.state == "low" || s.full(plan, j) {
 			reason := "low"
-			if s.full(plan, j) {
-				reason = "full"
-				if q.state == "ok" {
-					fullIndependent = plan
-				}
-			} else {
-				if reset := q.target.EligibleAgainAt; reset != nil {
-					if ts, ok := parseTimestamp(*reset); ok && (free == "" || ts < earliest) {
-						first, free, earliest = plan, epochToISO(ts), ts
-					}
+			if q.state == "ok" {
+				reason, fullIndependent = "full", plan
+			} else if reset := q.target.EligibleAgainAt; reset != nil {
+				if ts, ok := parseTimestamp(*reset); ok && (free == "" || ts < earliest) {
+					first, free, earliest = plan, epochToISO(ts), ts
 				}
 			}
 			label := plan + " " + reason + "."
@@ -246,6 +250,11 @@ func chooseRoute(j job, s routeState) choice {
 	}
 	if len(candidates) == 0 {
 		candidates = overflow
+		for _, plan := range skippedOverflow {
+			if !slices.Contains(skipped, plan) {
+				skipped = append(skipped, plan)
+			}
+		}
 	}
 	var notice string
 	for _, plan := range skipped {
@@ -266,6 +275,9 @@ func chooseRoute(j job, s routeState) choice {
 			c.Reason += " Same-maker exception: use a new thread with no history. Name this exception and why in the review and PR."
 		}
 		return c
+	}
+	if len(candidates) == 0 && notice == "" && len(blocked) == 0 {
+		return choice{Reason: "No route in this row fits the authors and the risk. Leave out a council seat, else ask the owner."}
 	}
 	if len(candidates) == 0 {
 		why := strings.Join(append([]string{"No eligible route." + notice}, blocked...), " ") + " "

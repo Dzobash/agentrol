@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -33,6 +34,9 @@ func main() {
 func run(argv []string) int {
 	if len(argv) > 0 && (argv[0] == "doctor" || argv[0] == "starts" || argv[0] == "override") {
 		return routeCommand(argv)
+	}
+	if len(argv) > 0 && argv[0] == "mistral" {
+		return mistralCommand(argv[1:], time.Now(), os.Stdout)
 	}
 	fs := flag.NewFlagSet("t3-quota-mcp", flag.ContinueOnError)
 	fs.Usage = func() {

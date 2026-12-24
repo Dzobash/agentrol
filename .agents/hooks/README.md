@@ -10,7 +10,6 @@
 | Mistral Vibe | `.vibe/hooks.toml` | Open `vibe`, type `/trusted-folders`, and trust the project folder and `~/.t3/worktrees`. Trust covers every folder inside, so trust only places whose projects you trust. Until then Vibe skips the check | Yes, a message to a made-up thread, from a worktree. With only the project folder trusted, the check did not run there, and T3 Code does not show when Vibe [skips the settings of a folder](https://github.com/pingdotgg/t3code/issues/60088) |
 | Grok | `.grok/hooks/quota-start.json` | Open `grok` in the project and type `/hooks-trust` | Yes, a built-in sub-agent, in the terminal and with made-up quota data. Not tested: T3 Code's tools, and Grok inside T3 Code. Its documentation does not name its tools, so the check goes by names that look like a start |
 | Cursor | `.cursor/hooks.json` | Unknown | Not tested. On 2026-12-24 Grok showed an error for this file and did not use it |
-| Muse | None yet | | No, so only the written rule counts there |
 
 For everything that the last column does not list as seen, do not rely on the check: the written rule counts. A made-up thread is refused because its subscription is unknown. That shows that the check runs, not that a real low quota was tested.
 

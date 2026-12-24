@@ -465,7 +465,8 @@ class CopyTest(unittest.TestCase):
                 self.save(self.project)
                 code, out = self.copy("--skills", "links")
                 self.assertEqual(code, 0, out)
-                self.assertEqual("Shorten the project's Section 9 by 1 bytes" in out, note, out)
+                self.assertEqual("NOTE:" in out, note, out)
+                self.assertEqual("Make it 1 bytes shorter" in out, note, out)
                 self.assertTrue((self.project / "AGENTS.md").read_text().endswith(own))
 
     def test_the_files_next_to_the_rules_are_copied(self):

@@ -45,6 +45,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- Muse is no longer used, and agents do not start it any more. The quota tool can still read its data.
 - `AGENTS.md` is about 30% shorter, and a table at its top says which file to open when. The steps for
   publishing, clean-up, and handoffs are in `.agents/publishing.md`, the dependency check is in
   `.agents/dependencies.md`, and the details of delegation are in `.agents/routing.md`. `make copy`

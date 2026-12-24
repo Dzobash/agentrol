@@ -25,14 +25,13 @@ Use the exact IDs below and always set the effort option. Use only the listed va
 | `deepseek` | `acpRegistry_mistral_vibe` | `deepseek-v4-1-flash-1017` | DeepSeek | `thinking` | `low`, `high`, `max` with justification | `DeepSeek V4.1 Flash <noreply@deepseek.com>` |
 | `m5-flash` (**Public-only**) | `acpRegistry_mistral_vibe` | `mistral-5-0-flash` | Mistral | `thinking` | `high`, `max` with justification | `Mistral 5 Flash <noreply@mistral.ai>` |
 | `m5-nano` (**Public-only**) | `acpRegistry_mistral_vibe` | `mistral-5-0-nano` | Mistral | `thinking` | `low`, `high` | `Mistral 5 Nano <noreply@mistral.ai>` |
-| `ember` (**Public-only**) | `muse` | `muse-ember-1.1` | Meta | `reasoningEffort` | `high`, `max` for harder bounded work | `Muse Ember 1.1 <noreply@meta.com>` |
 | `grok` (**Public-only**, trial) | `cursor` | `grok-4.7` | xAI | `reasoning_effort` | `medium`, read-only work | — (never commits) |
 
 **Public-only** routes must pass the data gate in [Section 6](#6-hard-rules) before every launch.
 
 **Only on explicit owner request:** `claude-fable-5-2` (`claudeAgent`, trailer `Claude Fable 5.2 <noreply@anthropic.com>`), and any effort above the allowed values. First check that it is available, and confirm the effort and any credit use with the owner. No automatic or fallback use.
 
-**Excluded:** `muse-wonder-*` and `muse-spark-*` (they empty the Muse plan), `gemini-4-hydrogen` (replaced by Helium), hosted `claude-sonnet-5-5`, `gemini-4-carbon`, `gemini-pro-orchestrator*`, `gpt-6-luna`, `gpt-6.1-sol`, `gpt-6.2-astra`, `grok-4.6`, `composer-*`, and every `opencode` model.
+**Excluded:** `gemini-4-hydrogen` (replaced by Helium), hosted `claude-sonnet-5-5`, `gemini-4-carbon`, `gemini-pro-orchestrator*`, `gpt-6-luna`, `gpt-6.1-sol`, `gpt-6.2-astra`, `grok-4.6`, `composer-*`, and every `muse` and `opencode` model.
 
 If T3 no longer lists a model above, skip that route and tell the owner. Never guess a replacement ID.
 
@@ -42,7 +41,7 @@ If T3 no longer lists a model above, skip that route and tell the owner. Never g
 |---|---|---|
 | Premium | `opus@medium`, `opus@high`, `astra@medium`, `astra@high`, `neon@medium`, `neon@high`, `sol@max` | Coordination, architecture, hard engineering, high-risk reviews (`opus@high`, `astra@high`, `neon@high`, or `sol@max` only) |
 | Workhorse | `sol@high`, `sonnet@medium`, `sonnet@high`, `helium@xhigh`, `hosted-opus@high` | Task leads, standard engineering, research, low-risk and normal reviews |
-| Bounded | `glm`, `deepseek`, `large4`, `m5-flash`, `ember`, `terra`, `helium@medium` | Small, clearly scoped work whose result is easy to check |
+| Bounded | `glm`, `deepseek`, `large4`, `m5-flash`, `terra`, `helium@medium` | Small, clearly scoped work whose result is easy to check |
 | Bulk | `m5-nano`, `glm-flash` | Extraction, classification, simple text edits |
 | Overflow and trial | `haiku`, `grok@medium` | Only where Section 3 lists them |
 
@@ -55,10 +54,9 @@ Each plan has its own limits. Gate and pace use these quota targets:
 | Antigravity, Gemini pool | `antigravity:gemini` | `neon`, `helium` |
 | Antigravity, Claude and GPT pool | `antigravity:claude-gpt` | `hosted-opus` |
 | Mistral Vibe | `mistral-vibe` (always unknown) | `large4`, `glm`, `glm-flash`, `deepseek`, `m5-flash`, `m5-nano` |
-| Muse | `muse` | `ember` |
 | Grok | `cursor` | `grok` |
 
-Ignore the quota target named `grok`. T3 no longer lists a provider for it, and its data stopped on 2026-12-05. `cursor` is the live one.
+Ignore the quota targets `muse`, which is no longer used, and `grok`. T3 no longer lists a provider for `grok`, and its data stopped on 2026-12-05. `cursor` is the live one.
 
 ## 3. Routing Table
 
@@ -69,18 +67,18 @@ Every route in a row is good enough for that row. Pick among them by plan, as [S
 | Coordinator (main thread) | `opus@medium`, `astra@medium`, `neon@medium` |
 | Task lead for standard work | `sol@high`, `sonnet@high`, `helium@xhigh`, `sonnet@medium`, `hosted-opus@high` |
 | Task lead for architecture, hard debugging, concurrency, or risky refactors | `opus@high`, `astra@high`, `neon@high`, `sol@max` |
-| Builder: bounded code, small fixes, scripts, or tests | `glm@high`, `ember@high`, `deepseek@high`, `m5-flash@high`, `helium@medium`, `large4@high`, `haiku@high` |
-| Codebase exploration or focused investigation | `ember@high`, `deepseek@high`, `grok@medium`, `helium@medium`, `sol@high` |
+| Builder: bounded code, small fixes, scripts, or tests | `glm@high`, `deepseek@high`, `m5-flash@high`, `helium@medium`, `large4@high`, `haiku@high` |
+| Codebase exploration or focused investigation | `deepseek@high`, `grok@medium`, `helium@medium`, `sol@high` |
 | Technical writing, docs, README | `large4@medium`, `m5-flash@high`, `terra@medium`, `sonnet@medium` |
 | Web or documentation research, long reports | `helium@xhigh`, `sol@high`, `sonnet@medium`, `large4@high` for bounded topics |
 | Current news or X/social information | `grok@medium`, `sol@high` with web search |
-| Bulk extraction, classification, simple text edits | `m5-nano@low`, `glm-flash@low`, `ember@high`, `haiku@medium` |
+| Bulk extraction, classification, simple text edits | `m5-nano@low`, `glm-flash@low`, `haiku@medium` |
 | Screenshots, UI, diagrams, visual checks | `terra@high`, `opus@medium`, `glm-flash@high` for documents and charts |
 | Browser or computer use | `terra@high`, `opus@medium` |
 | Non-English text or translation | `large4@high`, `sol@high`, `sonnet@medium` |
 | Low-risk or normal main review | `sol@high`, `helium@xhigh`, `sonnet@high`, `astra@medium`, `neon@medium` |
 | High-risk, critical, or security main review | `astra@high`, `neon@high`, `opus@high`, `sol@max` |
-| Second opinion | `glm@high`, `ember@high`, `deepseek@high`, `grok@medium`, `large4@high` |
+| Second opinion | `glm@high`, `deepseek@high`, `grok@medium`, `large4@high` |
 
 ## 4. Scheduling and Delegation
 
@@ -137,8 +135,8 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 | Council | Seats, one per maker |
 |---|---|
 | Review (`council`), core seats | `opus@high`, `astra@high`, `neon@high` |
-| Review (`council`), extra seats | `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `ember@high`, `grok@medium` |
-| Opinion (`council-opinion`) | `opus@medium`, `astra@medium`, `neon@medium`, `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `ember@high`, `grok@medium` |
+| Review (`council`), extra seats | `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `grok@medium` |
+| Opinion (`council-opinion`) | `opus@medium`, `astra@medium`, `neon@medium`, `large4@high`, `glm@high`, `deepseek@high`, and if the public-only gate allows it `grok@medium` |
 
 - **Quota:** check before each round, and again before a seat that starts later. Leave out a seat whose plan is blocked, and name it in the report.
 - **Missing core seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The other two have no stand-in. With two core seats left, continue only if at least one is from a maker that wrote no part of the change. With one, use a normal review.
@@ -189,7 +187,7 @@ Before launching a lead, builder, reviewer, or helper, look the task up here and
 3. Use only a target in `can_start` whose data is at most 60 minutes old (`data_age_seconds`), or Mistral Vibe, which never reports quota. For another target without data or with older data, refresh the data first, as described below.
 4. Write one line that the owner can see: `Start: <task> on <plan> (<n>% of 5 hours, <n>% of the week left), because <reason>. Blocked: <plans, or none>.` A lead puts these lines in its report.
 
-**If the plan is too low,** use another plan that this file allows, or wait and tell the owner when it is free again (`eligible_again_at`, or "unknown" if it is `null`).
+**If the plan is too low** (for the coordinator's own plan, see [Coordinator stop](#coordinator-stop)), use another plan that this file allows, or wait and tell the owner when it is free again (`eligible_again_at`, or "unknown" if it is `null`).
 
 - **A follow-up for a thread on that plan** goes to another allowed plan too, with the branch, the SHA, and the open findings in the brief. The old thread then changes nothing more on that branch. Only if no other plan is free, send it to the old thread, with `FOLLOW-UP: <the task that runs there>` as its first line.
 - **To stop a thread,** use T3's own stop, or a message with only the word `STOP`. That always works. A reason or anything else in the message can get it refused.
@@ -242,7 +240,7 @@ Also offer a fresh thread after each milestone, or once the thread passes about 
 4. **Isolate writes:** `isolation: "worktree"` for leads, `isolation: "shared"` for everyone else. A lead's children then see the lead's worktree. Each branch and each file has one writer at a time, including shared docs. The lead edits nothing while a reviewer runs.
 5. **Write a complete brief.** Children see none of the chat. Leave out secrets and personal data.
    - The `Approved by the owner:` line quotes the approved plan and never lists more than the owner approved.
-   - A lead may launch only the builders and reviewers that this line lists, or a stand-in from the same routing row if the line allows it. In `strict` mode it reports back before each launch, and the coordinator asks the owner.
+   - A lead may launch only the builders and reviewers that this line lists, or a stand-in from the same routing row, on the reserved plan, if the line allows it. In `strict` mode it reports back before each launch, and the coordinator asks the owner.
    - Name the off-limits paths from `AGENTS.md` Sections 1 and 9, files that belong to sibling tasks, and the allowed commands, including `make check` for changes.
 
    ~~~text
@@ -287,7 +285,7 @@ Start a **separate thread** (`t3_thread_launch`) only when the owner asks for on
 These apply before tiers, plans, pace, or retries.
 
 - **Irreversible or external actions** (pushes, PRs or issues, deploys, payments, emails, production data, deleting unmerged resources) need explicit owner approval under `AGENTS.md`. Only the coordinator performs them, and only on a premium route from Section 2. Leads, builders, reviewers, and helpers never do. If the coordinator is not on a premium route, or has reached the coordinator stop, it pauses and gives the owner the exact action, the reviewed SHA, and the open gates.
-- **Vibe and Muse work stays bounded and easy to check.** No long autonomous runs, browser or computer use, external actions, or task-lead role. They may be builders, helpers, or second reviewers.
+- **Vibe work stays bounded and easy to check.** No long autonomous runs, browser or computer use, external actions, or task-lead role. Its routes may be builders, helpers, or second reviewers.
 - **Grok is read-only.** It may do current information, exploration, and second opinions on trial. No edits, main reviews, browser, or computer use. Use it only through the owner's Cursor account, never through an API key, and only after the owner has confirmed that Privacy Mode (no training) is on. It is not confirmed that this setting covers use through T3 Code, so Grok stays Public-only.
 - **Helium output needs evidence.** For code changes, require tests that would fail without the change. For research and exploration, require sources or `file:line` references, and spot-check them. Do not accept its own claim of success.
 - **Data boundaries:** `AGENTS.md` applies to every route. Keep secrets out of all models and prompts. Permanent personal or customer data may go only to a local model on the owner's machine, and only if the repository permits it.
@@ -295,7 +293,6 @@ These apply before tiers, plans, pace, or retries.
   - Before every launch, the coordinator or lead establishes what the route can reach: the prompt, shared context, checkouts and worktrees, ignored files such as `.tmp/`, every Git ref, object, and stash (worktrees share them, including unpublished branches), and every tool grant, such as reading other T3 threads or projects. A public task or a clean working tree is not enough.
   - Do not open restricted files or private threads, or scan for secrets, to decide this. Never widen access to make a route eligible. If the scope is uncertain, use a route without the tag, or pause if there is none.
   - Record the basis, data class, and any owner approval in the plan and the brief, without sensitive details.
-  - **Muse:** its subscription trains on code by default. Use `ember` only after the owner confirms Contributor mode is off in Muse's `/settings` on this computer.
 
 ## 7. Periodic Benchmark Reference
 
@@ -305,15 +302,14 @@ Snapshot checked 2026-12-22. Use Sections 1–6 for daily routing. Prices are AP
 
 | Route | Score | Cost | Route | Score | Cost |
 |---|---|---|---|---|---|
-| `neon@high` | 63.7% | $6.54 | `sonnet@high` | 53.7% | $1.57 |
-| `astra@high` | 62.1% | $4.27 | `sol@high` | 53.0% | $1.06 |
-| `opus@high` | 61.0% | $3.25 | `sonnet@medium` | 51.1% | $0.92 |
-| `opus@medium` | 58.6% | $2.56 | `ember@max` | 47.1% | $0.06 |
+| `neon@high` | 63.7% | $6.54 | `hosted-opus@high` | 54.5% | $3.87 |
+| `astra@high` | 62.1% | $4.27 | `sonnet@high` | 53.7% | $1.57 |
+| `opus@high` | 61.0% | $3.25 | `sol@high` | 53.0% | $1.06 |
+| `opus@medium` | 58.6% | $2.56 | `sonnet@medium` | 51.1% | $0.92 |
 | `neon@medium` | 57.7% | $3.07 | `terra@high` | 46.7% | $0.55 |
-| `helium@xhigh` | 57.4% | $2.01 | `ember@high` | 45.8% | $0.04 |
-| `sol@max` | 57.3% | $1.67 | `helium@medium` | 45.3% | $0.78 |
-| `astra@medium` | 56.5% | $1.86 | `grok@medium` | 42.5% | $5.52 |
-| `hosted-opus@high` | 54.5% | $3.87 | `haiku@high` / `haiku@medium` | 37.5% / 34.2% | $0.31 / $0.17 |
+| `helium@xhigh` | 57.4% | $2.01 | `helium@medium` | 45.3% | $0.78 |
+| `sol@max` | 57.3% | $1.67 | `grok@medium` | 42.5% | $5.52 |
+| `astra@medium` | 56.5% | $1.86 | `haiku@high` / `haiku@medium` | 37.5% / 34.2% | $0.31 / $0.17 |
 
 The benchmark has no Mistral, GLM, or DeepSeek rows. Small differences may be noise.
 

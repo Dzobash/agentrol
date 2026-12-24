@@ -28,7 +28,7 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
    | Codex | GPT-6.3 Astra |
    | Google (Antigravity) | Gemini 4 Neon |
 
-   Mistral, Grok, and Muse do the smaller jobs. They cannot be coordinators.
+   Mistral and Grok do the smaller jobs. They cannot be coordinators.
 
 3. **Say what you want.** You don't need to name models. The coordinator picks them.
 
@@ -210,7 +210,6 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 
 ## One-time setup
 
-- [ ] **Muse:** open `muse`, type `/settings`, and turn **Contributor mode** off. Otherwise Meta may train on your code. Then tell the coordinator it is off.
 - [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents still use Grok only for public material.
 - [ ] **Old skills:** remove personal copies of the tstack skills. In Claude Code a personal skill wins over the project's skill with the same name, and the old `full-send` merges by itself.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.

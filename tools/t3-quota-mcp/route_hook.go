@@ -158,7 +158,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		return
 	case native || promote || w.Message && !strings.HasPrefix(w.Text, "JOB:"):
 		e.Kind, e.Reason = "message", "Existing work."
-		active := a.active && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
+		active := a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
 		follow := followUpLine.MatchString(w.Text)
 		if !native && !promote && (a.last != plan || !active && !follow) {
 			e.Reason = "Use JOB for new or switched threads. For existing work on the same plan use FOLLOW-UP: <task>."
@@ -168,6 +168,9 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		e.Allowed = q != "low" || follow && !open
 		if !e.Allowed {
 			e.Reason = "Too little quota. Use another eligible plan or wait."
+		} else if q == "low" { // The exception of ADR 0009. The owner sees it, without the text of the task.
+			e.Reason = "Low-quota exception for a follow-up: " + plan + " is too low, and no other plan is free."
+			a.note = e.Reason
 		}
 		return
 	case ownStartTools[tool] || tool == "RemoteTrigger":
@@ -199,7 +202,8 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		return
 	}
 	e.Risk = j.risk
-	c := chooseRoute(j, a.routeState)
+	key := threadKey(thread, plan)
+	c := chooseRoute(j, a.forThread(key, plan))
 	e.Chosen, e.Reason = c.Plan, c.refusal(tool)
 	if c.sameMaker && !slices.Contains([]string{"delegate_task", "create_threads", "t3_thread_launch"}, tool) {
 		return
@@ -213,7 +217,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		if note != "" && !strings.Contains(a.note, note) {
 			a.note = strings.TrimSpace(a.note + " " + note)
 		}
-		e.Thread = threadKey(thread, plan)
+		e.Thread = key
 		e.Ticket = a.count[e.Thread] + 1
 		a.book(*e)
 		if c.UsedKey {
@@ -234,6 +238,9 @@ func routeLock() (func(), error) {
 
 func checkRoutes(harness string, raw []byte) startDecision {
 	call, err := parseHookCall(raw)
+	if harness == "claude" && call.Cursor {
+		harness = "cursor" // The answer keeps Claude's format, which both of them read.
+	}
 	provider, known := hookHarnesses[harness]
 	if !known {
 		harness = "unknown"
@@ -253,8 +260,8 @@ func checkRoutes(harness string, raw []byte) startDecision {
 		switch {
 		case tool == "t3_thread_configure" && truthy(call.Args["modelSelection"]):
 			invalid = "Cannot change plan, model or effort. Start a new job with a JOB line."
-		case tool == "t3_queue" && call.Args["action"] == "edit" && !truthy(call.Args["threadId"]):
-			invalid = "Add threadId to edit a queued message, even in your own thread."
+		case tool == "t3_queue" && call.Args["action"] == "edit":
+			invalid = "Do not edit a queued message. Cancel it and send a new one."
 		case tool == "schedule_task" || tool == "run_scheduled_task_now":
 			invalid = "Scheduled starts are unsupported in route mode. Ask the owner."
 		case tool == "t3_thread_launch" && truthy(call.Args["reviewPullRequest"]) && !truthy(call.Args["message"]):
@@ -283,6 +290,10 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	}
 	now := time.Now().UTC()
 	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread)
+	key := callKey(harness, tool, call)
+	if d := a.answered(key, now); d != nil && loadErr == nil {
+		return *d
+	}
 	a.quota, err = routeQuota(now, true)
 	result := startDecision{Allow: true}
 	events := make([]routeEvent, len(starts))
@@ -313,11 +324,14 @@ func checkRoutes(harness string, raw []byte) startDecision {
 		}
 		events[i].Time = time.Now().UTC()
 	}
-	if writeEvents(events) != nil {
-		return startDecision{Target: "unknown", Reason: "Cannot record the start decision."}
-	}
 	if result.Allow {
 		result.Note = a.note
+	}
+	if key != "" {
+		events[0].Call, events[0].Answer = key, &result
+	}
+	if writeEvents(events) != nil {
+		return startDecision{Target: "unknown", Reason: "Cannot record the start decision."}
 	}
 	return result
 }

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +69,26 @@ func TestMistralPace(t *testing.T) {
 	}
 }
 
+// A crash while writing must not leave half an entry, so the file is replaced and never changed in place.
+func TestMistralFileIsReplaced(t *testing.T) {
+	newFixture(t)
+	enterMistral(t, "10", 5)
+	old, err := os.Open(mistralFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	enterMistral(t, "20", 5)
+	var before mistralEntry
+	if err := json.NewDecoder(old).Decode(&before); err != nil || before.Used != 10 || readMistral().Used != 20 {
+		t.Errorf("the old file changed: %+v %v", before, err)
+	}
+	info, err := os.Stat(mistralFile())
+	if left, _ := filepath.Glob(filepath.Join(quotaDir(), ".*.tmp")); err != nil || info.Mode().Perm() != 0o600 || len(left) != 0 {
+		t.Error("wrong mode, or a temporary file stayed")
+	}
+}
+
 func TestMistralRoute(t *testing.T) {
 	const search = "JOB: security-search; risk=security"
 	deepseek := launch(search, "acpRegistry_mistral_vibe", "deepseek-v4-1-flash-1017", "thinking", "high")
@@ -74,6 +96,15 @@ func TestMistralRoute(t *testing.T) {
 	preview := func() choice { return previewRoute(m{"caller": "claude", "job": search}) }
 	if c := preview(); c.Plan == "" || !strings.Contains(c.Reason, "numbers missing") {
 		t.Errorf("missing entry: %+v", c)
+	}
+	// Only a job that could use Mistral mentions the numbers.
+	for line, want := range map[string]bool{
+		"JOB: review; risk=high; authors=OpenAI": false, "JOB: opinion; risk=low; seat=grok": false, "JOB: opinion; risk=low; seat=glm": true,
+		"JOB: security-verify; risk=security; authors=xAI": false, "JOB: build; risk=low": true, "JOB: build; risk=high": false,
+	} {
+		if c := previewRoute(m{"caller": "claude", "job": line}); strings.Contains(c.Reason, "Mistral numbers") != want {
+			t.Errorf("%s got %+v", line, c)
+		}
 	}
 	enterMistral(t, "95", 20)
 	if c := preview(); c.Plan != "cursor" || strings.Contains(c.Reason, "numbers") {

@@ -22,10 +22,19 @@ func TestRouteGroupsAndBoundaryTies(t *testing.T) {
 		own, session, other, third pyFloat
 		want                       string
 	}{
-		{20, 51, -15, -20, "claude"},
-		{21, 50, -15, -20, "claude"},
-		{21, 51, -15, -20, "codex"},
-		{21, 0, -15, -20, "codex"},
+		{20, 51, 10, -20, "claude"},
+		{21, 50, 11, -20, "claude"},
+		{21, 51, 11, -20, "codex"},
+		{21, 0, 11, -20, "codex"},
+		// The own plan also joins when it is more than 10 points above the best other one (ADR 0013).
+		{-1, 51, -14.9, -20, "codex"},
+		{-1, 0, -14.9, -20, "codex"},
+		{-1, 50, -14.9, -20, "claude"},
+		{-8, 51, -14, -20, "claude"},
+		{-5, 51, -15, -20, "claude"}, // exactly 10 is not enough
+		{-4.9, 51, -15, -20, "codex"},
+		{-1, 51, -20, -9, gemini},     // the best other plan counts
+		{-1, 50, -15.1, -20, "codex"}, // no other plan is at -15 or higher
 		{-15, 50, -16, -16, "codex"},
 		{-40, 50, -25, -16, "claude"}, // both inside the band, row order
 		{-40, 50, -27, -16, gemini},
@@ -120,12 +129,78 @@ func TestRouteBooking(t *testing.T) {
 	now := time.Now().UTC()
 	for _, at := range []time.Time{now, now.Add(reservation)} {
 		a, err := loadActivity(at, "vibe", "codex-thread")
-		if err != nil || !a.active || a.running["codex"] != 1 || a.started["codex"] != 1 || a.running["claude"] != 0 || a.started["claude"] != 0 {
+		if err != nil || a.working != "codex" || a.running["codex"] != 1 || a.started["codex"] != 1 || a.running["claude"] != 0 || a.started["claude"] != 0 {
 			t.Fatalf("run count %+v %v", a, err)
 		}
 	}
 	checkRoute(t, "claude", send("codex-thread", "finished"), false)
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "mode": "queue", "message": "new"}), true)
+}
+
+// A queued run holds a slot, but no turn is running that could receive a plain message.
+func TestRouteOnlyAWorkingThreadTakesAPlainMessage(t *testing.T) {
+	for status, refused := range map[string]bool{"running": false, "queued": true, "": true, "something-new": true} {
+		routeWorld(t, map[string]left{"codex": plenty})
+		runs(t, `INSERT INTO orchestration_v2_projection_runs VALUES ('codex-thread',unixepoch()-5,NULL,'','codex','`+status+`',NULL)`)
+		for _, tool := range []string{"t3_thread_send", "t3_thread_send_attachments"} {
+			for _, mode := range []string{"", "auto", "steer"} {
+				args := m{"threadId": "codex-thread", "message": "Start a new PR"}
+				if mode != "" {
+					args["mode"] = mode
+				}
+				checkRoute(t, "claude", call(tool, args), refused)
+			}
+		}
+		checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: fix"), false)
+		if a, err := loadActivity(time.Now(), "claude", "codex-thread"); err != nil || a.running["codex"] != 1 {
+			t.Errorf("%q holds %d slots (%v)", status, a.running["codex"], err)
+		}
+	}
+}
+
+// Two slots: another thread has one, and codex-thread the other. Its own slot never stands in its way.
+func TestRouteThreadIsCountedOnce(t *testing.T) {
+	booked := func(want int) {
+		t.Helper()
+		a, err := loadActivity(time.Now(), "claude", "")
+		if err != nil || a.running["codex"] != want {
+			t.Fatalf("want %d slots, got %d (%v)", want, a.running["codex"], err)
+		}
+	}
+	const other = `INSERT INTO orchestration_v2_projection_runs VALUES ('other',unixepoch()-50,NULL,'','codex','running',NULL)`
+	const queued = `INSERT INTO orchestration_v2_projection_runs VALUES ('codex-thread',unixepoch(),NULL,'','codex','queued',NULL)`
+	job := call("t3_thread_send", m{"threadId": "codex-thread", "mode": "queue", "message": leadLine})
+	for _, cancel := range []string{ // T3 keeps a cancelled run, or removes it.
+		`UPDATE orchestration_v2_projection_runs SET status='cancelled', completed_at=unixepoch() WHERE status='queued'`,
+		`DELETE FROM orchestration_v2_projection_runs WHERE status='queued'`,
+	} {
+		for _, first := range []string{doneRun, strings.Replace(doneRun, "completed", "running", 1)} {
+			routeWorld(t, map[string]left{"codex": plenty})
+			runs(t, other, first)
+			checkRoute(t, "claude", job, false)
+			booked(2)
+			runs(t, queued)
+			booked(2)
+			checkRoute(t, "claude", call("t3_queue", m{"action": "cancel", "threadId": "codex-thread"}), false)
+			runs(t, cancel)
+			checkRoute(t, "claude", job, false)
+			booked(2)
+			runs(t, queued)
+			booked(2)
+			checkRoute(t, "claude", solJob(leadLine), true, "full")
+		}
+	}
+	// Two other threads hold both slots, so a job here would be a third one.
+	routeWorld(t, map[string]left{"codex": plenty})
+	runs(t, other, strings.Replace(other, "'other'", "'another'", 1), doneRun)
+	checkRoute(t, "claude", job, true, "full")
+	// The caller keeps its own slot.
+	routeWorld(t, map[string]left{"codex": plenty})
+	runs(t, queued)
+	a, err := loadActivity(time.Now(), "codex", "codex-thread")
+	if s := a.forThread(threadKey("codex-thread", "codex"), "codex"); err != nil || s.running["codex"] != 1 || a.running["codex"] != 1 {
+		t.Errorf("caller lost its slot: %v (%v)", s.running, err)
+	}
 }
 
 func TestRouteOverrideIsSingleUseAndExpires(t *testing.T) {
@@ -257,6 +332,18 @@ func TestRouteSecurityJobs(t *testing.T) {
 		if _, err := parseJob(line); err == nil {
 			t.Error("accepted", line)
 		}
+	}
+}
+
+func TestRouteNoFittingRoute(t *testing.T) {
+	s := routeState{own: "claude", quota: map[string]targetState{"codex": {state: "ok"}}}
+	c := chooseRoute(job{kind: "security-verify", risk: "security", authors: []string{"OpenAI"}}, s)
+	if c.Plan != "" || !strings.Contains(c.Reason, "Ask the owner") || strings.Contains(c.Reason, "council") {
+		t.Errorf("security check: %+v", c)
+	}
+	c = chooseRoute(job{kind: "opinion", risk: "security", seat: "m5-flash"}, s)
+	if !strings.Contains(c.Reason, "Leave out this council seat") {
+		t.Errorf("council seat: %+v", c)
 	}
 }
 

@@ -57,7 +57,7 @@ func run(argv []string) int {
 	noLiveProbe := fs.Bool("no-live-probe", false, "Strictly offline: read local disk caches/SQLite only; never call vendor CLIs")
 	compact := fs.Bool("compact", false, "Emit single-line compact JSON instead of pretty-printed JSON")
 	version := fs.Bool("version", false, "Print version and exit")
-	route := fs.Bool("route", false, "Opt in to job routing with --start-check")
+	route := fs.Bool("route", false, "With --start-check: also choose plan and model from the JOB line")
 
 	if err := fs.Parse(argv); err != nil {
 		if err == flag.ErrHelp {

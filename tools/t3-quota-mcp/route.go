@@ -21,12 +21,12 @@ type routeModel struct {
 }
 
 type routingPolicy struct {
-	MinPace, OwnPace, OwnSession, Band float64
-	Overflow, NoSecurity               []string
-	Refresh                            map[string]string
-	Limits                             map[string]int
-	Models                             map[string]routeModel
-	Rows                               map[string]struct{ Routes []string }
+	MinPace, OwnPace, OwnLead, OwnSession, Band float64
+	Overflow, NoSecurity                        []string
+	Refresh                                     map[string]string
+	Limits                                      map[string]int
+	Models                                      map[string]routeModel
+	Rows                                        map[string]struct{ Routes []string }
 }
 
 var policy = func() routingPolicy {
@@ -142,12 +142,34 @@ func (c choice) refusal(tool string) string {
 	return fmt.Sprintf("Use %s=%s model=%s options.%s=%s. %s", key, r.Provider, r.Model, r.Option, r.Effort, c.Reason)
 }
 
+func (s routeState) isOwn(plan string) bool {
+	return plan == s.own || strings.HasPrefix(plan, s.own+":")
+}
+
 func (s routeState) full(plan string, j job) bool {
 	n := s.running[plan]
 	if j.kind == "opinion" && plan == "mistral-vibe" {
 		return n >= 3
 	}
 	return n >= policy.Limits[plan]
+}
+
+// row returns the row that the kind and the risk select.
+func (j job) row() string {
+	if j.hard() && (j.kind == "review" || j.kind == "lead") {
+		return "hard-" + j.kind
+	}
+	return j.kind
+}
+
+func (j job) hard() bool { return j.risk == "high" || j.risk == "critical" || j.risk == "security" }
+
+// fits says whether the job may use a model at all, whatever the quota.
+func (j job) fits(name string) bool {
+	return !(j.kind == "build" && j.hard()) &&
+		!(j.council() && j.seat != name && name != "hosted-opus") &&
+		!(j.risk == "security" && slices.Contains(policy.NoSecurity, name)) &&
+		!(!j.council() && slices.Contains(j.authors, policy.Models[name].Maker))
 }
 
 func chooseRoute(j job, s routeState) choice {
@@ -166,20 +188,12 @@ func pickRoute(j job, s routeState) choice {
 		names := append(slices.Sorted(maps.Keys(policy.Limits)), "antigravity", "muse")
 		return choice{Reason: "Unknown caller. Use one of " + strings.Join(names, ", ") + "."}
 	}
-	kind := j.kind
-	hard := j.risk == "high" || j.risk == "critical" || j.risk == "security"
-	if hard {
-		switch kind {
-		case "review":
-			kind = "hard-review"
-		case "lead":
-			kind = "hard-lead"
-		case "build":
-			return choice{Reason: "Use hard-lead for a high-risk, critical or security build."}
-		}
+	kind := j.row()
+	if kind == "build" && j.hard() {
+		return choice{Reason: "Use hard-lead for a high-risk, critical or security build."}
 	}
 	routes := policy.Rows[kind].Routes
-	if kind == "council-core" && j.seat == "opus" && !hard && s.quota["claude"].state != "ok" {
+	if kind == "council-core" && j.seat == "opus" && !j.hard() && s.quota["claude"].state != "ok" {
 		routes = []string{"opus@high", "hosted-opus@high"}
 	}
 	if kind == "opinion" && slices.Contains(policy.Rows["council-core"].Routes, j.seat+"@high") {
@@ -190,7 +204,9 @@ func pickRoute(j job, s routeState) choice {
 		route routeOption
 		group int
 		pace  float64
+		roomy bool // more than OwnSession of the 5-hour window is left
 	}
+	own := s.isOwn
 	var candidates, overflow []candidate
 	var blocked, skipped, skippedOverflow []string
 	var free, first, fullIndependent string
@@ -199,10 +215,7 @@ func pickRoute(j job, s routeState) choice {
 		name, effort, _ := strings.Cut(r, "@")
 		model := policy.Models[name]
 		plan := model.Plan
-		if j.council() && j.seat != name && name != "hosted-opus" {
-			continue
-		}
-		if j.risk == "security" && slices.Contains(policy.NoSecurity, name) || !j.council() && slices.Contains(j.authors, model.Maker) {
+		if !j.fits(name) {
 			continue
 		}
 		q := s.quota[plan]
@@ -234,14 +247,7 @@ func pickRoute(j job, s routeState) choice {
 			c.pace = float64(*q.target.WeeklyPace)
 		}
 		session := q.target.SessionPercent
-		if c.pace < policy.MinPace {
-			c.group = 3
-		} else if (plan == s.own || strings.HasPrefix(plan, s.own+":")) &&
-			!(c.pace > policy.OwnPace && (session == nil || float64(*session) > policy.OwnSession)) {
-			c.group = 2
-		} else {
-			c.group = 1
-		}
+		c.roomy = session == nil || float64(*session) > policy.OwnSession
 		if slices.Contains(policy.Overflow, name) {
 			overflow = append(overflow, c)
 		} else {
@@ -277,7 +283,11 @@ func pickRoute(j job, s routeState) choice {
 		return c
 	}
 	if len(candidates) == 0 && notice == "" && len(blocked) == 0 {
-		return choice{Reason: "No route in this row fits the authors and the risk. Leave out a council seat, else ask the owner."}
+		next := "Ask the owner."
+		if j.council() {
+			next = "Leave out this council seat."
+		}
+		return choice{Reason: "No route in this row fits the authors and the risk. " + next}
 	}
 	if len(candidates) == 0 {
 		why := strings.Join(append([]string{"No eligible route." + notice}, blocked...), " ") + " "
@@ -286,8 +296,23 @@ func pickRoute(j job, s routeState) choice {
 		}
 		return choice{Free: free, Reason: why + "First known reset: " + first + " at " + free + "."}
 	}
-	group, best := 4, 0.0
+	other, others := 0.0, false // the best other plan that is not below MinPace
 	for _, c := range candidates {
+		if !own(c.plan) && c.pace >= policy.MinPace && (!others || c.pace > other) {
+			other, others = c.pace, true
+		}
+	}
+	group, best := 4, 0.0
+	for i := range candidates {
+		c := &candidates[i]
+		switch {
+		case c.pace < policy.MinPace:
+			c.group = 3
+		case own(c.plan) && !(c.roomy && (c.pace > policy.OwnPace || others && round1(c.pace-other) > policy.OwnLead)): // ADR 0013
+			c.group = 2
+		default:
+			c.group = 1
+		}
 		if c.group < group || c.group == group && c.pace > best {
 			group, best = c.group, c.pace
 		}

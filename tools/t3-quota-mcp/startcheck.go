@@ -97,6 +97,12 @@ type hookCall struct {
 	Args  map[string]any
 	Model string // model of the calling agent, if the agent tool sends it
 	Bad   bool   // there are arguments, but they cannot be read
+	ID    string // of this one tool call
+	Chat  string // the conversation it belongs to
+
+	// Cursor also runs the hooks in .claude/settings.json. Its input always has this field at the top,
+	// where the arguments of a call cannot put it: https://cursor.com/docs/hooks#common-schema
+	Cursor bool
 }
 
 // looseMap accepts an object, or an object written as a JSON string.
@@ -137,6 +143,10 @@ func parseHookCall(raw []byte) (hookCall, error) {
 	call := hookCall{
 		Tool:  strOrEmpty(firstTruthy(m, "tool_name", "toolName")),
 		Model: strOrEmpty(firstTruthy(m, "model", "modelName")),
+		ID:    strOrEmpty(m["tool_use_id"]),
+		Chat:  strOrEmpty(m["conversation_id"]),
+
+		Cursor: truthy(m["cursor_version"]),
 	}
 	call.Args, call.Bad = arguments(firstTruthy(m, "tool_input", "toolInput"))
 	if tc := looseMap(m["toolCall"]); tc != nil { // Antigravity

@@ -358,11 +358,12 @@ def check_routes(text: str, policy: dict) -> list[str]:
         return re.findall(r"`([^`]+)`", cell)
 
     try:
-        rules = text.split("### Choosing a plan\n", 1)[1].split("### Councils", 1)[0]
+        rules = text.split("### Choosing a plan\n", 1)[1].split("\n### ", 1)[0]
         limits = {plan: 1 if plan == "antigravity:claude-gpt" else 2 for plan in policy["limits"]}
-        expected = ("already runs two tasks", f"of {policy['minPace']} or higher",
+        expected = ("already runs two tasks", "`antigravity:claude-gpt` takes one", f"of {policy['minPace']} or higher",
                     f"is {policy['minPace']} or higher", f"plans below {policy['minPace']}",
-                    f"above +{policy['ownPace']} and more than {policy['ownSession']}%",
+                    f"more than {policy['ownSession']}% of its 5-hour window", f"above +{policy['ownPace']} or",
+                    f"more than {policy['ownLead']} points above the best other plan",
                     f"within {policy['band']} points", "an overflow route (" + ", ".join(
                         f"`{name}`" for name in policy["overflow"]) + ")")
         if limits != policy["limits"] or not all(phrase in rules.replace("−", "-") for phrase in expected):
@@ -370,31 +371,23 @@ def check_routes(text: str, policy: dict) -> list[str]:
         if " and ".join(f"`{name}`" for name in policy["noSecurity"]) + " also get no security hole" not in text:
             return ["routes without security work differ from routing.md"]
         plans = {route: codes(plan)[0] for _, plan, routes in table("Plan") for route in codes(routes)}
-        models = {}
-        for name, provider, model, maker, option, efforts, trailer in table("Route"):
-            route = codes(name)[0]
-            models[route] = dict(provider=codes(provider)[0], model=codes(model)[0], maker=maker,
-                                 option=codes(option)[0], efforts=codes(efforts), plan=plans[route],
-                                 trailer=next(iter(codes(trailer)), ""))
-        if (models != policy["models"] or len(models) != len(table("Route"))
+        models = {codes(name)[0]: (codes(model)[0], maker, next(iter(codes(trailer)), ""), plans[codes(name)[0]])
+                  for name, model, maker, trailer in table("Route")}
+        if (models != {name: (m["model"], m["maker"], m["trailer"], m["plan"]) for name, m in policy["models"].items()}
+                or len(models) != len(table("Route"))
                 or set(plans) != set(models) or set(plans.values()) != set(policy["limits"])):
             return ["route catalog differs from routing.md"]
-        kinds = ("coordinator lead hard-lead build explore docs research news bulk visual browser "
-                 "translate review hard-review second security-search security-verify council-core council-extra opinion").split()
-        rows = {}
-        for kind, (title, routes) in zip(kinds, table("Task") + table("Council"), strict=True):
+        rows, listed = {}, table("Kind | Task") + table("Kind | Council")
+        for kind, title, routes in listed:
             entries = codes(routes)
-            # Only this last entry may differ while the shared file still serves older hooks.
-            if kind == "lead" and entries[-1] == "hosted-opus@high":
-                entries.pop()
             if "lead" in kind and any(r.startswith("hosted-opus@") for r in entries):
                 return ["hosted-opus cannot lead"]
             for entry in entries:
                 name, effort = entry.split("@")
-                if effort not in models[name]["efforts"]:
+                if effort not in policy["models"][name]["efforts"]:
                     return ["unknown effort in routing.md"]
-            rows[kind] = dict(title=title, routes=entries)
-        if policy["rows"] != rows:
+            rows[codes(kind)[0]] = dict(title=title, routes=entries)
+        if policy["rows"] != rows or len(rows) != len(listed):
             return ["job rows or council seats differ from routing.md"]
     except (IndexError, KeyError, TypeError, ValueError):
         return ["cannot compare route policy with routing.md"]

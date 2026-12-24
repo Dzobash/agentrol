@@ -18,7 +18,7 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
 1. **Pick the plan for the coordinator.** Only Claude, Codex, and Google can do this job. Ask any open thread:
 
-   > Check the quota tool. Which of Claude, Codex and Gemini is not blocked and has the highest weekly pace?
+   > Ask the quota tool with `choose_route` for `JOB: coordinator; risk=normal`. Which plan does it choose?
 
 2. **Start a new thread** on that plan, with effort `medium`:
 
@@ -30,7 +30,7 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
    Mistral and Grok do the smaller jobs. They cannot be coordinators.
 
-3. **Say what you want.** You don't need to name models. The coordinator picks them.
+3. **Say what you want.** You don't need to name models. The quota tool picks plan and model at every start, and [routing](.agents/routing.md#choosing-a-plan) explains how.
 
 **Reading the pace number:** it compares the quota left with the time left in the week. It is not the same as "most quota left". `+38` means quota will be wasted, so use this plan more. `0` is on track. `-20` means it runs out before the reset, so spare it.
 
@@ -38,15 +38,15 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
 **One feature or bug**
 
-> You are the coordinator. Fix issue #123. Give me a short plan with the task lead, reviewer, and plan for each part, then wait for my OK.
+> You are the coordinator. Fix issue #123. Give me a short plan with the jobs and their risk, then wait for my OK.
 
 **Several tasks at once**
 
-> You are the coordinator. Do issues #123, #130 and #131 in parallel, one task lead each, spread over different plans. Show me the plan first. Tell me when each one is done, and ask before pushing.
+> You are the coordinator. Do issues #123, #130 and #131 in parallel, one task lead each. Show me the plan first. Tell me when each one is done, and ask before pushing.
 
 **Research, no code changes**
 
-> You are the coordinator. Send two helpers on different plans to find out why startup is slow. Read-only. Compare their answers and give me one recommendation.
+> You are the coordinator. Send two helpers to find out why startup is slow. Read-only. Compare their answers and give me one recommendation.
 
 **While you are away**
 
@@ -78,7 +78,7 @@ Say one of these in your message to the coordinator.
 |---|---|---|
 | **"council"** | One model from every AI company reviews a change and gives a score out of 10. The coordinator fixes real problems until Opus, Astra, and Neon agree, in at most 5 rounds. | Before the push |
 | **"council opinion"** | One model from every AI company answers your question. The coordinator checks the answers, removes weak ones, and gives one recommendation. For a hard question, say "council opinion, deep": they then discuss it in up to 5 rounds. | After the answer. Nothing is changed |
-| **"sol loop"** | One reviewer checks a change until it is approved. This is Sol, unless an OpenAI model wrote the change. | Before the push |
+| **"sol loop"** | One reviewer checks a change until it is approved. The quota tool picks it, so it is not always Sol. | Before the push |
 | **"full send"** or "do this full stop" | The whole task without you: build, review, push, and PR. | PR is ready. You squash and merge |
 | "file a PR" | Pushes the reviewed branch and opens a draft PR. | Draft PR |
 | "babysit the PR" | Watches checks and comments, and fixes real problems. | PR is ready |
@@ -110,6 +110,7 @@ Say one of these in your message to the coordinator.
 | "check my Kubernetes files" | Clusters, such as k3s |
 | "write a script for this" | Bash scripts that fail safely |
 | "is my CI safe?" | GitHub Actions |
+| "look for security holes" | Finding holes or leaked secrets, and checking if a finding is real (`security-check`) |
 | "check my backups" | Backups, and testing that they can be restored |
 | "incident" or "it's down" | A service is broken now, or someone may have broken in |
 | "improve this skill" | Rules and skills for agents |
@@ -163,7 +164,9 @@ For reviews, "council, only the big three" saves quota, "council 9" asks for a s
 
 **Use sub-agents by default.** You can still open one from its link to see what it is doing. For a separate thread, say:
 
-> Start a separate thread for the settings redesign on Gemini Neon, in its own worktree. I will steer it myself.
+> Start a separate thread for the settings redesign, in its own worktree. I will steer it myself.
+
+The quota tool chooses the model there too. If you want a certain one, start the thread yourself.
 
 You can also keep **one coordinator per project**, each on a different plan. Avoid two coordinators in the same project, because they would edit the same files.
 
@@ -176,13 +179,15 @@ The coordinator sets these. You only need them if you want something different.
 | `isolation: worktree` | The agent gets its own copy of the code | Task leads |
 | `isolation: shared` | The agent uses the copy of whoever started it | Reviewers, builders and helpers |
 | `mode: async` | Runs in the background, and T3 wakes the parent | Always |
-| model and effort | Which model, and how hard it thinks | From the routing table |
+| model and effort | Which model, and how hard it thinks | From the quota tool |
 
-To override, just say it: "Use Astra high as the reviewer for this one."
+**You want another plan?** Type this yourself in a terminal, for example `t3-quota-mcp override codex`. It prefers that plan for one start in the next 15 minutes, if the job has a route there and the plan is not too low or full. Agents may never run it. This also helps when a provider is down, because the tool cannot see that.
+
+**What was started, and why?** `t3-quota-mcp starts` shows the latest decisions.
 
 ## When a plan runs low
 
-Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week. If another plan reaches it, the coordinator simply uses the remaining plans. If the **coordinator's own plan** reaches it:
+Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week. If another plan reaches it, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
 
 - Work that already started may finish, even below 15%. Nothing is cut off.
 - The coordinator starts no **new** tasks. It writes a handoff file, tells you its name, and waits until the running tasks are finished.
@@ -212,11 +217,13 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 - [ ] **Mistral:** it reports no quota. Now and then, read the used percent and the reset date on Mistral's page and type `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>`. The choice of routes then uses it for 7 days.
 - [ ] **Old skills:** remove personal copies of the tstack skills. In Claude Code a personal skill wins over the project's skill with the same name, and the old `full-send` merges by itself.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
-- [ ] **Quota check:** it refuses new work on a subscription that is too low. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex, Mistral Vibe, and Grok, as [this table](.agents/hooks/README.md) shows. Codex and Grok need this in the main folder of every project. Vibe also needs `~/.t3/worktrees`, because agents often work there. Until then these three skip it.
+- [ ] **Quota check:** it refuses new work on a subscription that is too low, or on another plan or model than the quota tool chooses. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex, Mistral Vibe, and Grok, as [this table](.agents/hooks/README.md) shows. Codex and Grok need this in the main folder of every project. Vibe also needs `~/.t3/worktrees`, because agents often work there. Until then these three skip it.
 
 ## Use these files in another project
 
 This repository is the master copy. Make changes here first, then copy them out. Agents need your OK for this, because it touches another project.
+
+Projects that copy these files get the route check with their next copy. **First install a quota tool that is new enough** (`make -C tools/t3-quota-mcp install`): with one that does not know `--route`, every start there is refused.
 
 **Before you merge a change to the shared files,** try it on each project. This works in a temporary copy, runs that project's own checks, and changes nothing in the project. The checks run on your computer, so use it only for your own projects:
 

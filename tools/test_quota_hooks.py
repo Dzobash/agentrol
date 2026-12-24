@@ -174,12 +174,11 @@ class HookTest(unittest.TestCase):
                 self.assertEqual("deny" in json.dumps(self.run_script(tool, given)), wanted == "deny")
 
     def test_an_older_quota_tool_counts_as_missing(self):
-        # An older version answers like this for a tool it does not know. Grok may not read that format.
-        reason = "Start refused by the quota check (unknown): the quota check does not know this agent tool. Ask the owner."
+        # A version from before --route stops with exit code 2, and explains itself only on stderr.
         with tempfile.TemporaryDirectory() as home:
             program = Path(home, "go/bin/t3-quota-mcp")
             program.parent.mkdir(parents=True)
-            program.write_text("#!/bin/sh\ncat >/dev/null\necho '%s'\n" % json.dumps({"hookSpecificOutput": {"permissionDecisionReason": reason}}))
+            program.write_text("#!/bin/sh\ncat >/dev/null\ncase \"$*\" in *--route*) echo 'flag provided but not defined: -route' >&2; exit 2 ;; esac\necho '{}'\n")
             program.chmod(0o755)
             for name, answer in (("spawn_subagent", "deny"), ("read_file", None)):
                 done = subprocess.run(["/bin/sh", str(ROOT / SCRIPT), "grok"], input=json.dumps({"toolName": name, "toolInput": {}}), text=True,

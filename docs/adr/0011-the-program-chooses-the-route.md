@@ -2,6 +2,9 @@
 
 Status: Accepted
 
+Changed in part by [ADR 0013](0013-route-check-switched-on.md): the shared hook now uses the route check, the caller's
+own plan can also win by a lead of more than 10 points, and nobody reserves plans any more.
+
 ## Context
 
 Coordinators picked their own subscription, fixed a reviewer too early, or assigned long jobs to a small pool.
@@ -14,7 +17,7 @@ The owner asked for an enforceable choice. The owner confirmed the following det
 - Compare [one embedded policy](../../tools/t3-quota-mcp/routes.json) with the [shared rules](../../.agents/routing.md).
   Limit `antigravity:claude-gpt` to one running job because the pool is small. Omit `hosted-opus@high` for leads.
   Keep its low and normal risk council substitution.
-- Preview a [JOB](../../tools/t3-quota-mcp/README.md#opt-in-routing) using declared makers. Choose again at each start.
+- Preview a [JOB](../../tools/t3-quota-mcp/README.md#job-routing) using declared makers. Choose again at each start.
   The hook adds known makers from commit trailers and raises risk for sensitive paths when both commits exist.
   High, critical and security risks select the harder lead and main review rows. Send such builds to a hard lead.
 - Main reviews and second opinions wait for a slot if an independent maker qualifies but is full.

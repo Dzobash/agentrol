@@ -107,7 +107,7 @@ func mcpTools() []any {
 		},
 		obj{
 			{"name", "choose_route"},
-			{"description", "Preview an opt-in route check without booking a slot. Use the same first line at launch. " + jobHelp()},
+			{"description", "Choose plan and model for a new job, without booking a slot. Use the same first line at the start. " + jobHelp()},
 			{"annotations", obj{{"readOnlyHint", true}}},
 			{"inputSchema", obj{
 				{"type", "object"},
@@ -124,7 +124,8 @@ func mcpTools() []any {
 
 // mcpInstructions is sent in the initialize result; MCP clients show it to
 // every agent that has these tools.
-const mcpInstructions = "Quota gate for every agent that starts work. Right before each start, " +
+const mcpInstructions = "Quota gate for every agent that starts work. " +
+	"If your project's rules ask for a JOB line, follow them and use choose_route instead of the rest of this text. Right before each start, " +
 	"call check_dispatch_eligibility with detail: true. A NEW task for an existing thread is a start too. " +
 	"Only start new tasks on targets listed in can_start, or on Mistral Vibe, which never reports quota. " + refreshRule +
 	"The gate only filters: your project's own routing order still decides among eligible targets. " +

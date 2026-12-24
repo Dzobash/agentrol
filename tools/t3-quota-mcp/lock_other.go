@@ -9,6 +9,8 @@ import "sync"
 // file, but writes are still atomic (temp file + rename).
 var processLock sync.Mutex
 
+const crossProcessLock = false
+
 func lockFile(string) (func(), error) {
 	processLock.Lock()
 	return processLock.Unlock, nil

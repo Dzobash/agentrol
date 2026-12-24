@@ -60,14 +60,15 @@ var (
 
 // workStart is one piece of work that a tool call would start.
 type workStart struct {
-	Provider string
-	Pool     string // only for providers with pools; "" means unknown, so every pool must pass
-	Text     string
-	Extra    bool     // carries more than its text, such as attachments
-	Message  bool     // goes to an existing thread or agent that keeps its context
-	Several  bool     // one of several starts in the same call
-	Later    *float64 // runs once at this time instead of now
-	Problem  string   // why the subscription is unknown
+	Selection map[string]any
+	Provider  string
+	Pool      string // only for providers with pools; "" means unknown, so every pool must pass
+	Text      string
+	Extra     bool     // carries more than its text, such as attachments
+	Message   bool     // goes to an existing thread or agent that keeps its context
+	Several   bool     // one of several starts in the same call
+	Later     *float64 // runs once at this time instead of now
+	Problem   string   // why the subscription is unknown
 }
 
 type startDecision struct {
@@ -323,7 +324,7 @@ func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart 
 			return s
 		}
 		p := normalizeProviderName(id)
-		s := workStart{Provider: p, Pool: poolOf(p, model), Text: text}
+		s := workStart{Provider: p, Pool: poolOf(p, model), Text: text, Selection: sel}
 		if p == "" {
 			s.Problem = fmt.Sprintf("the subscription of provider %q is unknown", id)
 		}
@@ -832,6 +833,7 @@ func logStarts(harness string, now float64, all []startDecision) {
 		line, err := json.Marshal(map[string]any{
 			"time": epochToISO(now), "agent_tool": harness, "target": d.Target,
 			"kind": d.Kind, "allowed": d.Allow, "why": d.Reason + d.Note,
+			"build": runningBuild, "policy": policyID,
 		})
 		if err == nil {
 			lines.Write(append(line, '\n'))

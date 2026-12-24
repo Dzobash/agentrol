@@ -391,7 +391,7 @@ func laterTime(a, b *string) *string {
 }
 
 // readT3SQLiteUsage5h also reports whether all lockouts could be read.
-func readT3SQLiteUsage5h(t3Home string, now float64) (t3SQLiteEntries, bool) {
+func readT3SQLiteUsage5h(t3Home string, now float64, countTokens bool) (t3SQLiteEntries, bool) {
 	results := t3SQLiteEntries{}
 	db, err := openSQLiteRO(filepath.Join(t3Home, "userdata", "statev2.sqlite"))
 	if err != nil || db == nil {
@@ -403,7 +403,9 @@ func readT3SQLiteUsage5h(t3Home string, now float64) (t3SQLiteEntries, bool) {
 	if err != nil {
 		return results, false
 	}
-	readT3Turns(db, tables, results, now)
+	if countTokens {
+		readT3Turns(db, tables, results, now)
+	}
 	return results, readT3Lockouts(db, tables, results, now)
 }
 

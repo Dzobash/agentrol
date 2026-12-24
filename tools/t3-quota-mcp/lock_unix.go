@@ -7,6 +7,8 @@ import (
 	"syscall"
 )
 
+const crossProcessLock = true
+
 // lockFile takes an exclusive flock on path (blocking), like the Python
 // version's fcntl.flock(LOCK_EX). The returned func releases it.
 func lockFile(path string) (func(), error) {

@@ -225,6 +225,10 @@ func countCodexFileTokens(path string, mtime, cutoff float64, counters *TokenCou
 // rate_limits (tracking each window separately across events and files) and
 // sums 5h local token usage.
 func readCodexLocalLogs(home string, now float64) codexLocal {
+	return scanCodex(home, now, true)
+}
+
+func scanCodex(home string, now float64, countTokens bool) codexLocal {
 	result := codexLocal{Windows: []Window{}}
 	sessionsDir := filepath.Join(home, ".codex", "sessions")
 	if st, err := os.Stat(sessionsDir); err != nil || !st.IsDir() {
@@ -271,7 +275,7 @@ func readCodexLocalLogs(home string, now float64) codexLocal {
 				}
 			}
 		}
-		needTokens := f.mtime >= cutoff
+		needTokens := countTokens && f.mtime >= cutoff
 		if remaining == 0 && !needTokens {
 			break // files are sorted by time, so no later file qualifies
 		}

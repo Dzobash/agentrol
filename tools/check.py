@@ -10,6 +10,7 @@ Modes:
 
 import getpass
 import ipaddress
+import json
 import os
 import re
 import socket
@@ -346,8 +347,52 @@ def files() -> list[Path]:
     return found
 
 
+def check_routes(text: str, policy: dict) -> list[str]:
+    """Keep the embedded policy in step with the owner-facing tables (ADR 0011)."""
+    def table(header):
+        body = text.split("| " + header + " |", 1)[1].split("\n\n", 1)[0]
+        return [[cell.strip() for cell in line.split("|")[1:-1]]
+                for line in body.splitlines()[2:]]
+
+    def codes(cell):
+        return re.findall(r"`([^`]+)`", cell)
+
+    try:
+        plans = {route: codes(plan)[0] for _, plan, routes in table("Plan") for route in codes(routes)}
+        models = {}
+        for name, provider, model, maker, option, efforts, trailer in table("Route"):
+            route = codes(name)[0]
+            models[route] = dict(provider=codes(provider)[0], model=codes(model)[0], maker=maker,
+                                 option=codes(option)[0], efforts=codes(efforts), plan=plans[route],
+                                 publicOnly="Public-only" in name, trailer=next(iter(codes(trailer)), ""))
+        if (models != policy["models"] or len(models) != len(table("Route"))
+                or set(plans) != set(models) or set(plans.values()) != set(policy["limits"])):
+            return ["route catalog differs from routing.md"]
+        kinds = ("coordinator lead hard-lead build explore docs research news bulk visual browser "
+                 "translate review hard-review second council-core council-extra opinion").split()
+        rows = {}
+        for kind, (title, routes) in zip(kinds, table("Task") + table("Council"), strict=True):
+            entries = codes(routes)
+            # Only this last entry may differ while the shared file still serves older hooks.
+            if kind == "lead" and entries[-1] == "hosted-opus@high":
+                entries.pop()
+            if "lead" in kind and any(r.startswith("hosted-opus@") for r in entries):
+                return ["hosted-opus cannot lead"]
+            for entry in entries:
+                name, effort = entry.split("@")
+                if effort not in models[name]["efforts"]:
+                    return ["unknown effort in routing.md"]
+            rows[kind] = dict(title=title, routes=entries)
+        if policy["rows"] != rows:
+            return ["job rows or council seats differ from routing.md"]
+    except (IndexError, KeyError, TypeError, ValueError):
+        return ["cannot compare route policy with routing.md"]
+    return []
+
+
 def check_working() -> tuple[list[str], str]:
     errors, checked = [], 0
+    routing = {}
     for path in files():
         checked += 1
         name = path.relative_to(ROOT).as_posix()
@@ -368,10 +413,14 @@ def check_working() -> tuple[list[str], str]:
             else:
                 found = check_stored(name, "100644", data) + check_copyable(name, data.decode("utf-8", "replace"))
                 found += check_size(name, data)
+                if name in (".agents/routing.md", "tools/t3-quota-mcp/routes.json"):
+                    routing[name] = data.decode()
                 if name.endswith(".md"):
                     found += check_links(path, data.decode("utf-8", "replace"))
         label = safe_label(name)
         errors += [f"{label}: {e}" for e in found]
+    if "tools/t3-quota-mcp/routes.json" in routing:
+        errors += check_routes(routing.get(".agents/routing.md", ""), json.loads(routing["tools/t3-quota-mcp/routes.json"]))
     return errors, f"docs: {checked} files checked"
 
 

@@ -105,6 +105,20 @@ func mcpTools() []any {
 				{"additionalProperties", false},
 			}},
 		},
+		obj{
+			{"name", "choose_route"},
+			{"description", "Preview an opt-in route check without booking a slot. Use the same first line at launch. " + jobHelp()},
+			{"annotations", obj{{"readOnlyHint", true}}},
+			{"inputSchema", obj{
+				{"type", "object"},
+				{"required", []string{"caller", "job"}},
+				{"properties", obj{
+					{"caller", obj{{"type", "string"}, {"description", "Your own quota target including pool"}}},
+					{"job", obj{{"type", "string"}, {"description", "JOB line only"}}},
+				}},
+				{"additionalProperties", false},
+			}},
+		},
 	}
 }
 
@@ -214,11 +228,14 @@ type rpcRequest struct {
 }
 
 func rpcResult(id any, result any) obj {
+	if fields, ok := result.(obj); ok {
+		result = append(fields, kv{"_meta", fingerprints()})
+	}
 	return obj{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}
 }
 
 func rpcError(id any, code int, msg string) obj {
-	return obj{{"jsonrpc", "2.0"}, {"id", id}, {"error", obj{{"code", code}, {"message", msg}}}}
+	return obj{{"jsonrpc", "2.0"}, {"id", id}, {"error", obj{{"code", code}, {"message", msg}, {"data", fingerprints()}}}}
 }
 
 func toolText(id any, v any, isError bool) obj {
@@ -226,6 +243,11 @@ func toolText(id any, v any, isError bool) obj {
 }
 
 func toolTextFmt(id any, v any, isError, compact bool) obj {
+	// Clients often display only content.text. Keep the existing top-level keys.
+	if raw, err := marshalNoEscape(v); err == nil && len(raw) > 2 && raw[0] == '{' {
+		meta, _ := marshalNoEscape(health())
+		v = json.RawMessage(append(append(append(raw[:len(raw)-1], `,"route_health":`...), meta...), '}'))
+	}
 	text, err := marshalOutput(v, compact)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "t3-quota-mcp: encode output: %v\n", err)
@@ -310,6 +332,9 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 		}
 
 		switch name {
+		case "choose_route":
+			c := previewRoute(args)
+			return toolText(req.ID, c, c.Plan == "")
 		case "get_provider_quotas":
 			report, err := collectQuotas(providers, allowProbe, nil)
 			if err != nil {

@@ -9,7 +9,7 @@ It runs **only on demand**: there is no daemon, no cron job and no polling loop.
 | Mode | What it does |
 |---|---|
 | CLI | Prints a JSON snapshot (or a routing recommendation) and exits |
-| MCP (`--mcp`) | JSON-RPC 2.0 MCP server over stdio, with tools `get_provider_quotas`, `recommend_available_providers` and `check_dispatch_eligibility` |
+| MCP (`--mcp`) | JSON-RPC 2.0 MCP server over stdio, with tools `get_provider_quotas`, `recommend_available_providers`, `check_dispatch_eligibility` and `choose_route` |
 | Start check (`--start-check`) | Runs before an agent's tool call and refuses a start on a subscription that is too low ([details](#start-check---start-check)) |
 
 ---
@@ -80,6 +80,7 @@ The binary is self-contained, so you can copy it to any machine with the same OS
 | `--detail` | off | `--dispatch`: include per-target windows |
 | `--no-live-probe` | off | Strictly offline (CLI and `--mcp`): never runs `agy`/`codex`/`muse`, even if a request asks for it |
 | `--start-check TOOL` | off | Run as a hook before a tool call of `claude`, `codex`, `antigravity`, `vibe`, `cursor`, `grok` or `muse` (see below) |
+| `--route` | off | Add [job routing](#opt-in-routing) to `--start-check TOOL` |
 | `--compact` | off | Single-line JSON |
 | `--mcp` | off | Run the MCP stdio server |
 | `--version` | – | Print the version |
@@ -132,6 +133,67 @@ answer, because some agent tools let the call through when a hook fails. Refusal
 exceptions go to `starts.log` next to the quota cache, without task texts. `refreshes.json` there makes
 sure that a target gets only one refresh task in 10 minutes. See
 [ADR 0009](../../docs/adr/0009-quota-check-before-a-start.md) and the [setup](../../.agents/hooks/README.md).
+
+### Opt-in routing
+
+Route enforcement requires Unix file locking. The shared script does not use
+this mode yet. Without `--route` the existing
+quota check still applies. [Proposed ADR 0011](../../docs/adr/0011-the-program-chooses-the-route.md)
+explains the choices and limits.
+
+1. Preview with `choose_route`. Pass the caller's exact quota target and the
+   first line of the task. This reads local data and books nothing.
+
+   ```json
+   {"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}
+   ```
+
+2. Put that JOB line first in the actual brief. It is metadata for the check.
+   The child follows the brief below it. Use a returned `providerInstanceId`,
+   `model` and `options` with the given option name and effort, for example
+   `"options":{"effort":"high"}`. For `modelSelection` use `instanceId`.
+   The hook checks again. A refusal names the current choice if one is free.
+
+```text
+JOB: <kind>; risk=<low|normal|high|critical|security>
+JOB: lead; risk=normal
+JOB: review; risk=high; authors=Anthropic,Google; base=abcdef1; head=abcdef2
+JOB: opinion; risk=low; seat=glm
+```
+
+Kinds in [table order](../../.agents/routing.md#3-routing-table) are `coordinator`,
+`lead`, `hard-lead`, `build`, `explore`, `docs`, `research`, `news`, `bulk`,
+`visual`, `browser`, `translate`, `review`, `hard-review` and `second`.
+Council kinds are `council-core`, `council-extra` and `opinion`. Add `seat=<route>`
+for one seat at a time. Reviews, including second opinions and both review
+council rows, need `authors=` with every maker from the catalog. Supply both
+commit IDs when available in the working directory. The check adds makers and
+raises risk from Git when it can. An unknown range leaves the declarations in force.
+
+Omit scope for ordinary work. Add `; scope=public` only after verifying all
+reachable material, or `; scope=approved:<route>` for the specific owner-approved
+route and scope. The [data gate](../../.agents/routing.md#6-hard-rules) still applies.
+
+Use `FOLLOW-UP: <existing task>` for a continuation or report to an idle thread.
+Send `STOP` alone to stop. Use an explicit T3 target for helpers too. Native
+starts and calls without a verifiable job and target are refused. Route checks
+read local sources again without vendor probes and give up after eight seconds.
+Claude needs a new T3 usage reading. Opening Usage → Limits and checking the
+age again still needs a live test.
+
+#### Owner diagnostics
+
+- `t3-quota-mcp starts` prints seven-day counts and the last 20 decisions.
+- `t3-quota-mcp doctor` compares this executable with its on-disk and installed
+  copies. Compare with `route_health` in an MCP tool result to check the running
+  server. Align different builds and restart T3 Code. A missed-hook warning
+  counts agent-created threads without matching route checks, including projects
+  still using the old hook. It does not identify a particular agent tool.
+- **Owner only. Agents must never run `t3-quota-mcp override PLAN`.**
+  This grants one otherwise eligible start on that quota target for 15 minutes.
+  A shell cannot distinguish an agent from the owner. The grant and use appear
+  in `routes.log` next to the quota cache. This log keeps decisions and
+  fingerprints without task text, titles or paths. It is not automatically trimmed.
 
 ### Weekly pace
 

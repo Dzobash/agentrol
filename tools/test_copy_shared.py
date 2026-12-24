@@ -298,7 +298,7 @@ class CopyTest(unittest.TestCase):
         """The quota check as the master has it: a shared script, and one entry per agent tool (ADR 0009)."""
         self.put(self.master, ".agents/hooks/quota-start.sh", f"#!/bin/sh\necho {limit}\n")
         self.put(self.master, ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [
-            {"matcher": f"start{limit}", "hooks": [{"type": "command", "command": "sh", "args": ["x/.agents/hooks/quota-start.sh"]}]}]}}))
+            {"matcher": f"start{limit}", "hooks": [{"type": "command", "command": "sh x/.agents/hooks/quota-start.sh"}]}]}}))
         self.put(self.master, ".agents/hooks.json", json.dumps({"quota-start": {"PreToolUse": [
             {"matcher": f"start{limit}", "hooks": [{"command": "sh .agents/hooks/quota-start.sh"}]}]}}))
         self.put(self.master, ".vibe/hooks.toml", f'[[hooks]]\nname = "quota-start"\nmatch = "start{limit}"\n'
@@ -351,12 +351,13 @@ class CopyTest(unittest.TestCase):
         script = "x/.agents/hooks/quota-start.sh"
         changed = f"changed the entry of the quota check in {name}"
         for own, message in (({"args": [script]}, None), ({"args": ["x/.agents/hooks/./quota-start.sh"]}, changed),
-                             ({}, "only a shell"), ({"args": []}, "only a shell")):
+                             ({}, "only a shell"), ({"args": [script + ".local", "claude"]}, "only a shell")):
             with self.subTest(own):
                 self.setUp()
                 self.add_check(1)
                 self.put(self.master, name, entry(command="sh", args=[script]))
                 self.save(self.master)
+                self.refused("still has an unsafe entry", "--skills", "links")
                 self.put(self.master, name, entry(command="sh x/.agents/hooks/quota-start.sh"))
                 self.put(self.master, ".grok/hooks/quota-start.json", entry(command="sh x/.agents/hooks/quota-start.sh grok"))
                 self.save(self.master)

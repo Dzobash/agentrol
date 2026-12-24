@@ -48,13 +48,14 @@ if [ "$tool" = grok ]; then
   # Text without its escapes can only add names here, so a task text can never hide one.
   raw=$(printf '%s' "$input" | tr -d ' \t\r\n')
   case $raw in
-    *'"toolInput":{'*) ;;
+    *'"toolInput":{'*) # In a wrapper, the inner arguments can be one text that is a plain object.
+      printf '%s' "$raw" | grep -qE '"(input|arguments|args)":"\{[^{}]*\}"' && raw=$(printf '%s' "$raw" | sed 's/\\\(.\)/\1/g; s/":"{/":{/g; s/}"/}/g') ;;
     *'"toolInput":"{'*) raw=$(printf '%s' "$raw" | sed 's/\\\(.\)/\1/g') ;; # all arguments are one text
   esac
   plain=$(printf '%s' "$raw" | sed 's/\\\(.\)/\1/g')
   names=$(printf '%s' "$raw" | grep -oE '"toolName":"[^"]*"')
   case $names in # A wrapper names the real tool in its arguments, so there every name counts.
-    *'"use_tool"'*|*'"tool_call"'*) names=$(printf '%s' "$plain" | grep -oE '"(tool|name|tool_?[nN]ame)":"[^"]*"' | grep -vE ':"(use_tool|tool_call)"$') ;;
+    *use_tool'"'*|*tool_call'"'*) names=$(printf '%s' "$plain" | grep -oE '"(tool|name|tool_?[nN]ame)":"[^"]*"' | grep -vE '(use_tool|tool_call)"$') ;;
   esac
   [ -n "$names" ] || names='"toolName":"unknown_task"'
   names=$(printf '%s\n' "$names" | sed 's/^"[^"]*":"/_/; s/"$/_/; s/\([a-z]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]')

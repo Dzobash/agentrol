@@ -24,4 +24,4 @@ Where the last column does not say yes, only the written rule counts.
 
 **It is strict when it cannot tell the model.** A Gemini workflow or a message to another Gemini agent needs enough quota in both Antigravity pools. A sub-agent whose message to its starter is refused puts the text in its final report instead, and its work goes on.
 
-Refusals and used exceptions are logged in `~/.cache/t3-quota-mcp/starts.log`, without the text of the tasks.
+Refusals and used exceptions are logged in `~/.cache/t3-quota-mcp/starts.log`, without the text of the tasks. In Grok a used exception is only in this log, because its documentation names no field for a message on an allowed call.

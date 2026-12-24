@@ -139,6 +139,10 @@ class HookTest(unittest.TestCase):
             ("allow", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "send_message", "input": {"message": "STOP"}})}),
             ("deny", "grok", {"toolName": "use_tool", "toolInput": json.dumps({"tool": "send_message", "input": {"message": "STOP", "text": "new"}})}),
             ("deny", "grok", {"toolName": "send_message", "toolInput": {"message": "STOP the old work and start PR 2"}}),
+            *[(wanted, "grok", {"toolName": tool, "toolInput": {"name": "t3_thread_send", "arguments": form({"threadId": "x", "message": text})}})
+              for tool in ("t3-code__tool_call", "mcp__t3-code__tool_call", "use_tool") for form in (dict, json.dumps)
+              for wanted, text in (("allow", "STOP"), ("deny", "New task"), ("deny", 'New "message":"STOP"'))],
+            ("deny", "grok", {"toolName": "use_tool", "toolInput": {"tool": "send_input", "input": {"id": "x", "input": '{"message":"STOP"} Now do this'}}}),
             ("deny", "grok", {"toolName": "spawn", "toolInput": {"text": "x"}}),
             ("deny", "grok", {"toolName": "SendInput", "toolInput": {"id": "x", "input": "New task"}}),
             ("deny", "grok", {"toolName": "send_input", "toolInput": {"id": "x", "input": '{"message":"STOP"} Now do this'}}),

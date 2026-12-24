@@ -116,6 +116,10 @@ func arguments(v any) (args map[string]any, bad bool) {
 	return args, args == nil && truthy(v)
 }
 
+func isWrapper(tool string) bool {
+	return endsWithTool(tool, "tool_call") || endsWithTool(tool, "use_tool")
+}
+
 func parseHookCall(raw []byte) (hookCall, error) {
 	var in any
 	if err := decodeLoose(raw, &in); err != nil {
@@ -141,7 +145,7 @@ func parseHookCall(raw []byte) (hookCall, error) {
 		call.Args, call.Bad = arguments(call.Args["Arguments"])
 	}
 	// T3 Code gives some agent tools a wrapper, tool_call, with the real tool inside. Grok may use use_tool.
-	for depth := 0; endsWithTool(call.Tool, "tool_call") || call.Tool == "use_tool"; depth++ {
+	for depth := 0; isWrapper(call.Tool); depth++ {
 		if depth == 3 {
 			return hookCall{}, errors.New("the hook input wraps a tool too often")
 		}
@@ -150,7 +154,7 @@ func parseHookCall(raw []byte) (hookCall, error) {
 		call.Tool = strOrEmpty(firstTruthy(inner, names...))
 		if truthy(m["toolName"]) { // Grok does not document which field names the tool, so any start counts.
 			for _, field := range names {
-				if name := strOrEmpty(inner[field]); looksLikeGrokStart(name) {
+				if name := strOrEmpty(inner[field]); looksLikeGrokStart(name) || isWrapper(name) {
 					call.Tool = name
 					break
 				}
@@ -773,7 +777,7 @@ func hookAnswer(harness string, d startDecision) obj {
 		if d.Note != "" {
 			return obj{{"decision", "allow"}, {"reason", d.Note}}
 		}
-	case "grok":
+	case "grok": // Its documentation names no field for a note on an allowed call, so the note is only in the log.
 		if !d.Allow {
 			return obj{{"decision", "deny"}, {"reason", refusal}}
 		}

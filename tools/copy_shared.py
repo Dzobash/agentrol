@@ -134,6 +134,8 @@ def merge_json(own: dict, shared: dict) -> dict:
 def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[bytes]) -> bytes:
     """The project's settings with the current quota check instead of an earlier version of it.
     Its other settings stay as they are."""
+    if name.endswith(".json") and has_bare_shell(json.loads(shared)):
+        raise Stop(f"this version of the master copy still has an unsafe entry in {name}. Fetch, and copy a newer version")
     if own is None:
         return shared
     try:
@@ -163,18 +165,18 @@ def merge_settings(name: str, shared: bytes, own: bytes | None, versions: list[b
     if CHECK_USE.search(json.dumps(hooks)):
         raise Stop(f"the project changed the entry of the quota check in {name}. Remove that entry first, and move the change to the master copy")
     if has_bare_shell(hooks):
-        raise Stop(f"{name} has a hook that is only a shell, without a script. Remove that hook first")
+        raise Stop(f"{name} has a hook whose command is only a shell. Remove it, or name its script in the command itself")
     return result
 
 
 def has_bare_shell(data) -> bool:
-    """A hook that is only a shell would run its input, such as the text of a task, as commands."""
+    """A hook whose command is only a shell. An agent tool that ignores the arguments next to it
+    would run the input of the hook, such as the text of a task, as commands."""
     if isinstance(data, list):
         return any(map(has_bare_shell, data))
     if not isinstance(data, dict):
         return False
-    shell = str(data.get("command", "")).strip().rsplit("/", 1)[-1] in ("sh", "bash", "dash", "zsh")
-    return (shell and not data.get("args")) or any(map(has_bare_shell, data.values()))
+    return str(data.get("command", "")).strip().rsplit("/", 1)[-1] in ("sh", "bash", "dash", "zsh") or any(map(has_bare_shell, data.values()))
 
 
 def files_below(folder: Path) -> list[Path]:

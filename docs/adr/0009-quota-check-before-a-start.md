@@ -24,8 +24,8 @@ down, so more text alone does not prevent it.
   copy stops. The project's other settings stay.
 - **A follow-up on a low subscription** goes to another subscription. Only if Claude, Codex, and
   both Antigravity pools cannot start either, a message that begins with `FOLLOW-UP:` goes
-  through. It is logged and shown. The small plans do not count here, because they may not lead or
-  review, and Mistral never reports quota.
+  through. It is logged, and shown where the agent tool has a field for that. The small plans do not
+  count here, because they may not lead or review, and Mistral never reports quota.
 - **A message with only the word `STOP` always goes through.** Anything else in it could be a new
   task, so then the normal rule counts. Running work is never touched.
 - **Missing data, or data older than 60 minutes, refuses the start.** Only one fixed tiny task in 10

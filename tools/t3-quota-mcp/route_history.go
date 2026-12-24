@@ -3,11 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,7 +36,8 @@ type routeEvent struct {
 	Reason   string    `json:"reason"`
 	Evidence string    `json:"authors,omitempty"`
 	Override bool      `json:"override,omitempty"`
-	Existing bool      `json:"existing,omitempty"`
+	Ticket   int       `json:"ticket,omitempty"`
+	Thread   string    `json:"thread,omitempty"`
 	Build    string    `json:"build"`
 	Policy   string    `json:"policy"`
 }
@@ -58,184 +62,152 @@ func writeEvents(events []routeEvent) error {
 	return errors.Join(err, f.Close())
 }
 
-func recentEvents(now time.Time) ([]routeEvent, error) {
-	file, err := os.Open(routeLog())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	var events []routeEvent
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		var e routeEvent
-		if json.Unmarshal(scanner.Bytes(), &e) != nil || e.Time.IsZero() || e.Time.After(now.Add(skew)) {
-			return nil, errors.New("invalid log or clock")
-		}
-		if now.Sub(e.Time) <= history {
-			events = append(events, e)
-		}
-	}
-	return events, scanner.Err()
-}
-
-type t3Run struct {
-	at                      time.Time
-	plan, model             string
-	active, agent, existing bool
-}
-
-// Count runs, not provider turns (a single task can make many turns). Only
-// project the metadata needed to distinguish new agent threads from owner work.
-func readRuns(now time.Time) ([]t3Run, error) {
-	db, err := openT3State()
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-	rows, err := db.Query(`WITH runs AS (
-		SELECT thread_id, requested_at, completed_at, provider_instance_id, provider,
-			row_number() OVER (PARTITION BY thread_id ORDER BY requested_at) AS turn
-		FROM orchestration_v2_projection_runs)
-		SELECT r.requested_at, r.completed_at IS NULL, r.turn > 1,
-			coalesce(r.provider_instance_id, r.provider, t.provider_instance_id, t.default_provider, ''),
-			coalesce(json_extract(t.payload_json, '$.modelSelection.model'), ''),
-			coalesce(json_extract(t.payload_json, '$.createdBy.kind'), json_extract(t.payload_json, '$.createdBy.type'),
-				json_extract(t.payload_json, '$.createdBy'), ''),
-			json_extract(t.payload_json, '$.parentThreadId') IS NOT NULL
-		FROM runs r JOIN orchestration_v2_projection_threads t USING(thread_id)
-		WHERE r.completed_at IS NULL OR r.requested_at >= ?
-		ORDER BY r.requested_at`, now.Add(-history).Format(time.DateOnly))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var runs []t3Run
-	for rows.Next() {
-		var r t3Run
-		var at, provider, creator string
-		var child bool
-		if err := rows.Scan(&at, &r.active, &r.existing, &provider, &r.model, &creator, &child); err != nil {
-			return nil, err
-		}
-		r.at, err = time.Parse(time.RFC3339Nano, at)
-		if err != nil {
-			epoch, ok := parseTimestamp(at)
-			if !ok {
-				return nil, errors.New("invalid run time")
-			}
-			r.at = time.UnixMilli(int64(epoch * 1000))
-		}
-		if r.at.After(now.Add(skew)) {
-			return nil, errors.New("check clock")
-		}
-		provider = normalizeProviderName(provider)
-		r.plan = targetName(provider, poolOf(provider, r.model))
-		creator = strings.ToLower(creator)
-		r.agent = !r.existing && creator != "owner" && creator != "user" &&
-			(child || creator == "agent" || creator == "mcp" || creator == "subagent")
-		runs = append(runs, r)
-	}
-	return runs, rows.Err()
-}
-
 type activity struct {
 	routeState
-	unseen map[string]int
-	events []routeEvent
+	events  []routeEvent
+	skipped int
+	count   map[string]int
+	last    string
+	active  bool
 }
 
-func (s *routeState) occupy(plan, seat string) {
-	s.running[plan]++
-	if seat != "" && plan == "mistral-vibe" {
-		s.opinions[seat] = true
-	}
-}
-
-func loadActivity(now time.Time, own string) (activity, error) {
-	events, err := recentEvents(now)
+// Count first runs per (thread, plan), and keep open runs only until a
+// subsequent completion in the same thread. Never compare timestamp strings.
+func loadActivity(now time.Time, own, thread string) (activity, error) {
+	a := activity{count: map[string]int{}}
+	a.own, a.started, a.running, a.opinions = own, map[string]int{}, map[string]int{}, map[string]bool{}
+	db, err := openT3State()
 	if err != nil {
-		return activity{}, errors.New("Check the route log and clock.")
+		return a, err
 	}
-	runs, err := readRuns(now)
+	defer db.Close()
+	rows, err := db.Query(`SELECT r.thread_id, r.requested_at, r.completed_at IS NULL,
+		lower(coalesce(r.status,'')), coalesce(nullif(r.provider_instance_id,''),nullif(r.provider,''),
+		nullif(t.provider_instance_id,''),t.default_provider,''),
+		coalesce(json_extract(r.payload_json,'$.modelSelection.model'),json_extract(t.payload_json,'$.modelSelection.model'),'')
+		FROM orchestration_v2_projection_runs r LEFT JOIN orchestration_v2_projection_threads t USING(thread_id)`)
 	if err != nil {
-		return activity{}, errors.New("Cannot count starts. Check the T3 database schema and clock.")
+		return a, err
 	}
-	return reconcile(now, events, runs, own), nil
+	defer rows.Close()
+	type run struct {
+		id, plan string
+		at       float64
+	}
+	first, finished := map[[2]string]float64{}, map[string]float64{}
+	var open []run
+	var latest float64
+	for rows.Next() {
+		var id, status, provider, model string
+		var raw any
+		var pending bool
+		if err := rows.Scan(&id, &raw, &pending, &status, &provider, &model); err != nil {
+			return a, err
+		}
+		at, ok := parseTimestamp(raw)
+		if !ok || at > float64(now.Add(skew).Unix()) {
+			return a, errors.New("invalid run time")
+		}
+		provider = normalizeProviderName(provider)
+		plan := targetName(provider, poolOf(provider, model))
+		key := [2]string{id, plan}
+		if first[key] == 0 || at < first[key] {
+			first[key] = at
+		}
+		if id == thread && at >= latest {
+			latest, a.last = at, plan
+		}
+		a.count[threadKey(id, plan)]++
+		if !pending || slices.Contains([]string{"completed", "failed", "cancelled", "canceled", "interrupted", "rolled_back", "stopped"}, status) {
+			finished[id] = max(finished[id], at)
+		} else if at > float64(now.Add(-24*time.Hour).Unix()) {
+			open = append(open, run{id, plan, at})
+		}
+	}
+	for pair, at := range first {
+		a.count[pair[1]]++
+		if at >= float64(now.Add(-history).UnixNano())/1e9 {
+			a.started[pair[1]]++
+		}
+	}
+	for _, r := range open {
+		if r.at >= finished[r.id] {
+			a.running[r.plan]++
+			a.active = a.active || r.id == thread
+		}
+	}
+	for plan := range policy.Limits {
+		if strings.HasPrefix(plan, "antigravity:") {
+			a.running[plan] += a.running["antigravity"]
+		}
+		if plan == own || strings.HasPrefix(plan, own+":") {
+			a.running[plan] = max(1, a.running[plan])
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return a, err
+	}
+	err = a.readLog(now)
+	return a, err
 }
 
-// T3 assigns IDs after the hook returns. Pair each approval once, in order,
-// with the next matching launch. Keep unmatched approvals as short bookings.
-func reconcile(now time.Time, events []routeEvent, runs []t3Run, own string) activity {
-	a := activity{events: events, unseen: map[string]int{}}
-	a.running, a.started, a.opinions = map[string]int{}, map[string]int{}, map[string]bool{}
-	type key struct {
-		plan, model string
-		existing    bool
+// A new thread has no ID yet. Reserve the next first run on its plan.
+// For a send, reserve the next run of that thread only, without logging its ID.
+func threadKey(id, plan string) string {
+	if id == "" {
+		return plan
 	}
-	pending := map[key][]routeEvent{}
-	for _, e := range events {
-		if e.Kind == "override" {
-			a.override = ""
-			if age := now.Sub(e.Time); age >= 0 && age < keyLife {
-				a.override = e.Used
-			}
-			continue
-		}
-		if !e.Allowed || e.Kind == "follow-up" || e.Kind == "message" {
-			continue
-		}
-		if e.Override {
-			a.override = ""
-		}
+	return fmt.Sprintf("%.12x", sha256.Sum256([]byte(id+"\x00"+plan)))
+}
+
+func (a *activity) book(e routeEvent) {
+	a.running[e.Used]++
+	if a.count[e.Thread] == 0 || e.Thread == e.Used {
 		a.started[e.Used]++
-		k := key{e.Used, e.Model, e.Existing}
-		pending[k] = append(pending[k], e)
 	}
-	for _, r := range runs {
-		k := key{r.plan, r.model, r.existing}
-		queue := pending[k]
-		for len(queue) > 0 && r.at.Sub(queue[0].Time) > reservation {
-			queue = queue[1:]
-		}
-		seat := ""
-		if (r.agent || r.existing) && len(queue) > 0 && !r.at.Before(queue[0].Time.Truncate(time.Millisecond)) {
-			seat, queue = queue[0].Seat, queue[1:]
-		} else if r.agent && now.Sub(r.at) <= history && policy.Limits[r.plan] > 0 {
-			a.started[r.plan]++
-			a.unseen[r.plan]++
-		}
-		pending[k] = queue
-		if r.active {
-			a.occupy(r.plan, seat)
-			if r.plan == "antigravity" {
-				for _, pool := range knownPools[r.plan] {
-					a.occupy(targetName(r.plan, pool), "")
-				}
-			}
-		}
+	a.count[e.Thread]++
+	if e.Seat != "" && e.Used == "mistral-vibe" {
+		a.opinions[e.Seat] = true
 	}
-	// The coordinator may be running outside T3. Account for it before
-	// adding reservations, which can never stand in for the caller.
-	a.own = own
-	if own != "" && a.running[own] == 0 {
-		a.occupy(own, "")
-	}
-	for k, queue := range pending {
-		for _, e := range queue {
-			if now.Sub(e.Time) < reservation {
-				a.occupy(k.plan, e.Seat)
-			}
-		}
-	}
-	return a
 }
 
-func (a activity) warning() string {
-	if len(a.unseen) == 0 {
-		return ""
+func (a *activity) readLog(now time.Time) error {
+	file, err := os.Open(routeLog())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	return fmt.Sprintf("Possible missed hook. Agent starts without matching route checks in 7 days by plan: %v. Check hook trust and version.", a.unseen)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	reader := bufio.NewReaderSize(file, 65536)
+	for {
+		line, long, err := reader.ReadLine()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		var e routeEvent
+		if long || json.Unmarshal(line, &e) != nil || e.Time.IsZero() || e.Time.After(now) {
+			for long {
+				_, long, _ = reader.ReadLine()
+			}
+			a.skipped++
+			continue
+		}
+		age := now.Sub(e.Time)
+		if age <= history {
+			a.events = append(a.events, e)
+		}
+		if e.Kind == "override" && age < keyLife {
+			a.override = e.Used
+		} else if e.Allowed && e.Override {
+			a.override = ""
+		}
+		if e.Allowed && age < reservation && e.Ticket > a.count[e.Thread] {
+			a.book(e)
+		}
+	}
 }

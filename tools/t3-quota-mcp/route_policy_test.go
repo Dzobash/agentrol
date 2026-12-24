@@ -12,7 +12,11 @@ import (
 
 func TestRouteGroupsAndBoundaryTies(t *testing.T) {
 	plan := func(pace, session pyFloat) targetState {
-		return targetState{state: "ok", target: DispatchTarget{WeeklyPace: &pace, SessionPercent: &session}}
+		q := targetState{state: "ok", target: DispatchTarget{WeeklyPace: &pace}}
+		if session != 0 {
+			q.target.SessionPercent = &session
+		}
+		return q
 	}
 	for _, tc := range []struct {
 		own, session, other, third pyFloat
@@ -21,10 +25,11 @@ func TestRouteGroupsAndBoundaryTies(t *testing.T) {
 		{20, 51, -15, -20, "claude"},
 		{21, 50, -15, -20, "claude"},
 		{21, 51, -15, -20, "codex"},
+		{21, 0, -15, -20, "codex"},
 		{-15, 50, -16, -16, "codex"},
 		{-40, 50, -25, -16, "claude"}, // both inside the band, row order
 		{-40, 50, -27, -16, gemini},
-		{0, 60, 10, 20, "claude"}, // the edge of the band counts
+		{0, 60, 6.1, 16.1, "claude"}, // the edge of the band counts
 	} {
 		s := routeState{own: "codex", quota: map[string]targetState{
 			"codex": plan(tc.own, tc.session), "claude": plan(tc.other, 80), gemini: plan(tc.third, 80),
@@ -58,6 +63,16 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 			t.Errorf("%s got %+v", line, c)
 		}
 	}
+	j, _ := parseJob("JOB: council-core; risk=high; authors=Anthropic; seat=opus")
+	if chooseRoute(j, s).Plan != "claude" {
+		t.Fatal("council advice refused")
+	}
+	old := policy.Overflow
+	defer func() { policy.Overflow = old }()
+	policy.Overflow = []string{"haiku", "glm", "deepseek", "large4"}
+	if c := chooseRoute(job{kind: "build"}, s); len(c.Routes) != 3 {
+		t.Errorf("all overflow routes: %+v", c)
+	}
 	delete(s.quota, "mistral-vibe")
 	if c := chooseRoute(job{kind: "build"}, s); c.Plan != "claude" {
 		t.Errorf("missing overflow: %+v", c)
@@ -67,7 +82,7 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 func TestRouteReviewEvidence(t *testing.T) {
 	for path, risk := range map[string]string{
 		"AGENTS.md": "high", ".agents/routing.md": "high", ".github/workflows/test.yml": "high",
-		"permissions.go": "high", ".agents/hooks/quota-start.sh": "critical", "tools/check.py": "critical",
+		".grok/a": "high", ".cursor/b": "high", "permissions.go": "high", ".agents/hooks/quota-start.sh": "critical", "tools/check.py": "critical",
 		"tools/t3-quota-mcp/main.go": "critical", "docs/file.md": "low",
 	} {
 		j := job{kind: "review", risk: "low", authors: []string{"Google"}}
@@ -76,41 +91,31 @@ func TestRouteReviewEvidence(t *testing.T) {
 			t.Errorf("%s got %+v", path, j)
 		}
 	}
-	j := job{kind: "review", risk: "critical", base: "aaaaaaa", head: "bbbbbbb"}
+	j := job{kind: "review", risk: "security", base: "aaaaaaa", head: "bbbbbbb"}
 	t.Chdir(t.TempDir())
-	if source, err := reviewEvidence(&j); err != nil || source != "stated only" || j.risk != "critical" {
+	applyEvidence(&j, "", "hooks/a")
+	if source, err := reviewEvidence(&j); err != nil || source != "stated only" || j.risk != "security" {
 		t.Errorf("unknown commits: %s %v", source, err)
 	}
 }
 
-func TestRouteBookingAndUnseen(t *testing.T) {
-	f := routeWorld(t, map[string]left{"codex": plenty})
+func TestRouteBooking(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": plenty})
+	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: new"), true, "JOB")
+	checkRoute(t, "claude", send("codex-thread", leadLine), false)
+	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs VALUES
+		('codex-thread',unixepoch()-90,NULL,'','codex','running',NULL),
+		('claude-thread',datetime('now','-8 days'),NULL,'claudeAgent','','running',NULL),
+		('codex-thread',unixepoch()*1000,NULL,'','codex','running',NULL)`)
 	now := time.Now().UTC()
-	execSQL(t, filepath.Join(f.t3Home, "userdata", "statev2.sqlite"),
-		`UPDATE orchestration_v2_projection_threads SET payload_json =
-			json_set(payload_json, '$.createdBy', 'agent') WHERE thread_id='codex-thread'`,
-		`UPDATE orchestration_v2_projection_threads SET payload_json =
-			json_set(payload_json, '$.createdBy', 'owner') WHERE thread_id='claude-thread'`,
-		`INSERT INTO orchestration_v2_projection_runs VALUES
-			('claude-thread', datetime('now','-2 minutes'), NULL, 'claudeAgent', 'claude'),
-			('codex-thread', datetime('now','-1 minute'), NULL, 'codex', 'codex')`).Close()
-	a, err := loadActivity(now, "claude")
-	if err != nil || a.unseen["codex"] != 1 || len(a.unseen) != 1 || a.running["claude"] != 1 || !strings.Contains(a.warning(), "missed") {
-		t.Fatalf("missed hook: %+v, %v", a, err)
+	for _, at := range []time.Time{now, now.Add(reservation)} {
+		a, err := loadActivity(at, "vibe", "codex-thread")
+		if err != nil || !a.active || a.running["codex"] != 1 || a.started["codex"] != 1 || a.running["claude"] != 0 || a.started["claude"] != 0 {
+			t.Fatalf("run count %+v %v", a, err)
+		}
 	}
 	checkRoute(t, "claude", send("codex-thread", "finished"), false)
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "mode": "queue", "message": "new"}), true)
-	e := routeEvent{Time: now.Add(-2 * time.Minute), Used: "codex", Model: "gpt-6.2-sol", Kind: "lead", Allowed: true}
-	if err := writeEvents([]routeEvent{e}); err != nil {
-		t.Fatal(err)
-	}
-	a, err = loadActivity(now, "claude")
-	if err != nil || len(a.unseen) != 0 || a.running["codex"] != 1 || a.started["codex"] != 1 {
-		t.Fatalf("double count: %+v, %v", a, err)
-	}
-	if a = reconcile(now.Add(reservation), []routeEvent{e}, nil, "claude"); a.running["codex"] != 0 {
-		t.Fatal("reservation did not expire")
-	}
 }
 
 func TestRouteOverrideIsSingleUseAndExpires(t *testing.T) {
@@ -122,7 +127,7 @@ func TestRouteOverrideIsSingleUseAndExpires(t *testing.T) {
 		t.Fatal("fixture grant failed")
 	}
 	for _, offset := range []time.Duration{-time.Second, keyLife} {
-		if reconcile(now.Add(offset), []routeEvent{grant}, nil, "codex").override != "" {
+		if a, err := loadActivity(now.Add(offset), "codex", ""); err != nil || a.override != "" {
 			t.Error("expired or future grant was accepted")
 		}
 	}
@@ -147,7 +152,13 @@ func TestRouteVersionsAndTimeout(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	if routeAnswer("claude", &out, time.Millisecond, nil) != 0 || !json.Valid(out.Bytes()) || !strings.Contains(out.String(), "timed out") {
+	if _, err := cacheFilePath(); err != nil {
+		t.Fatal(err)
+	}
+	if routeAnswer("claude", &out, time.Millisecond, nil) != 0 || !json.Valid(out.Bytes()) || !strings.Contains(out.String(), "timed out") || strings.Contains(out.String(), "allow") {
 		t.Fatal("hook must deny cleanly on timeout")
+	}
+	if _, err := os.Stat(routeLog()); !os.IsNotExist(err) {
+		t.Fatal("timeout wrote without lock")
 	}
 }

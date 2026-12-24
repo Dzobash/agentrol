@@ -358,6 +358,15 @@ def check_routes(text: str, policy: dict) -> list[str]:
         return re.findall(r"`([^`]+)`", cell)
 
     try:
+        rules = text.split("### Choosing a plan\n", 1)[1].split("### Councils", 1)[0]
+        limits = {plan: 1 if plan == "antigravity:claude-gpt" else 2 for plan in policy["limits"]}
+        expected = ("already runs two tasks", f"of {policy['minPace']} or higher",
+                    f"is {policy['minPace']} or higher", f"plans below {policy['minPace']}",
+                    f"above +{policy['ownPace']} and more than {policy['ownSession']}%",
+                    f"within {policy['band']} points", "an overflow route (" + ", ".join(
+                        f"`{name}`" for name in policy["overflow"]) + ")")
+        if limits != policy["limits"] or not all(phrase in rules.replace("−", "-") for phrase in expected):
+            return ["plan limits, pace or overflow differ from routing.md"]
         plans = {route: codes(plan)[0] for _, plan, routes in table("Plan") for route in codes(routes)}
         models = {}
         for name, provider, model, maker, option, efforts, trailer in table("Route"):

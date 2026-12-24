@@ -1,32 +1,31 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
 
 const routeTimeout = 8 * time.Second
 
-// Read local sources on every decision. The dispatch check can refresh the
-// probe cache before this, but neither a preview nor a hook starts vendor CLIs.
-func routeQuota(now time.Time) (map[string]targetState, error) {
-	var cache cacheState
-	data, err := os.ReadFile(filepath.Join(quotaDir(), "snapshots_v1.json"))
-	if err == nil {
-		if err := json.Unmarshal(data, &cache); err != nil {
+// Never launch a vendor CLI from route mode.
+func routeQuota(now time.Time, repair bool) (map[string]targetState, error) {
+	if repair {
+		unlock, err := lockFile(filepath.Join(quotaDir(), "snapshots_v1.lock"))
+		if err != nil {
 			return nil, err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		defer unlock()
 	}
-	if cache.Snapshots == nil {
-		cache.Snapshots = map[string]Snapshot{}
+	cache, err := readCache(filepath.Join(quotaDir(), "snapshots_v1.json"), repair)
+	if err != nil {
+		return nil, err
 	}
 	epoch := float64(now.Unix())
 	providers := []string{"claude", "codex", "antigravity", "cursor", "mistral-vibe"}
@@ -34,95 +33,77 @@ func routeQuota(now time.Time) (map[string]targetState, error) {
 	report := &Report{GeneratedAt: epochToISO(epoch), Providers: newProviderMap()}
 	for _, p := range providers {
 		snap := cache.Snapshots[p]
-		final := finalizeSnapshot(snap, epoch)
-		for _, w := range snap.Windows {
+		for i, w := range snap.Windows {
 			if w.ObservedEpoch != nil && *w.ObservedEpoch > epoch+skew.Seconds() {
-				for i := range final.Windows {
-					if windowPool(final.Windows[i]) == windowPool(w) {
-						final.Windows[i].age = nil
-					}
-				}
+				snap.Windows[i].ObservedEpoch = new(float64) // unknown age
 			}
 		}
-		report.Providers.Set(p, final)
+		report.Providers.Set(p, finalizeSnapshot(snap, epoch))
 	}
 	check := startChecker{collect: func([]string) (*Report, error) { return report, nil }}
 	return check.states(providers)
 }
 
-type threadInfo struct {
-	selection map[string]any
-	active    bool
-}
-
-func (t *threadInfo) lookup(id string) (string, string, error) {
+func threadTarget(id string) (map[string]any, string, string, error) {
 	db, err := openT3State()
 	if err != nil {
-		return "", "", err
+		return nil, "", "", err
 	}
 	defer db.Close()
-	var raw string
-	err = db.QueryRow(`SELECT json_extract(payload_json,'$.modelSelection'),
-		EXISTS(SELECT 1 FROM orchestration_v2_projection_runs WHERE thread_id=? AND completed_at IS NULL)
-		FROM orchestration_v2_projection_threads WHERE thread_id=?`, id, id).Scan(&raw, &t.active)
-	if err != nil {
-		return "", "", errors.New("unknown thread")
+	var inst, def, raw any
+	err = db.QueryRow(`SELECT provider_instance_id, default_provider, json_extract(payload_json,'$.modelSelection')
+		FROM orchestration_v2_projection_threads WHERE thread_id=?`, id).Scan(&inst, &def, &raw)
+	sel := looseMap(raw)
+	provider, model := providerAndModel(sel, sel["providerInstanceId"], inst, def)
+	if sel != nil && !truthy(sel["instanceId"]) {
+		sel["instanceId"] = orTruthy(sel["providerInstanceId"], inst, def)
 	}
-	t.selection = looseMap(raw)
-	p, model := providerAndModel(t.selection, t.selection["providerInstanceId"])
-	return p, model, nil
+	return sel, provider, poolOf(provider, model), err
 }
 
-func matchSelection(sel map[string]any, r routeOption) bool {
-	provider := strOrEmpty(firstTruthy(sel, "providerInstanceId", "instanceId"))
-	if provider != r.Provider || sel["model"] != r.Model {
-		return false
-	}
-	for _, k := range []string{"providerInstanceId", "instanceId"} {
-		if sel[k] != nil && sel[k] != provider {
-			return false
-		}
-	}
+func selection(sel map[string]any) (routeModel, string) {
 	opts, ok := asMap(sel["options"])
-	if !ok || opts[r.Option] != r.Effort {
-		return false
-	}
-	for _, model := range policy.Models {
-		if model.Option != r.Option && opts[model.Option] != nil {
-			return false
+	if !ok {
+		opts = map[string]any{}
+		for _, raw := range asList(sel["options"]) {
+			item := looseMap(raw)
+			id := strOrEmpty(item["id"])
+			if id == "" || opts[id] != nil {
+				return routeModel{}, ""
+			}
+			opts[id] = item["value"]
 		}
 	}
-	return true
+	provider := firstTruthy(sel, "instanceId", "providerInstanceId")
+	for _, m := range policy.Models {
+		effort := strOrEmpty(opts[m.Option])
+		if m.Provider == provider && m.Model == sel["model"] && slices.Contains(m.Efforts, effort) {
+			for _, other := range policy.Models {
+				if other.Option != m.Option && opts[other.Option] != nil {
+					return routeModel{}, ""
+				}
+			}
+			if sel["providerInstanceId"] == nil || sel["providerInstanceId"] == provider {
+				return m, effort
+			}
+		}
+	}
+	return routeModel{}, ""
 }
 
-func (s routeState) message(w workStart, active bool, e *routeEvent) {
-	e.Kind = "message"
-	if followUpLine.MatchString(w.Text) {
-		e.Kind = "follow-up"
-	} else if !active {
-		e.Reason = "Idle thread. Use FOLLOW-UP: <existing task> for a report or continuation. " + jobHelp()
-		return
+func refreshHint(plan string) string {
+	if plan == "claude" {
+		return "missing or old data. Open Usage -> Limits in T3 Code, then check again"
 	}
-	low := s.quota[e.Used].state == "low"
-	if w.Provider == "antigravity" && w.Pool == "" {
-		for _, pool := range knownPools[w.Provider] {
-			low = low || s.quota[targetName(w.Provider, pool)].state == "low"
-		}
-	}
-	if low {
-		open := false
-		for _, plan := range takeoverTargets {
-			open = open || s.quota[plan].state == "ok"
-		}
-		if open || e.Kind != "follow-up" {
-			e.Reason = "Too little quota. Use another eligible plan or wait."
-			return
-		}
-	}
-	e.Allowed, e.Reason = true, "Existing work. No new route."
+	m := policy.Models[policy.Refresh[plan]]
+	return "missing or old data. Send " + m.Model + " exactly " + refreshText + " Once per 10 minutes, then check again"
 }
 
-func (s *routeState) decideStart(w workStart, thread threadInfo, tool string, j job, e *routeEvent) {
+func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *routeEvent) {
+	j, _ := parseJob(w.Text)
+	if j.kind != "" {
+		e.Kind, e.Risk = j.kind, j.risk
+	}
 	if w.Problem != "" || w.Provider == "" {
 		e.Reason = "Unknown target or invalid call. " + jobHelp()
 		if w.Problem == otherMachine {
@@ -130,17 +111,61 @@ func (s *routeState) decideStart(w workStart, thread threadInfo, tool string, j 
 		}
 		return
 	}
-	if w.Message && !strings.HasPrefix(w.Text, "JOB:") && tool != "followup_task" && tool != "t3_queue" {
-		s.message(w, thread.active || ownMessageTools[tool], e)
+	plan := targetName(w.Provider, w.Pool)
+	e.Used = plan
+	q := a.quota[plan].state
+	if plan == "antigravity" {
+		for _, pool := range knownPools[plan] {
+			if a.quota[targetName(plan, pool)].state == "low" {
+				q = "low"
+			}
+		}
+	}
+	m, effort := selection(w.Selection)
+	native := ownMessageTools[tool]
+	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
+	switch {
+	case tool == "t3_thread_configure":
+		e.Kind, e.Allowed, e.Reason = "configure", m.Plan == plan && q != "low", "Model changes require a listed model, effort and unblocked plan."
+		return
+	case tool == "Agent" && e.Tool == "claude" && call.Args["subagent_type"] == "web-fetch":
+		e.Kind, e.Allowed, e.Reason = "web-fetch", q == "ok", "Page reader requires fresh quota."
+		if q == "unknown" {
+			e.Reason = refreshHint(plan)
+		}
+		return
+	case native || promote || w.Message && !strings.HasPrefix(w.Text, "JOB:"):
+		e.Kind, e.Reason = "message", "Existing work."
+		active := a.active && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
+		follow := followUpLine.MatchString(w.Text)
+		if !native && !promote && (a.last != plan || !active && !follow) {
+			e.Reason = "Use JOB for new or switched threads. For existing work on the same plan use FOLLOW-UP: <task>."
+			return
+		}
+		open := slices.ContainsFunc(takeoverTargets, func(p string) bool { return a.quota[p].state == "ok" })
+		e.Allowed = q != "low" || follow && !open
+		if !e.Allowed {
+			e.Reason = "Too little quota. Use another eligible plan or wait."
+		}
+		return
+	case ownStartTools[tool] || tool == "RemoteTrigger":
+		e.Reason = "Use delegate_task with an explicit target. " + jobHelp()
+		return
+	case call.Args["role"] == "review" || truthy(call.Args["reviewPullRequest"]):
+		if !j.review() {
+			e.Reason = "Provide a message with a review JOB and authors. " + jobHelp()
+			return
+		}
+	case w.Text == refreshText && !w.Several && !w.Extra && thread == "" && !w.Message:
+		e.Kind, e.Reason = "refresh", plan+" "+refreshHint(plan)
+		if q == "unknown" && m.Plan == plan && m.Model == policy.Models[policy.Refresh[plan]].Model && !a.full(plan, j) {
+			_, e.Allowed = bookRefresh(plan, func() float64 { return float64(time.Now().Unix()) })
+			e.Thread, e.Ticket = plan, a.count[plan]+1
+		}
 		return
 	}
 	if j.kind == "" {
 		e.Reason = jobHelp()
-		return
-	}
-	if tool != "delegate_task" && tool != "create_threads" && tool != "t3_thread_launch" &&
-		tool != "t3_thread_send" && tool != "t3_thread_send_attachments" {
-		e.Reason = "Cannot verify the model, effort or number of starts. Use delegate_task with an explicit target."
 		return
 	}
 	var err error
@@ -150,29 +175,20 @@ func (s *routeState) decideStart(w workStart, thread threadInfo, tool string, j 
 		return
 	}
 	e.Risk = j.risk
-	if thread.selection != nil {
-		w.Selection, e.Existing = thread.selection, true
-	}
-	c := chooseRoute(j, *s)
-	e.Chosen, e.Reason = c.Plan, c.refusal()
-	for _, r := range c.Routes {
-		if e.Used == c.Plan && matchSelection(w.Selection, r) {
-			e.Model, e.Allowed, e.Reason, e.Override = r.Model, true, c.Reason, c.UsedKey
-			if j.kind == "opinion" {
-				e.Seat = j.seat
-			}
-			s.occupy(c.Plan, e.Seat)
-			s.started[c.Plan]++
-			if c.UsedKey {
-				s.override = ""
-			}
-			return
+	c := chooseRoute(j, a.routeState)
+	e.Chosen, e.Reason = c.Plan, c.refusal(tool)
+	if c.Plan == plan && slices.Contains(c.Routes, routeOption{m.Provider, m.Model, m.Option, effort}) {
+		e.Model, e.Allowed, e.Reason, e.Override = m.Model, true, c.Reason, c.UsedKey
+		if j.kind == "opinion" {
+			e.Seat = j.seat
+		}
+		e.Thread = threadKey(thread, plan)
+		e.Ticket = a.count[e.Thread] + 1
+		a.book(*e)
+		if c.UsedKey {
+			a.override = ""
 		}
 	}
-}
-
-func denyRoute(why string) startDecision {
-	return startDecision{Kind: "start", Target: "unknown", Reason: why}
 }
 
 func routeLock() (func(), error) {
@@ -191,17 +207,26 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	if !known {
 		harness = "unknown"
 	}
-	// Classify without I/O. STOP must work even when SQLite or the log is stuck.
-	var threadID string
+	tool := shortToolName(call.Tool)
+	if harness == "grok" {
+		tool = grokTool(call.Tool)
+	}
+	// Defer the lookup until after STOP and the lock.
+	var thread, invalid string
 	check := startChecker{thread: func(id string) (string, string, error) {
-		threadID = id
+		thread = id
 		return "", "", nil
-	}, scheduled: func(string) (string, string, error) {
-		return "", "", errors.New("no verifiable scheduled job")
 	}}
-	var starts []workStart
+	starts := []workStart{{Problem: "invalid input"}}
 	if known && err == nil && json.Valid(raw) {
-		starts = check.startsOf(call, harness)
+		switch {
+		case tool == "schedule_task" || tool == "run_scheduled_task_now":
+			invalid = "Scheduled starts are unsupported in route mode. Ask the owner."
+		case tool == "t3_thread_launch" && truthy(call.Args["reviewPullRequest"]) && !truthy(call.Args["message"]):
+			invalid = "Provide a message with a review JOB and authors."
+		default:
+			starts = check.startsOf(call, harness)
+		}
 		if len(starts) == 0 {
 			return startDecision{Allow: true}
 		}
@@ -209,64 +234,42 @@ func checkRoutes(harness string, raw []byte) startDecision {
 			return startDecision{Allow: true, Kind: "stop"}
 		}
 	}
-	if len(starts) == 0 {
-		starts = []workStart{{Problem: "invalid input"}}
-	}
 	unlock, err := routeLock()
 	if err != nil {
-		return denyRoute("Cannot lock the start log.")
+		return startDecision{Target: "unknown", Reason: "Cannot lock the start log."}
 	}
 	defer unlock()
-	var thread threadInfo
-	if threadID != "" {
-		check.thread = thread.lookup
-		starts = check.startsOf(call, harness)
+	if thread != "" && starts[0].Problem == "" {
+		w := &starts[0]
+		w.Selection, w.Provider, w.Pool, err = threadTarget(thread)
+		if err != nil {
+			invalid = "Cannot find that thread."
+		}
 	}
 	now := time.Now().UTC()
-	own := targetName(provider, poolOf(provider, call.Model))
-	a, loadErr := loadActivity(now, own)
-	a.quota, err = routeQuota(now)
-	tool := shortToolName(call.Tool)
-	if harness == "grok" {
-		tool = grokTool(call.Tool)
-	}
-	// These delivery modes can start another turn even on a busy thread.
-	if call.Args["mode"] == "queue" || call.Args["mode"] == "restart" || truthy(call.Args["outputSchema"]) {
-		thread.active = false
-	}
-	review := tool == "delegate_task" && call.Args["role"] == "review" ||
-		tool == "t3_thread_launch" && truthy(call.Args["reviewPullRequest"])
+	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread)
+	a.quota, err = routeQuota(now, true)
 	result := startDecision{Allow: true}
-	var events []routeEvent
-	for _, w := range starts {
-		e := routeEvent{Time: now, Tool: harness, Kind: "invalid", Risk: "unknown"}
-		j, parseErr := parseJob(w.Text)
-		if parseErr == nil {
-			e.Kind, e.Risk = j.kind, j.risk
-		}
-		e.Used = targetName(w.Provider, w.Pool)
-		if policy.Limits[e.Used] == 0 {
-			e.Used = "unknown"
-		}
+	events := make([]routeEvent, len(starts))
+	for i, w := range starts {
+		e := &events[i]
+		e.Tool, e.Kind, e.Risk = harness, "invalid", "unknown"
+		w.Several = len(starts) > 1
 		switch {
 		case !result.Allow:
 			e.Reason = "Earlier start refused in this call."
+		case invalid != "":
+			e.Reason = invalid
 		case loadErr != nil:
-			e.Reason = loadErr.Error()
+			e.Reason = "Check the T3 database schema, log and clock."
 		case err != nil:
 			e.Reason = "Cannot read quota data."
-		case review && !j.review():
-			e.Reason = "A review needs a review kind and authors. " + jobHelp()
 		default:
-			a.decideStart(w, thread, tool, j, &e)
+			a.decide(w, call, tool, thread, e)
 		}
 		if !e.Allowed && result.Allow {
-			result = denyRoute(e.Reason)
-			if e.Used != "" {
-				result.Target = e.Used
-			}
+			result = startDecision{Target: cmp.Or(e.Used, "unknown"), Reason: e.Reason}
 		}
-		events = append(events, e)
 	}
 	for i := range events {
 		if !result.Allow && events[i].Allowed {
@@ -276,7 +279,7 @@ func checkRoutes(harness string, raw []byte) startDecision {
 		events[i].Time = time.Now().UTC()
 	}
 	if writeEvents(events) != nil {
-		return denyRoute("Cannot record the start decision.")
+		return startDecision{Target: "unknown", Reason: "Cannot record the start decision."}
 	}
 	return result
 }
@@ -286,11 +289,10 @@ func checkRoutes(harness string, raw []byte) startDecision {
 func runRouteCheck(harness string, in io.Reader, out io.Writer, timeout time.Duration) int {
 	done := make(chan startDecision, 1)
 	go func() {
-		result := denyRoute("Route check failed.")
+		result := startDecision{Target: "unknown", Reason: "Route check failed."}
 		defer func() {
 			if recover() != nil {
-				result = denyRoute("Route check failed.")
-				logFailure(harness, result)
+				result = startDecision{Target: "unknown", Reason: "Route check failed."}
 			}
 			done <- result
 		}()
@@ -303,31 +305,17 @@ func runRouteCheck(harness string, in io.Reader, out io.Writer, timeout time.Dur
 	return routeAnswer(harness, out, timeout, done)
 }
 
-// Best effort only. A timeout can itself be caused by an unavailable log.
-func logFailure(harness string, d startDecision) {
-	if hookHarnesses[harness] == "" {
-		harness = "unknown"
-	}
-	_ = writeEvents([]routeEvent{{Time: time.Now().UTC(), Tool: harness, Kind: "invalid", Risk: "unknown", Reason: d.Reason}})
-}
-
 func routeAnswer(harness string, out io.Writer, timeout time.Duration, done <-chan startDecision) int {
 	var d startDecision
 	select {
 	case d = <-done:
 	case <-time.After(timeout):
-		d = denyRoute("Route check timed out. Ask the owner.")
-		logged := make(chan struct{})
-		go func() {
-			logFailure(harness, d)
-			close(logged)
-		}()
-		select {
-		case <-logged:
-		case <-time.After(100 * time.Millisecond):
-		}
+		d = startDecision{Target: "unknown", Reason: "Route check timed out. Ask the owner."}
 	}
-	answer, _ := marshalNoEscape(hookAnswer(harness, d))
+	answer, err := marshalNoEscape(hookAnswer(harness, d))
+	if err != nil || len(answer) == 0 {
+		return 1
+	}
 	fmt.Fprintf(out, "%s\n", answer)
 	return 0
 }

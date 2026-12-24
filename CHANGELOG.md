@@ -7,7 +7,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 ### Added
 
 - Optional job routing in `t3-quota-mcp` with a read-only preview, locked start
-  bookings, build checks and local diagnostics. The shared hook keeps its current
+  bookings, seven-day thread counts, stale-data recovery and local diagnostics. The shared hook keeps its current
   behaviour ([proposed ADR 0011](docs/adr/0011-the-program-chooses-the-route.md)).
 
 - Shared agent rules (`AGENTS.md`) and model routing (`.agents/routing.md`), based on

@@ -4,90 +4,41 @@ Status: Proposed
 
 ## Context
 
-Coordinators repeatedly picked their own subscription, fixed a reviewer too early, or
-assigned long work to a small pool. A quota check alone let those starts through.
-An old reading also blocked a finished report. The owner asked for one program that
-can explain and enforce a choice. The shared hook still uses [ADR 0009](0009-quota-check-before-a-start.md).
+Coordinators picked their own subscription, fixed a reviewer too early, or assigned long jobs to a small pool.
+An old reading blocked a finished report. The shared hook still follows [ADR 0009](0009-quota-check-before-a-start.md).
 
 ## Decision
 
-Proposed for confirmation before enabling the check in this project:
+The owner asked for an enforceable choice. The following details are proposed for confirmation.
 
-- Embed [one policy](../../tools/t3-quota-mcp/routes.json) in the program.
-  Compare its models, jobs and council seats with the [shared tables](../../.agents/routing.md)
-  in `make check`. The one deliberate difference removes `hosted-opus@high` from
-  standard leads. The pool is too small for long jobs. Its one slot remains available
-  as a low or normal risk substitute for a missing Opus core seat.
-- A [JOB line](../../tools/t3-quota-mcp/README.md#opt-in-routing) describes the work.
-  Use the same function for a preview and a fresh decision at launch. Any listed
-  model and effort on the winning plan can run. Choose anew for each review.
-  Require a different maker, even for retries. Promote risky leads and main reviews
-  to the hard rows. Refuse other high-risk work outside the review and lead rows.
-  A council asks for each named seat separately. Its seat determines the route.
-- Use seven rolling days of agent starts across this computer. The week matches
-  a quota window, survives a coordinator restart and counts competing projects.
-  This differs from counting tasks assigned by one coordinator. Count approved
-  starts, plus first runs of agent-created threads without a matching approval.
-  Owner threads contribute to running load only. Count at least one running caller.
-  A plan gets two slots, the small Claude and GPT pool gets one. A third Vibe
-  opinion seat requires two identifiable opinion seats and no other work there.
-- Under a Unix file lock, check and book each member of a batch in order.
-  Refuse route enforcement on systems with only an in-process lock. A refusal
-  cancels the batch. Keep each booking for three minutes or until a corresponding
-  run appears. T3 assigns IDs later. Pair by plan, model, new or existing thread
-  and time in order, once per approval. A launch that fails after approval still
-  counts in rotation. A clock more than a minute ahead makes readings suspect.
-- A plain `STOP` goes through. A running thread can receive a report. An idle
-  thread, a queued turn or a restart needs a checked JOB or a logged
-  `FOLLOW-UP: <existing task>`. A new context needs a JOB. Old or missing quota
-  alone never blocks a message. The low-quota exception in ADR 0009 still requires
-  a follow-up and no free takeover plan. Someone can disguise work as steering
-  or a follow-up. The prefix records a claim and grants no model switch.
-- Give native helpers no exception. The hook cannot reliably verify their
-  inherited model, effort, number or read-only scope. Even small helpers must
-  use an explicit T3 target. Opaque workflows and scheduled starts without a
-  checkable job and target wait for a supported path.
-- Let the owner choose one otherwise eligible plan for 15 minutes. A new grant
-  replaces the previous one. Only an approved start consumes it. Keep the limits,
-  capacity, maker, scope, model and risk checks. Agents must never grant it.
-  A shell running as the same user can do so. The grant and use are logged,
-  and that log cannot establish who typed the command.
+- Compare [one embedded policy](../../tools/t3-quota-mcp/routes.json) with the [shared rules](../../.agents/routing.md).
+  Omit `hosted-opus@high` for leads because its single slot is too small for long jobs. Keep its low and normal risk council substitution.
+- Preview a [JOB](../../tools/t3-quota-mcp/README.md#opt-in-routing) using declared makers. Choose again at each start.
+  The hook adds known makers from commit trailers and raises risk for sensitive paths when both commits exist.
+  Main reviews and second opinions exclude authors' makers. A council seat from an author's maker can advise but cannot approve.
+- Count each thread once per plan, including owner threads, if its first run there began within seven days.
+  This matches a quota week and survives coordinator changes. It includes other projects and gives repeat rounds no extra weight.
+  Count open runs until completion, terminal status, a later finished run in that thread, or 24 hours to bound abandoned records.
+  Count at least one caller. An unknown Antigravity caller pool makes both pools own plans.
+- Book each batch member under a Unix lock. A refusal cancels the batch. Until T3 shows the next thread on the plan
+  or the next run of a known thread, hold the slot for up to three minutes. Store a digest for known threads.
+  Only identifiable Vibe opinion bookings qualify for a third slot.
+- Allow reports to active threads. Idle continuations need `FOLLOW-UP:` and previous work on the same plan.
+  Require a JOB for new work. Keep the low-quota rule and unconditional plain STOP. A prefix cannot prove intent.
+- Allow Claude's `web-fetch` page reader under the quota gate. Refuse other native starts because their effective targets cannot be verified.
+  Treat native messages as ordinary messages, assuming no sleeping native worker. A worker created elsewhere could still wake.
+- An owner grant replaces the previous grant and changes only the preference for one eligible start within 15 minutes.
+  Agents must never grant it. Anyone with the same shell access could do so. The log shows grants and uses, without proving identity.
 
 ## Other options
 
-- Keep rotation in each coordinator. This costs no storage but loses the count
-  on restart and cannot serialize competing starts. Removing the optional flag
-  restores the present behaviour.
-- Require an exact launch ID from T3 before booking. This would improve matching
-  but needs a change across tools. The history reader can use such IDs later
-  without changing the JOB line.
-- Allow a native helper by its description. This costs less for small questions
-  but also lets a full review use the caller's plan. Revisit when a tool supplies
-  verifiable restrictions.
+Counting assignments per coordinator loses state on restart. Matching approvals to runs by time produced double counts and false alarms.
+Exact launch IDs would improve attribution but need T3 support. The history reader could adopt them without changing the JOB line.
 
 ## Consequences
 
-- No changes to hook entries or project settings in this step. Replay mistakes
-  with synthetic data, then test each tool with owner approval before switching
-  on routing here. Confirm the live model options, caller pool, run completion
-  and creator fields. A schema check alone cannot verify the values in JSON.
-- Treat unmatched first runs as a warning. A missing hook, a legacy project,
-  late launches, model changes and simultaneous identical jobs can all affect
-  matching. Work done inside a thread, native launches outside the hook and
-  new tasks hidden in messages cannot reliably be detected. Logging is local,
-  append-only by convention, and fails closed on a broken log. A hung or
-  unwritable log can also prevent recording a refusal.
-- For reviews, combine declared makers with known trailer addresses in the
-  commit range. Check changed names including both sides of renames. Raise
-  risk for rules, permissions and CI, and to critical for hooks, quota and
-  scanner paths. Paths are a conservative hint. Missing commits or unrecognised
-  trailers leave only the stated makers. Never log text, paths or commit IDs.
-  Public access and owner approval remain declarations the agent must verify.
-- Claude logs supply token counts. Only T3's usage-limit cache supplies Claude
-  quota windows. A tiny task does not request that cache update. Keep direct
-  requests disabled. Test opening Usage → Limits in T3 and checking the reading
-  age again. Until a fresh reading appears, use another eligible plan. The
-  optional mode has no free-standing refresh task exception.
-- Compare executable fingerprints at each MCP tool answer. A mismatch warrants
-  checking both copies and restarting T3 Code, even if file dates were preserved.
-  A server predating this feature cannot report its own replacement.
+- A concurrent unrelated first run can release a booking early. Drop the missed-hook alarm until reliable launch IDs exist.
+  The log skips damaged entries, which can lose bookings. A timeout refuses without an unlocked write.
+- Claude logs supply token counts only. A tiny task cannot force T3 to update quota. Keep direct requests disabled.
+  Test Usage → Limits, thread model options, run status, and each hook with owner approval before enabling routing here.
+- Compare executable fingerprints with `doctor` and `choose_route`. Align mismatched builds and restart T3 Code.

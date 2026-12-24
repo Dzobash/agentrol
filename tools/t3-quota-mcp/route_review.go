@@ -36,6 +36,9 @@ func reviewEvidence(j *job) (string, error) {
 			return "stated only", nil
 		}
 	}
+	if _, err := git("merge-base", "--is-ancestor", j.base, j.head); err != nil {
+		return "", errors.New("Use a base that is an ancestor of head.")
+	}
 	trailers, err := git("log", "--no-show-signature", "--format=%(trailers:key=Co-Authored-By,valueonly,unfold)", j.base+".."+j.head, "--")
 	if err != nil {
 		return "", failed
@@ -59,6 +62,9 @@ func applyEvidence(j *job, trailers, paths string) string {
 			}
 		}
 	}
+	if j.risk == "security" {
+		return source
+	}
 	for path := range strings.SplitSeq(strings.ToLower(paths), "\x00") {
 		name := filepath.Base(path)
 		switch {
@@ -68,6 +74,7 @@ func applyEvidence(j *job, trailers, paths string) string {
 			return source
 		case name == "agents.md", name == "claude.md", strings.HasPrefix(path, ".agents/"),
 			strings.HasPrefix(path, ".claude/"), strings.HasPrefix(path, ".codex/"), strings.HasPrefix(path, ".vibe/"),
+			strings.HasPrefix(path, ".grok/"), strings.HasPrefix(path, ".cursor/"),
 			strings.HasPrefix(path, ".github/"), strings.HasPrefix(path, "ci/"), strings.Contains(path, "permission"),
 			strings.Contains(path, "settings.json"), strings.Contains(path, "config.toml"), strings.Contains(path, "gitlab-ci"):
 			if j.risk == "low" || j.risk == "normal" {

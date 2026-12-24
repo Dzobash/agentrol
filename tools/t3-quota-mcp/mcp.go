@@ -243,11 +243,6 @@ func toolText(id any, v any, isError bool) obj {
 }
 
 func toolTextFmt(id any, v any, isError, compact bool) obj {
-	// Clients often display only content.text. Keep the existing top-level keys.
-	if raw, err := marshalNoEscape(v); err == nil && len(raw) > 2 && raw[0] == '{' {
-		meta, _ := marshalNoEscape(health())
-		v = json.RawMessage(append(append(append(raw[:len(raw)-1], `,"route_health":`...), meta...), '}'))
-	}
 	text, err := marshalOutput(v, compact)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "t3-quota-mcp: encode output: %v\n", err)
@@ -334,6 +329,7 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 		switch name {
 		case "choose_route":
 			c := previewRoute(args)
+			c.Health = health()
 			return toolText(req.ID, c, c.Plan == "")
 		case "get_provider_quotas":
 			report, err := collectQuotas(providers, allowProbe, nil)

@@ -413,40 +413,10 @@ func collectQuotasWithin(providers []string, allowLiveProbe bool, nowOverride *f
 	}
 	defer unlock()
 
-	state := cacheState{}
-	data, err := os.ReadFile(cpath)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		// Missing cache file is normal; start fresh.
-	case err != nil:
-		return nil, fmt.Errorf("cache read: %w", err)
-	default:
-		trimmed := bytes.TrimSpace(data)
-		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-			err = errors.New("empty or null cache")
-		} else {
-			err = json.Unmarshal(data, &state)
-		}
-		if err != nil {
-			// Move the broken cache aside (replacing any older backup) so the
-			// next call can start fresh instead of failing forever.
-			backup := cpath + ".corrupt"
-			if rerr := os.Rename(cpath, backup); rerr != nil {
-				return nil, fmt.Errorf("cache backup: %w", rerr)
-			}
-			return nil, fmt.Errorf("cache corrupt (moved to %s): %w", backup, err)
-		}
+	state, err := readCache(cpath, true)
+	if err != nil {
+		return nil, err
 	}
-	if state.Snapshots == nil {
-		state.Snapshots = map[string]Snapshot{}
-	}
-	if state.Backoffs == nil {
-		state.Backoffs = map[string]float64{}
-	}
-	if state.ProbeTimes == nil {
-		state.ProbeTimes = map[string]float64{}
-	}
-
 	var needsRefresh []string
 	for _, p := range requested {
 		snap, ok := state.Snapshots[p]
@@ -477,6 +447,41 @@ func collectQuotasWithin(providers []string, allowLiveProbe bool, nowOverride *f
 		GeneratedAt:   epochToISO(now),
 		Providers:     out,
 	}, nil
+}
+
+func readCache(cpath string, repair bool) (cacheState, error) {
+	var state cacheState
+	data, err := os.ReadFile(cpath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return state, fmt.Errorf("cache read: %w", err)
+	}
+	if err == nil {
+		if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+			err = errors.New("null cache")
+		} else {
+			err = json.Unmarshal(data, &state)
+		}
+		if err != nil && repair {
+			backup := cpath + ".corrupt"
+			if rerr := os.Rename(cpath, backup); rerr != nil {
+				return state, fmt.Errorf("cache backup: %w", rerr)
+			}
+			return state, fmt.Errorf("cache corrupt (moved to %s): %w", backup, err)
+		}
+		if err != nil {
+			return state, err
+		}
+	}
+	if state.Snapshots == nil {
+		state.Snapshots = map[string]Snapshot{}
+	}
+	if state.Backoffs == nil {
+		state.Backoffs = map[string]float64{}
+	}
+	if state.ProbeTimes == nil {
+		state.ProbeTimes = map[string]float64{}
+	}
+	return state, nil
 }
 
 func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe bool, now float64, countTokens bool) {

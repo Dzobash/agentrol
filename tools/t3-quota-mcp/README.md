@@ -100,7 +100,7 @@ It never says anything about running tasks. A task started above the threshold i
 | Window missing | counts as full (the pool hasn't been used since its reset) |
 | Window reset time already passed | counts as full (the window has started over) |
 | Antigravity | gated per pool: `antigravity:gemini` and `antigravity:claude-gpt` |
-| No quota data at all (Mistral Vibe, OpenCode) | listed under `can_start_unknown_quota` (Antigravity: once per pool). Only Mistral Vibe may start like this. The others first need the tiny refresh task of the start check |
+| No quota data at all (Mistral Vibe, OpenCode) | listed under `can_start_unknown_quota` (Antigravity: once per pool). Only Mistral Vibe may start like this. For Claude open Usage → Limits. For other stale plans see the refresh rule below |
 | T3 Code usage-limit lockout | whole provider blocked until the lockout ends |
 
 The numbers are trusted as shown, without a margin for old data. `stale_data` lists providers with at least one
@@ -136,23 +136,13 @@ sure that a target gets only one refresh task in 10 minutes. See
 
 ### Opt-in routing
 
-Route enforcement requires Unix file locking. The shared script does not use
-this mode yet. Without `--route` the existing
-quota check still applies. [Proposed ADR 0011](../../docs/adr/0011-the-program-chooses-the-route.md)
-explains the choices and limits.
+The shared hook still uses the original quota gate. `--start-check TOOL --route` opts into
+[ADR 0011](../../docs/adr/0011-the-program-chooses-the-route.md) on Unix. The hook has an eight-second deadline.
 
-1. Preview with `choose_route`. Pass the caller's exact quota target and the
-   first line of the task. This reads local data and books nothing.
-
-   ```json
-   {"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}
-   ```
-
-2. Put that JOB line first in the actual brief. It is metadata for the check.
-   The child follows the brief below it. Use a returned `providerInstanceId`,
-   `model` and `options` with the given option name and effort, for example
-   `"options":{"effort":"high"}`. For `modelSelection` use `instanceId`.
-   The hook checks again. A refusal names the current choice if one is free.
+Preview with `choose_route` using `{"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}`.
+Put the same JOB line first in the task. Use a returned `providerInstanceId` (`instanceId` in `modelSelection`),
+`model` and `options` with the given key and effort. The preview books nothing and uses stated authors.
+The hook checks again, including available commits in the current repository.
 
 ```text
 JOB: <kind>; risk=<low|normal|high|critical|security>
@@ -161,39 +151,21 @@ JOB: review; risk=high; authors=Anthropic,Google; base=abcdef1; head=abcdef2
 JOB: opinion; risk=low; seat=glm
 ```
 
-Kinds in [table order](../../.agents/routing.md#3-routing-table) are `coordinator`,
-`lead`, `hard-lead`, `build`, `explore`, `docs`, `research`, `news`, `bulk`,
-`visual`, `browser`, `translate`, `review`, `hard-review` and `second`.
-Council kinds are `council-core`, `council-extra` and `opinion`. Add `seat=<route>`
-for one seat at a time. Reviews, including second opinions and both review
-council rows, need `authors=` with every maker from the catalog. Supply both
-commit IDs when available in the working directory. The check adds makers and
-raises risk from Git when it can. An unknown range leaves the declarations in force.
+See [kinds and seats](routes.json). Reviews need authors. Councils need a seat.
+Only after the [data gate](../../.agents/routing.md#6-hard-rules) add `; scope=public` or `; scope=approved:<route>`.
+Use `FOLLOW-UP: <task>` for continuation on an idle thread with previous work on the same plan.
+Send `STOP` alone. Use explicit T3 targets for helpers, except Claude's `web-fetch`. Ask the owner about schedules.
 
-Omit scope for ordinary work. Add `; scope=public` only after verifying all
-reachable material, or `; scope=approved:<route>` for the specific owner-approved
-route and scope. The [data gate](../../.agents/routing.md#6-hard-rules) still applies.
+With missing or old readings use another fresh plan. For Claude open Usage → Limits in T3 and check again.
+Otherwise send one new agent on the plan's smallest listed model exactly
+`QUOTA-REFRESH: Reply with OK only. Do nothing else.` at most once in ten minutes, then recheck.
 
-Use `FOLLOW-UP: <existing task>` for a continuation or report to an idle thread.
-Send `STOP` alone to stop. Use an explicit T3 target for helpers too. Native
-starts and calls without a verifiable job and target are refused. Route checks
-read local sources again without vendor probes and give up after eight seconds.
-Claude needs a new T3 usage reading. Opening Usage → Limits and checking the
-age again still needs a live test.
-
-#### Owner diagnostics
-
-- `t3-quota-mcp starts` prints seven-day counts and the last 20 decisions.
-- `t3-quota-mcp doctor` compares this executable with its on-disk and installed
-  copies. Compare with `route_health` in an MCP tool result to check the running
-  server. Align different builds and restart T3 Code. A missed-hook warning
-  counts agent-created threads without matching route checks, including projects
-  still using the old hook. It does not identify a particular agent tool.
-- **Owner only. Agents must never run `t3-quota-mcp override PLAN`.**
-  This grants one otherwise eligible start on that quota target for 15 minutes.
-  A shell cannot distinguish an agent from the owner. The grant and use appear
-  in `routes.log` next to the quota cache. This log keeps decisions and
-  fingerprints without task text, titles or paths. It is not automatically trimmed.
+- `t3-quota-mcp starts` prints seven-day counts and up to 20 recent decisions.
+- `t3-quota-mcp doctor` reports skipped log entries and build fingerprints. Compare with `route_health` from
+  `choose_route`, align different builds and restart T3 Code.
+- **Owner only. Agents must never run `t3-quota-mcp override PLAN`.** One otherwise eligible start for 15 minutes.
+  A shell cannot distinguish an agent from the owner. Grants and uses appear in `routes.log` next to the cache.
+  The log keeps fingerprints and decisions without task text, titles or paths. It is not automatically trimmed.
 
 ### Weekly pace
 
@@ -283,6 +255,10 @@ make all       # vet + test + build
 | `collect.go` | Snapshot assembly, cache, status, recommendation |
 | `dispatch.go` | Dispatch gate (`check_dispatch_eligibility`) |
 | `startcheck.go` | Start check for the agent tools (`--start-check`) |
+| `routes.json`, `route.go` | Policy, JOB parser and chooser |
+| `route_history.go`, `route_hook.go` | Counts, bookings and enforcement |
+| `route_review.go`, `route_status.go` | Git evidence, diagnostics and preview |
+| `route_test.go`, `route_policy_test.go` | Synthetic start and policy tests |
 | `sources_t3.go` | T3 caches and `statev2.sqlite`, read-only SQLite helper |
 | `sources_harness.go` | Codex, Claude, OpenCode and Vibe local logs |
 | `probes.go` | `agy` / `codex` one-shot probes |

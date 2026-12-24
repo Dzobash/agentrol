@@ -23,7 +23,8 @@ type routeModel struct {
 
 type routingPolicy struct {
 	MinPace, OwnPace, OwnSession, Band float64
-	Overflow                           string
+	Overflow                           []string
+	Refresh                            map[string]string
 	Limits                             map[string]int
 	Models                             map[string]routeModel
 	Rows                               map[string]struct{ Routes []string }
@@ -87,26 +88,22 @@ func parseJob(text string) (job, error) {
 	}) {
 		return job{}, bad
 	}
-	if j.review() != (values["authors"] != "") {
+	if j.review() != (values["authors"] != "") || (j.base != "" || j.head != "") &&
+		(!j.review() || !commitID.MatchString(j.base) || !commitID.MatchString(j.head)) {
 		return job{}, bad
 	}
 	if j.review() {
 		for _, author := range strings.Split(values["authors"], ",") {
-			maker := ""
-			for _, model := range policy.Models {
-				if strings.EqualFold(model.Maker, strings.TrimSpace(author)) {
-					maker = model.Maker
+			before := len(j.authors)
+			for _, m := range policy.Models {
+				if strings.EqualFold(m.Maker, strings.TrimSpace(author)) {
+					j.authors = append(j.authors, m.Maker)
+					break
 				}
 			}
-			if maker == "" {
+			if len(j.authors) == before {
 				return job{}, bad
 			}
-			j.authors = append(j.authors, maker)
-		}
-	}
-	if j.base != "" || j.head != "" {
-		if !j.review() || !commitID.MatchString(j.base) || !commitID.MatchString(j.head) {
-			return job{}, bad
 		}
 	}
 	return j, nil
@@ -127,6 +124,7 @@ type routeOption struct {
 }
 
 type choice struct {
+	Health  obj           `json:"route_health,omitempty"`
 	Plan    string        `json:"plan,omitempty"`
 	Routes  []routeOption `json:"routes,omitempty"`
 	Reason  string        `json:"reason"`
@@ -134,12 +132,16 @@ type choice struct {
 	UsedKey bool          `json:"override,omitempty"`
 }
 
-func (c choice) refusal() string {
+func (c choice) refusal(tool string) string {
 	if len(c.Routes) == 0 {
 		return c.Reason
 	}
 	r := c.Routes[0]
-	return fmt.Sprintf("%s Use providerInstanceId=%s model=%s options.%s=%s.", c.Reason, r.Provider, r.Model, r.Option, r.Effort)
+	key := "providerInstanceId"
+	if tool == "t3_thread_launch" || tool == "t3_thread_configure" {
+		key = "instanceId"
+	}
+	return fmt.Sprintf("%s Use %s=%s model=%s options.%s=%s.", c.Reason, key, r.Provider, r.Model, r.Option, r.Effort)
 }
 
 func (s routeState) full(plan string, j job) bool {
@@ -164,7 +166,7 @@ func chooseRoute(j job, s routeState) choice {
 			return choice{Reason: "High-risk work needs hard-lead or hard-review. Use second for a second opinion."}
 		}
 	}
-	if policy.Limits[s.own] == 0 && s.own != "muse" {
+	if policy.Limits[s.own] == 0 && s.own != "muse" && s.own != "antigravity" {
 		return choice{Reason: "Unknown caller plan. Name the exact pool."}
 	}
 	routes := policy.Rows[kind].Routes
@@ -172,13 +174,12 @@ func chooseRoute(j job, s routeState) choice {
 		routes = []string{"hosted-opus@high"}
 	}
 	type candidate struct {
-		plan   string
-		route  routeOption
-		group  int
-		pace   float64
-		backup bool
+		plan  string
+		route routeOption
+		group int
+		pace  float64
 	}
-	var candidates []candidate
+	var candidates, overflow []candidate
 	var blocked []string
 	var free, first string
 	var earliest float64
@@ -189,12 +190,12 @@ func chooseRoute(j job, s routeState) choice {
 		if j.council() && j.seat != name && name != "hosted-opus" {
 			continue
 		}
-		if model.PublicOnly && j.scope != "public" && j.scope != "approved:"+name || slices.Contains(j.authors, model.Maker) {
+		if model.PublicOnly && j.scope != "public" && j.scope != "approved:"+name || !j.council() && slices.Contains(j.authors, model.Maker) {
 			continue
 		}
 		q := s.quota[plan]
 		if q.state != "ok" || s.full(plan, j) {
-			reason := "missing or old data"
+			reason := refreshHint(plan)
 			if s.full(plan, j) {
 				reason = "full"
 			} else if q.state == "low" {
@@ -211,25 +212,30 @@ func chooseRoute(j job, s routeState) choice {
 			}
 			continue
 		}
-		c := candidate{plan: plan, route: routeOption{model.Provider, model.Model, model.Option, effort}, backup: name == policy.Overflow}
+		c := candidate{plan: plan, route: routeOption{model.Provider, model.Model, model.Option, effort}}
 		if q.target.WeeklyPace != nil {
 			c.pace = float64(*q.target.WeeklyPace)
 		}
 		session := q.target.SessionPercent
 		if c.pace < policy.MinPace {
 			c.group = 3
-		} else if plan == s.own && !(c.pace > policy.OwnPace && session != nil && float64(*session) > policy.OwnSession) {
+		} else if (plan == s.own || strings.HasPrefix(plan, s.own+":")) &&
+			!(c.pace > policy.OwnPace && (session == nil || float64(*session) > policy.OwnSession)) {
 			c.group = 2
 		} else {
 			c.group = 1
 		}
-		candidates = append(candidates, c)
+		if slices.Contains(policy.Overflow, name) {
+			overflow = append(overflow, c)
+		} else {
+			candidates = append(candidates, c)
+		}
 	}
 	if len(candidates) == 0 {
-		why := "No eligible route after maker and data checks. "
-		if len(blocked) > 0 {
-			why += strings.Join(blocked, ", ") + ". "
-		}
+		candidates = overflow
+	}
+	if len(candidates) == 0 {
+		why := "No eligible route. " + strings.Join(blocked, ". ") + " "
 		if free == "" {
 			return choice{Reason: why + "Next free time unknown. Wait for a slot or fresh quota data."}
 		}
@@ -237,9 +243,6 @@ func chooseRoute(j job, s routeState) choice {
 	}
 	group, best := 4, 0.0
 	for _, c := range candidates {
-		if c.backup && len(candidates) > 1 {
-			continue
-		}
 		if c.group < group || c.group == group && c.pace > best {
 			group, best = c.group, c.pace
 		}
@@ -250,18 +253,18 @@ func chooseRoute(j job, s routeState) choice {
 			pick = c
 			break
 		}
-		if c.group == group && best-c.pace <= policy.Band && (!c.backup || len(candidates) == 1) &&
+		if c.group == group && round1(best-c.pace) <= policy.Band &&
 			(pick.plan == "" || s.started[c.plan] < s.started[pick.plan]) {
 			pick = c
 		}
 	}
 	answer := choice{Plan: pick.plan, UsedKey: pick.plan == s.override}
 	for _, c := range candidates {
-		if c.plan == pick.plan && (!c.backup || len(candidates) == 1 || answer.UsedKey) {
+		if c.plan == pick.plan {
 			answer.Routes = append(answer.Routes, c.route)
 		}
 	}
-	answer.Reason = fmt.Sprintf("%s wins group %d at pace %+.1f with %d starts in 7 days.", pick.plan, group, pick.pace, s.started[pick.plan])
+	answer.Reason = fmt.Sprintf("%s wins group %d at pace %+.1f with %d threads in 7 days.", pick.plan, group, pick.pace, s.started[pick.plan])
 	if j.council() {
 		answer.Reason = "Council seat " + j.seat + " on " + pick.plan + "."
 	}

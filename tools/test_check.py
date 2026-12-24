@@ -57,10 +57,11 @@ class RouteTest(unittest.TestCase):
         text = (REPO / ".agents/routing.md").read_text()
         policy = json.loads((REPO / "tools/t3-quota-mcp/routes.json").read_text())
         self.assertEqual(check.check_routes(text, policy), [])
-        for old, new in (("`claudeAgent`", "`other`"), ("**Public-only**", "private"),
+        for old, new in [(word, "changed") for word in ("two tasks", "−15", "+20", "50%", "10 points", "(`haiku`)")] + [
+                         ("`claudeAgent`", "`other`"), ("**Public-only**", "private"),
                          ("`sol@high`, `sonnet@high`", "`sonnet@high`, `sol@high`"),
                          ("core seats | `opus@high`", "core seats | `opus@medium`"),
-                         ("`hosted-opus@high` |", "`haiku@high` |")):
+                         ("`hosted-opus@high` |", "`haiku@high` |")]:
             with self.subTest(old=old):
                 self.assertTrue(check.check_routes(text.replace(old, new), policy))
         policy["rows"]["lead"]["routes"].append("hosted-opus@high")

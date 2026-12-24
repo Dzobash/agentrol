@@ -18,11 +18,18 @@ func routeWorld(t *testing.T, quota map[string]left) *fixture {
 	f := startWorld(t, quota)
 	execSQL(t, filepath.Join(f.t3Home, "userdata", "statev2.sqlite"),
 		`CREATE TABLE orchestration_v2_projection_runs (
-			thread_id TEXT, requested_at TEXT, completed_at TEXT, provider_instance_id TEXT, provider TEXT)`,
+			thread_id TEXT, requested_at TEXT, completed_at TEXT, provider_instance_id TEXT, provider TEXT, status TEXT, payload_json TEXT)`,
 		`UPDATE orchestration_v2_projection_threads SET payload_json =
 			json_set(payload_json, '$.modelSelection.options.reasoningEffort', 'high')`).Close()
 	return f
 }
+
+func runs(t *testing.T, sql ...string) {
+	t.Helper()
+	execSQL(t, filepath.Join(os.Getenv("T3_HOME"), "userdata", "statev2.sqlite"), sql...).Close()
+}
+
+const doneRun = `INSERT INTO orchestration_v2_projection_runs VALUES ('codex-thread',unixepoch()-60,NULL,'','codex','completed',NULL)`
 
 func launch(line, provider, model, key, effort string) m {
 	return call("delegate_task", m{"task": line, "target": m{
@@ -91,6 +98,7 @@ func TestRouteSmallPoolAndBlocked(t *testing.T) {
 func TestRouteMessagesAndMissingData(t *testing.T) {
 	for _, quota := range []map[string]left{nil, {"codex": {80, 80, 61}}, {"codex": {80, 80, -10}}} {
 		routeWorld(t, quota)
+		runs(t, doneRun)
 		checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: finished"), false)
 		checkRoute(t, "claude", send("codex-thread", leadLine), true)
 		checkRoute(t, "claude", solJob(leadLine), true)
@@ -99,6 +107,7 @@ func TestRouteMessagesAndMissingData(t *testing.T) {
 	checkRoute(t, "codex", solJob(leadLine), true, "claudeAgent")
 	checkRoute(t, "claude", send("codex-thread", "new work"), true, "FOLLOW-UP")
 	routeWorld(t, world(left{10, 60, 0}))
+	runs(t, doneRun)
 	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: fix"), true)
 	checkRoute(t, "claude", send("unknown", "STOP"), false)
 }
@@ -122,7 +131,7 @@ func TestRouteFormats(t *testing.T) {
 		checkRoute(t, tool, input, true, "gpt-6.2-sol", "reasoningEffort", "high")
 	}
 	checkRoute(t, "codex", m{"tool_name": "collaborationspawn_agent", "tool_input": m{"message": leadLine}}, true)
-	checkRoute(t, "claude", m{"tool_name": "Agent", "tool_input": m{"prompt": leadLine}}, true)
+	checkRoute(t, "claude", m{"tool_name": "Agent", "tool_input": m{"prompt": "plain"}}, true, "delegate_task", "JOB:")
 }
 
 func TestRouteParallelAndDeadline(t *testing.T) {
@@ -176,19 +185,80 @@ func TestRouteExistingAndExplicitTarget(t *testing.T) {
 	checkRoute(t, "claude", solJob("JOB: review; risk=high; authors=Google"), true, "gpt-6.3-astra")
 }
 
-func TestRouteMCPAndAudit(t *testing.T) {
-	f := routeWorld(t, map[string]left{"codex": plenty})
-	in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"choose_route","arguments":{"caller":"claude","job":"JOB: lead; risk=normal"}}}`
-	for range 3 {
-		var out bytes.Buffer
-		if err := serveMCPStdioWithProbe(strings.NewReader(in), &out, false); err != nil || !strings.Contains(out.String(), "gpt-6.2-sol") {
-			t.Fatalf("preview failed: %v %s", err, out.String())
-		}
+func TestRouteLifecycle(t *testing.T) {
+	f := routeWorld(t, map[string]left{"codex": plenty, "claude": {80, 80, 61}})
+	const review = "JOB: review; risk=normal; authors=Google; base=abcdef1; head=abcdef2"
+	fakeCLI(t, f, "git", `[ "$3" != merge-base ]`)
+	in := `{"id":1,"method":"tools/call","params":{"name":"choose_route","arguments":{"caller":"claude","job":"` + review + `"}}}`
+	var out bytes.Buffer
+	if err := serveMCPStdioWithProbe(strings.NewReader(in), &out, false); err != nil || !strings.Contains(out.String(), "gpt-6.2-sol") || !strings.Contains(out.String(), "stated authors") {
+		t.Fatalf("preview failed: %v %s", err, out.String())
 	}
-	checkRoute(t, "claude", solJob(leadLine+"\nhidden-text"), false)
-	checkRoute(t, "claude", solJob("hidden-text"), true)
-	data, err := os.ReadFile(filepath.Join(f.xdgCache, "t3-quota-mcp", "routes.log"))
-	if err != nil || bytes.Count(data, []byte("\n")) != 2 || bytes.Contains(data, []byte("hidden-text")) {
+	checkRoute(t, "claude", solJob(review), true, "ancestor")
+	out.Reset()
+	if err := serveMCPStdioWithProbe(strings.NewReader(`{"id":2,"method":"tools/call","params":{"name":"check_dispatch_eligibility"}}`), &out, false); err != nil || strings.Contains(out.String(), "route_health") {
+		t.Fatal("unrelated MCP request ran health")
+	}
+	fakeCLI(t, f, "git", "exit 1")
+	checkRoute(t, "claude", call("t3_thread_launch", m{"message": review, "modelSelection": m{"instanceId": "claudeAgent"}}), true, "instanceId=codex")
+	checkRoute(t, "claude", solJob(review+"\nhidden-text"), false)
+	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs VALUES ('claude-thread',unixepoch(),NULL,'claudeAgent','','running',NULL)`)
+	checkRoute(t, "codex", send("claude-thread", "finished"), false)
+	checkRoute(t, "claude", send("codex-thread", review), false)
+	checkRoute(t, "claude", send("codex-thread", "STOP"), false)
+	data, err := os.ReadFile(routeLog())
+	if err != nil || bytes.Count(data, []byte("\n")) != 5 || bytes.Contains(data, []byte("hidden-text")) {
 		t.Fatal("preview booked, log missing or leaked text")
+	}
+	routeWorld(t, map[string]left{"codex": {80, 80, 61}, "claude": {80, 80, 61}})
+	checkRoute(t, "claude", solJob(leadLine), true, refreshText, "Usage -> Limits", "terra")
+	refresh := launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium")
+	checkRoute(t, "claude", solJob(refreshText), true)
+	checkRoute(t, "claude", refresh, false)
+	checkRoute(t, "claude", refresh, true, "10 minutes")
+}
+
+func TestRouteToolRules(t *testing.T) {
+	routeWorld(t, world(plenty))
+	runs(t, doneRun, `UPDATE orchestration_v2_projection_threads SET payload_json=NULL WHERE thread_id='codex-thread'`)
+	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: report"), false)
+	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": "FOLLOW-UP: fix"}), false)
+	checkRoute(t, "claude", call("t3_queue", m{"action": "promote_to_steer", "threadId": "codex-thread"}), false)
+	runs(t, `UPDATE orchestration_v2_projection_runs SET provider='claude'`,
+		`UPDATE orchestration_v2_projection_threads SET payload_json='{"modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}' WHERE thread_id='codex-thread'`)
+	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: switched"), true)
+	checkRoute(t, "claude", call("t3_queue", m{"action": "edit", "threadId": "codex-thread", "text": leadLine}), false)
+	checkRoute(t, "claude", call("t3_thread_configure", m{"modelSelection": m{"instanceId": "codex", "model": "gpt-6.2-sol", "options": m{"reasoningEffort": "high"}}}), false)
+	checkRoute(t, "claude", call("t3_thread_launch", m{"reviewPullRequest": "example"}), true, "message", "JOB")
+	for _, tool := range []string{"schedule_task", "run_scheduled_task_now"} {
+		checkRoute(t, "claude", call(tool, m{}), true, "Ask the owner")
+	}
+	checkRoute(t, "codex", m{"tool_name": "send_input", "tool_input": m{"message": leadLine}}, false)
+	page := m{"tool_name": "Agent", "tool_input": m{"subagent_type": "web-fetch"}}
+	checkRoute(t, "claude", page, false)
+	routeWorld(t, map[string]left{"claude": {10, 70, 0}})
+	checkRoute(t, "claude", page, true)
+	routeWorld(t, map[string]left{"codex": {60, 38, 0}, gemini: {60, 57, 0}})
+	checkRoute(t, "antigravity", solJob(leadLine), false)
+}
+
+func TestRouteDamagedFiles(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": plenty})
+	path, err := cacheFilePath()
+	if err != nil || os.WriteFile(path, []byte("{"), 0o600) != nil {
+		t.Fatal("cache setup")
+	}
+	checkRoute(t, "antigravity", solJob(leadLine), true, "quota data")
+	if _, err := os.Stat(path + ".corrupt"); err != nil {
+		t.Fatal(err)
+	}
+	lines := "bad\n" + strings.Repeat("x", 70000) + "\n" + `{"time":"2099-01-01T00:00:00Z"}` + "\n"
+	if os.WriteFile(routeLog(), []byte(lines), 0o600) != nil {
+		t.Fatal("log setup")
+	}
+	checkRoute(t, "antigravity", solJob(leadLine), false)
+	out, err := exec.Command(testBinary, "doctor").Output()
+	if err != nil || !bytes.Contains(out, []byte("Skipped log entries 3")) || run([]string{"--route"}) != 2 {
+		t.Fatal("doctor or CLI flag")
 	}
 }

@@ -50,14 +50,7 @@ func fingerprints() obj {
 }
 
 func health() obj {
-	info := versions(programPath, filepath.Join(homeDir(), "go", "bin", "t3-quota-mcp"))
-	a, err := loadActivity(time.Now().UTC(), "")
-	if err != nil {
-		info = append(info, kv{"coverage", err.Error()})
-	} else if warning := a.warning(); warning != "" {
-		info = append(info, kv{"coverage", warning})
-	}
-	return info
+	return versions(programPath, filepath.Join(homeDir(), "go", "bin", "t3-quota-mcp"))
 }
 
 func routeCommand(args []string) int {
@@ -79,20 +72,23 @@ func routeCommand(args []string) int {
 		fmt.Println(e.Used, e.Reason)
 		return 0
 	}
+	a, err := loadActivity(time.Now().UTC(), "", "")
 	if args[0] == "doctor" {
 		for _, field := range health() {
 			fmt.Println(field.K, field.V)
 		}
-		return 0
+		fmt.Println("Skipped log entries", a.skipped)
+		if err == nil {
+			return 0
+		}
 	}
-	a, err := loadActivity(time.Now().UTC(), "")
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Cannot read T3 runs or routing log.")
 		return 1
 	}
-	fmt.Println("Jobs per plan in the last seven days")
+	fmt.Println("Threads per plan in the last seven days")
 	for _, plan := range slices.Sorted(maps.Keys(policy.Limits)) {
-		fmt.Printf("%s %d starts, %d running\n", plan, a.started[plan], a.running[plan])
+		fmt.Printf("%s %d threads, %d running\n", plan, a.started[plan], a.running[plan])
 	}
 	for _, e := range a.events[max(0, len(a.events)-20):] {
 		action := "refused"
@@ -111,17 +107,18 @@ func previewRoute(args map[string]any) choice {
 	if err != nil {
 		return choice{Reason: err.Error()}
 	}
-	if _, err := reviewEvidence(&j); err != nil {
-		return choice{Reason: err.Error()}
-	}
 	now := time.Now().UTC()
-	a, err := loadActivity(now, strOrEmpty(args["caller"]))
+	a, err := loadActivity(now, strOrEmpty(args["caller"]), "")
 	if err != nil {
-		return choice{Reason: err.Error()}
+		return choice{Reason: "Cannot read T3 runs or routing log."}
 	}
-	a.quota, err = routeQuota(now)
+	a.quota, err = routeQuota(now, false)
 	if err != nil {
 		return choice{Reason: "Cannot read quota data."}
 	}
-	return chooseRoute(j, a.routeState)
+	c := chooseRoute(j, a.routeState)
+	if j.review() {
+		c.Reason += " Preview uses stated authors. The start check reads authors and raises risk from available commits."
+	}
+	return c
 }

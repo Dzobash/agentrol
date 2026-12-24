@@ -65,6 +65,10 @@ func run(argv []string) int {
 		fmt.Fprintf(os.Stderr, "t3-quota-mcp: unexpected arguments: %v\n", fs.Args())
 		return 2
 	}
+	if *route && *startCheck == "" {
+		fmt.Fprintln(os.Stderr, "--route requires --start-check TOOL")
+		return 2
+	}
 	if *version {
 		fmt.Printf("%s %s\n", ServerName, ServerVersion)
 		return 0

@@ -107,7 +107,7 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Codex | Coordinator, standard and hard engineering, reviews |
 | Google Antigravity | Coordinator, long tasks, reviews |
 | Mistral Vibe | Small tasks, writing, second opinions |
-| Muse and Grok | Research and second opinions, for public material only |
+| Grok | Research and second opinions, for public material only |
 
 ## Use it
 

@@ -348,7 +348,7 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
     kept = sorted(p.name for p in (project / SKILLS).iterdir() if p.is_dir() and p.name not in master.skills)
     size = len(master.agents + own)
     too_long = (f"\nNOTE: AGENTS.md now has {size} bytes, but Gemini reads only the first {READ_LIMIT}. "
-                f"Shorten the project's Section 9 by {size - READ_LIMIT} bytes") if size > READ_LIMIT else ""
+                f"Make it {size - READ_LIMIT} bytes shorter, usually in the project's Section 9") if size > READ_LIMIT else ""
     return (f"copied {master.commit[:10]}: {len(master.skills)} skills as {mode}, {len(old)} old files removed\n"
             f"the project's own skills, unchanged: {', '.join(kept) or 'none'}{too_long}")
 

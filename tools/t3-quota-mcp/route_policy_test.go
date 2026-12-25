@@ -93,7 +93,7 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 	}
 }
 
-// Every route on Mistral Vibe shares one plan, so the order of the row decides which one a builder gets.
+// Every route on Mistral Vibe shares one plan, so the order of the row decides which one is recommended first.
 func TestRouteBuildOnVibe(t *testing.T) {
 	s := routeState{own: "claude", quota: map[string]targetState{"mistral-vibe": {state: "ok"}}}
 	c := chooseRoute(job{kind: "build", risk: "normal"}, s)

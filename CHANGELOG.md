@@ -10,6 +10,12 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   Dependabot groups monthly updates for actions and Go dependencies
   ([ADR 0014](docs/adr/0014-public-ci.md)).
 
+- The `pre-push` hook scans outgoing commits with the same Betterleaks release as CI, and blocks
+  the push if that release is missing. `make install-betterleaks` installs it after checking
+  its checksum ([ADR 0015](docs/adr/0015-local-leak-scan.md)).
+- An optional list of personal patterns outside the repository. The Git hooks and `make check`
+  refuse a match without showing it.
+
 - Job routing in `t3-quota-mcp` with a read-only preview, locked start
   bookings, seven-day thread counts, stale-data recovery and local diagnostics
   ([ADR 0011](docs/adr/0011-the-program-chooses-the-route.md)).

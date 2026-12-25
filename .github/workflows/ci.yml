@@ -41,6 +41,7 @@ jobs:
       - name: Verify the Linux x64 release before extracting it
         id: verify
         env:
+          # The same values as in tools/betterleaks.json. "make check" compares them.
           VERSION: '2.0.3'
           SHA256: '08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac'
         working-directory: ${{ runner.temp }}

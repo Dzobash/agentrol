@@ -1,4 +1,4 @@
-.PHONY: check check-docs check-tool copy copy-try setup
+.PHONY: check check-docs check-tool copy copy-try setup install-betterleaks
 
 check: check-docs check-tool ## Everything. Same command locally and in the Git hooks
 
@@ -6,6 +6,7 @@ check-docs: ## Links, private data, logo files, and the tests of the checks
 	python3 tools/test_check.py
 	python3 tools/test_copy_shared.py
 	python3 tools/test_quota_hooks.py
+	python3 tools/test_install_betterleaks.py
 	python3 tools/check.py
 
 check-tool: ## Quota tool: gofmt, vet, and tests
@@ -24,3 +25,6 @@ copy-try: ## The same in a temporary clone, and run that project's checks there.
 
 setup: ## Turn on the Git hooks
 	git config core.hooksPath .githooks
+
+install-betterleaks: ## Download the pinned Betterleaks, check its checksum, and put it in ~/.local/bin
+	python3 tools/install_betterleaks.py

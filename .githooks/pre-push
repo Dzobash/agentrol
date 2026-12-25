@@ -1,4 +1,5 @@
 #!/bin/sh
-# Private data in every outgoing commit, then the full gate. Its two parts run side by side.
+# Private data and Betterleaks for every outgoing commit, then the full gate. Its two parts run side by side.
+# Without the pinned Betterleaks the push is blocked, never skipped (ADR 0015).
 python3 tools/check.py --pre-push "$@" || exit 1
 exec make -j2 --output-sync=target check

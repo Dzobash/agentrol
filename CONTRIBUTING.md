@@ -5,7 +5,12 @@ Read [AGENTS.md](AGENTS.md) and the [decisions](docs/adr/README.md) first.
 1. Run `make setup` once. It turns on the Git hooks:
    - `pre-commit` checks the content staged in the index;
    - `commit-msg` checks the subject and the whole message;
-   - `pre-push` checks every outgoing commit and runs `make check`.
+   - `pre-push` checks every outgoing commit, scans it with Betterleaks, and runs `make check`.
+
+   Then run `make install-betterleaks` once (Linux on x64). It downloads the pinned release,
+   compares its checksum, and puts the program in `~/.local/bin`, which must be in your
+   `PATH`. Without exactly this version, every push is blocked. Run it again when the
+   version in `tools/betterleaks.json` changes.
 2. Work on a branch, never on `main`. Before committing, set your
    [GitHub noreply address](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
    for this clone. Keep personal addresses out of commit messages and trailers too.
@@ -14,6 +19,7 @@ Read [AGENTS.md](AGENTS.md) and the [decisions](docs/adr/README.md) first.
    - private data, such as home folders, email addresses, IP addresses,
      tokens, and your own user name;
    - shared files that the hooks of other projects would refuse;
+   - your own [personal patterns](#personal-patterns), if you have a list;
    - the logo files;
    - the quota tool (`gofmt`, `go vet`, and its tests).
 4. Get a review of the exact commit before a push, as [AGENTS.md](AGENTS.md#7-review) describes.
@@ -22,6 +28,41 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 for example `fix: keep the weekly limit when a reading is incomplete`.
 
 A change to the shared rules reaches other projects only when it is copied there.
+
+## If Betterleaks blocks a push
+
+The hook does not say what was found, only that something was. It prints a command that shows
+the file and commit without the value. Never add `-v` to it: that would send the key to its provider.
+
+- **A real key:** replace it at its provider. It is not on GitHub yet, so remove it from the
+  unpushed commits too, and follow [SECURITY.md](SECURITY.md).
+- **In a tag:** the messages of all your local tags are scanned, also of old ones.
+- **No finding:** the scan itself failed, and the same command shows the error.
+
+## Personal patterns
+
+The checks cannot guess your real name, private domains, or device names. You can list them in
+`~/.config/agentrol/personal-patterns.txt` (or under `$XDG_CONFIG_HOME`):
+
+```text
+# One pattern per line. Upper and lower case do not matter.
+Jane Example
+home.example.org
+re:nas-\d+
+```
+
+- A normal line matches exactly this text, also inside a longer word. After `re:` comes a
+  [regular expression](https://docs.python.org/3/library/re.html#regular-expression-syntax).
+- The hooks and `make check` then refuse files, names, commit messages, tags, and branches
+  with a match. They print only the place and "personal pattern found".
+- The list must stay outside the repository. Never paste it into an issue or an AI chat.
+  Agents never open it.
+- Without a list you get a warning, and the other checks still run. Set
+  `AGENTROL_REQUIRE_PERSONAL_PATTERNS=1` to block instead. A broken `re:` line always blocks.
+- A new branch is checked with its whole history. Leave out words that are already public here,
+  such as your GitHub name.
+
+`AGENTROL_PERSONAL_PATTERNS` names another file. See [ADR 0015](docs/adr/0015-local-leak-scan.md).
 
 ## Checks on GitHub
 
@@ -36,7 +77,8 @@ Both become required when `main` is protected.
 
 [Dependabot](.github/dependabot.yml) proposes monthly updates for GitHub Actions
 and the quota tool's Go dependencies. Update the Betterleaks version and checksum
-together by hand. See [ADR 0014](docs/adr/0014-public-ci.md) for the sources.
+by hand, in `tools/betterleaks.json` and `ci.yml` together. `make check` fails if they differ.
+See [ADR 0014](docs/adr/0014-public-ci.md) for the sources.
 
 ## Before the owner merges
 

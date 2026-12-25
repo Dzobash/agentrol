@@ -5,6 +5,7 @@ Private-looking values are built from pieces so that this file itself passes
 the private-data check.
 """
 
+import atexit
 import io
 import json
 import os
@@ -24,6 +25,41 @@ import check  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 
+# No test may see the owner's home folder, list of personal patterns, or installed Betterleaks.
+SANDBOX = Path(tempfile.mkdtemp(prefix="checkhome-")).resolve()
+atexit.register(shutil.rmtree, SANDBOX, ignore_errors=True)
+for name in [k for k in os.environ if k.startswith(("AGENTROL_", "BETTERLEAKS_", "FAKE_"))]:
+    del os.environ[name]
+os.environ["HOME"] = str(SANDBOX)
+os.environ["XDG_CONFIG_HOME"] = str(SANDBOX / "config")
+
+VERSION = json.loads((REPO / "tools" / "betterleaks.json").read_text())["version"]
+# Stands for a key that check.py does not know. It does not look like a real one.
+MARKER = "only-" + "the-scanner-" + "knows-this"
+# Reads the same history as Betterleaks would, and prints what it finds, so that the tests see if that is hidden.
+FAKE_SCANNER = f"""#!{sys.executable}
+import json, os, subprocess, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print(os.environ.get("FAKE_VERSION", "{VERSION}"))
+    sys.exit()
+if "FAKE_LOG" in os.environ:
+    with open(os.environ["FAKE_LOG"], "a") as log:
+        log.write(json.dumps([args, dict(os.environ)]) + "\\n")
+revision, = [a.split("=", 1)[1] for a in args if a.startswith("--revision=")]
+def git(*command):
+    return subprocess.run(["git", *command], capture_output=True, text=True, check=True).stdout
+text = git("log", "-m", "-p", "--format=%B", revision) + git("for-each-ref", "--format=%(contents)", "refs/tags")
+if "{MARKER}" in text:
+    print("found {MARKER}")
+    print("found {MARKER}", file=sys.stderr)
+    sys.exit(1)
+sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
+"""
+SCANNER = SANDBOX / "fake-betterleaks"
+SCANNER.write_text(FAKE_SCANNER)
+SCANNER.chmod(0o755)
+
 # A minimal Makefile so the copied pre-push hook ("exec make check") works.
 TEMP_MAKEFILE = "check: check-docs\n\ncheck-docs:\n\tpython3 tools/check.py\n"
 
@@ -34,6 +70,7 @@ def clean_env(extra=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["GIT_CONFIG_SYSTEM"] = os.devnull
+    env["BETTERLEAKS_BIN"] = str(SCANNER)
     if extra:
         env.update(extra)
     return env
@@ -77,7 +114,8 @@ class RepoTest(unittest.TestCase):
         self.repo = self.base / "repo"
         self.remote = self.base / "remote.git"
         (self.repo / "tools").mkdir(parents=True)
-        shutil.copy(REPO / "tools" / "check.py", self.repo / "tools" / "check.py")
+        for name in ("check.py", "betterleaks.json"):
+            shutil.copy(REPO / "tools" / name, self.repo / "tools" / name)
         shutil.copytree(REPO / ".githooks", self.repo / ".githooks")
         (self.repo / "Makefile").write_text(TEMP_MAKEFILE)
         git(self.repo, "init", "-b", "main")
@@ -353,6 +391,11 @@ class PushTest(RepoTest):
             )
             self.assertEqual(bad_line.returncode, 1, line)
             self.assertIn("exactly four fields", bad_line.stdout, line)
+        for line in ("a --all b 0\n", f"a {'1' * 40} b --output=x\n", f"a {'1' * 39} b {'0' * 40}\n"):
+            bad_line = subprocess.run([sys.executable, "tools/check.py", "--pre-push"], input=line, cwd=self.repo,
+                                      env=clean_env(), capture_output=True, text=True)
+            self.assertEqual(bad_line.returncode, 1, line)
+            self.assertIn("two full object ids", bad_line.stdout, line)
 
     def test_private_data_in_author_or_committer_is_caught(self):
         self.start()
@@ -390,6 +433,275 @@ class PushTest(RepoTest):
         self.assertEqual(git(self.repo, "tag", "-a", "v1.1", "-m", "clean release").returncode, 0)
         clean_push = git(self.repo, "push", "origin", "v1.1")
         self.assertEqual(clean_push.returncode, 0, self.output(clean_push))
+
+
+class BetterleaksTest(RepoTest):
+    """The scan of the pre-push hook (ADR 0015), with a stand-in for the real program."""
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.base / "scans.jsonl"
+        self.assertEqual(self.commit("chore: start").returncode, 0)
+
+    def push(self, *refs, **env):
+        return git(self.repo, "push", "origin", *refs, env={"FAKE_LOG": str(self.log), **env})
+
+    def scans(self):
+        lines = self.log.read_text().splitlines() if self.log.exists() else []
+        self.log.unlink(missing_ok=True)
+        return [json.loads(line) for line in lines]
+
+    def revisions(self):
+        return [args[2] for args, _ in self.scans()]
+
+    def sha(self, name):
+        return git(self.repo, "rev-parse", name).stdout.strip()
+
+    def blocked(self, result, text):
+        out = self.output(result)
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn(text, out)
+        self.assertNotIn(MARKER, out)
+        return out
+
+    def test_a_key_that_only_betterleaks_knows_blocks_the_push(self):
+        self.assertEqual(self.push("main").returncode, 0)
+        (self.repo / "config.txt").write_text(MARKER + "\n")
+        self.assertEqual(self.commit("chore: add a config").returncode, 0)  # check.py alone does not see it
+        git(self.repo, "rm", "-q", "config.txt")
+        self.assertEqual(self.commit("chore: drop the config").returncode, 0)
+        out = self.blocked(self.push("main"), "Betterleaks found a possible secret, or could not finish")
+        self.assertIn("--redact", out)
+        self.assertNotIn("--silent", out)
+        self.assertNotEqual(git(self.repo, "ls-remote", "origin", "main").stdout.split()[0], self.sha("main"))
+
+    def test_a_finding_in_a_message_or_tag_blocks_the_push(self):
+        git(self.repo, "switch", "-c", "feature")
+        git(self.repo, "commit", "--allow-empty", "-m", "chore: note", "-m", MARKER)
+        self.blocked(self.push("feature"), "Betterleaks found")
+        self.assertEqual(git(self.repo, "tag", "-a", "v1", "-m", MARKER, "main").returncode, 0)
+        self.blocked(self.push("v1"), "Betterleaks found")
+
+    def test_only_outgoing_commits_are_scanned_with_the_flags_of_ci(self):
+        flags = ["--include=merges,commit-messages,tag-messages", "--redact", "--silent", "--no-allow-signatures"]
+        first = self.sha("main")
+        noise = {"BETTERLEAKS_CONFIG": "/nowhere", "BETTERLEAKS_VALIDATE": "true", "GITLEAKS_CONFIG": "/nowhere"}
+        self.assertEqual(self.push("main", **noise).returncode, 0)
+        (args, env), = self.scans()
+        self.assertEqual(args, ["git", ".", f"--revision={first}", *flags])
+        self.assertEqual([k for k in env if k.startswith(("BETTERLEAKS_", "GITLEAKS_"))], [])
+        self.assertEqual({k: v for k, v in env.items() if k.startswith("GIT_")},
+                         {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        ci = (REPO / ".github/workflows/ci.yml").read_text()
+        for flag in flags:
+            self.assertIn(flag, ci)
+
+        git(self.repo, "commit", "--allow-empty", "-m", "chore: more")
+        second = self.sha("main")
+        self.assertEqual(self.push("main").returncode, 0)
+        self.assertEqual(self.revisions(), [f"--revision={first}..{second}"])
+
+    def test_tags_are_peeled_and_equal_scans_run_once(self):
+        first = self.sha("main")
+        git(self.repo, "tag", "-a", "v1", "-m", "first")
+        git(self.repo, "tag", "-a", "v1-again", "-m", "a tag of a tag", "v1")
+        self.assertEqual(self.push("main", "v1", "v1-again").returncode, 0)
+        self.assertEqual(self.revisions(), [f"--revision={first}"])
+        # A moved annotated tag: the old side is a tag object too.
+        git(self.repo, "commit", "--allow-empty", "-m", "chore: more")
+        git(self.repo, "tag", "-f", "-a", "v1", "-m", "second")
+        self.assertEqual(self.push("--force", "v1").returncode, 0)
+        self.assertEqual(self.revisions(), [f"--revision={first}..{self.sha('main')}"])
+
+    def test_a_tag_that_betterleaks_would_not_read_is_refused(self):
+        git(self.repo, "tag", "-a", "v1", "-m", "first")
+        tag = self.sha("v1")
+        git(self.repo, "tag", "-d", "v1")
+        self.blocked(self.push(f"{tag}:refs/tags/v1"), "push it by its local tag name")
+
+    def test_a_deletion_is_not_scanned(self):
+        self.assertEqual(self.push("main:refs/heads/old").returncode, 0)
+        self.scans()
+        self.assertEqual(self.push("--delete", "old").returncode, 0)
+        self.assertEqual(self.scans(), [])
+
+    def test_a_scanner_error_blocks_the_push(self):
+        self.blocked(self.push("main", FAKE_EXIT="126"), "Betterleaks failed with exit code 126")
+
+    def test_a_missing_or_different_betterleaks_blocks_the_push(self):
+        tools = self.base / "bin"
+        tools.mkdir()
+        for name in ("git", "make", "python3"):
+            (tools / name).symlink_to(sys.executable if name == "python3" else shutil.which(name))
+        odd = "home of " + "er" + "in"
+        for env, found in (({"BETTERLEAKS_BIN": "", "PATH": str(tools)}, "it was not found in PATH"),
+                           ({"FAKE_VERSION": "2.0.2"}, "version 2.0.2 was found"),
+                           ({"FAKE_VERSION": "dev"}, "version dev was found"),
+                           ({"FAKE_VERSION": odd}, "the installed one gives no version"),
+                           ({"BETTERLEAKS_BIN": str(self.base / "gone")}, "the installed one does not start")):
+            with self.subTest(found=found):
+                out = self.blocked(self.push("main", **env), found)
+                self.assertIn(f"Betterleaks {VERSION} must check every push", out)
+                self.assertIn("make install-betterleaks", out)
+                self.assertNotIn(odd, out)
+        self.assertEqual(self.scans(), [])
+        # The same program is accepted once it is in PATH under its own name.
+        (tools / "betterleaks").symlink_to(SCANNER)
+        result = self.push("main", BETTERLEAKS_BIN="", PATH=str(tools))
+        self.assertEqual(result.returncode, 0, self.output(result))
+
+
+class PinTest(unittest.TestCase):
+    def test_ci_and_the_local_scan_use_the_same_release(self):
+        ci = (REPO / ".github/workflows/ci.yml").read_text()
+        version, digest = check.read_pin()
+        self.assertEqual(check.check_pin(ci), [])
+        for old, new in ((version, "9.9.9"), (digest, "0" * 64), ("VERSION:", "OTHER:"), ("SHA256:", "OTHER:"),
+                         (f"VERSION: '{version}'", f"VERSION: '{version}'\n          VERSION: '9.9.9'")):
+            with self.subTest(new=new):
+                self.assertIn("differs from tools/betterleaks.json", check.check_pin(ci.replace(old, new))[0])
+
+
+class PersonalPatternsTest(RepoTest):
+    """The owner's optional list (ADR 0015). All patterns here are made up."""
+
+    WORD = "Zeb" + "ulon Quux" + "ington"
+    REGEX = "gad" + r"get-\d+"
+    MATCH = "gad" + "get-77"
+
+    def setUp(self):
+        super().setUp()
+        self.list = self.base / "made-up-list.txt"
+        self.list.write_text(f"\ufeff# made up\r\n\r\n  {self.WORD}  \r\nre:{self.REGEX}\r\n", encoding="utf-8")
+        self.env = {"AGENTROL_PERSONAL_PATTERNS": str(self.list)}
+
+    def check(self, *args, **env):
+        return run("python3", "tools/check.py", *args, cwd=self.repo, env={**self.env, **env})
+
+    def hidden(self, result, *texts):
+        out = self.output(result)
+        self.assertNotEqual(result.returncode, 0, out)
+        for text in texts:
+            self.assertIn(text, out)
+        for secret in (self.WORD, self.REGEX, self.MATCH, "zeb" + "ulon", "quux" + "ington", "gad" + "get", self.list.name):
+            self.assertNotIn(secret.lower(), out.lower())
+        self.assertNotIn("Traceback", out)
+
+    def test_a_commit_with_a_personal_pattern_is_blocked(self):
+        for text in (self.WORD, self.WORD.upper(), self.MATCH, self.MATCH.title()):
+            (self.repo / "notes.md").write_text(f"# Notes\n\nfor {text}.\n")
+            self.hidden(self.commit("docs: add notes", env=self.env), "notes.md: personal pattern found")
+            self.hidden(self.check(), "notes.md: personal pattern found")
+        (self.repo / "notes.md").write_text("clean\n")
+        result = self.commit("docs: add notes", env=self.env)
+        self.assertEqual(result.returncode, 0, self.output(result))
+        self.assertNotIn("warning", self.output(result))
+
+    def test_a_message_with_a_personal_pattern_is_blocked(self):
+        (self.repo / "notes.md").write_text("clean\n")
+        self.hidden(self.commit(f"docs: add notes\n\nfor {self.WORD}", env=self.env), "commit message: personal pattern found")
+
+    def test_file_and_folder_names_are_hidden(self):
+        folder = self.repo / "people" / self.MATCH
+        folder.mkdir(parents=True)
+        (folder / "a.md").write_text("clean\n")
+        (self.repo / f"{self.WORD}.md").write_text("[gone](gone.md)\n")
+        found = ("people/<file name with private data>: personal pattern found",
+                 "./<file name with private data>: personal pattern found")
+        self.hidden(self.check(), "./<file name with private data>: broken link", *found)
+        git(self.repo, "add", "-A")
+        self.hidden(self.check("--staged"), *found)
+        (self.repo / "logo.svg").write_text(f"<svg on{self.MATCH.replace('-', '')}='x' on{'zed'}='x'/>\n")
+        self.list.write_text(f"{self.WORD}\nre:{self.REGEX}\non{self.MATCH.replace('-', '')}\n")
+        self.hidden(self.check(), "logo.svg: not allowed in a logo file: private data", "not allowed in a logo file: onzed=")
+
+    def test_a_push_with_a_personal_pattern_is_blocked(self):
+        def push(ref):
+            return git(self.repo, "push", "origin", ref, env=self.env)
+
+        self.assertEqual(self.commit("chore: start").returncode, 0)
+        self.assertEqual(push("main").returncode, 0)
+        (self.repo / f"{self.MATCH}.md").write_text(f"for {self.WORD}\n")
+        self.commit("chore: add", hooks=False)
+        git(self.repo, "rm", "-rq", f"{self.MATCH}.md")
+        self.commit(f"chore: drop {self.WORD}", hooks=False)
+        result = push("main")
+        # Git itself prints the name of the branch, but never the list or a match.
+        self.hidden(result, "./<file name with private data>: personal pattern found")
+        self.assertRegex(self.output(result), r"(?m)^commit [0-9a-f]{10}: personal pattern found$")
+
+        git(self.repo, "switch", "-c", "clean", "origin/main")
+        git(self.repo, "tag", "-a", "v1", "-m", f"for {self.WORD}")
+        result = push("v1")
+        self.hidden(result)
+        self.assertRegex(self.output(result), r"(?m)^tag [0-9a-f]{10}: personal pattern found$")
+
+        # Git's own error message repeats the ref name, so only the output of the check counts here.
+        line = f"refs/heads/clean {git(self.repo, 'rev-parse', 'HEAD').stdout.strip()} refs/heads/{self.MATCH} {'0' * 40}\n"
+        result = subprocess.run(["python3", "tools/check.py", "--pre-push"], input=line, cwd=self.repo,
+                                env=clean_env(self.env), capture_output=True, text=True)
+        self.hidden(result, "destination ref: personal pattern found")
+
+    def test_a_missing_or_empty_list_warns_unless_it_is_required(self):
+        gone = str(self.base / "gone.txt")
+        for text in (None, "", "# only a comment\n"):
+            if text is not None:
+                Path(gone).write_text(text)
+            for required in ("", "0"):
+                result = self.check(AGENTROL_PERSONAL_PATTERNS=gone, AGENTROL_REQUIRE_PERSONAL_PATTERNS=required)
+                self.assertEqual(result.returncode, 0, self.output(result))
+                self.assertIn("warning: no list of personal patterns", result.stderr)
+                self.assertNotIn(gone, self.output(result))
+            for mode in ((), ("--staged",), ("--pre-push",), ("--commit-msg", "Makefile")):
+                result = self.check(*mode, AGENTROL_PERSONAL_PATTERNS=gone, AGENTROL_REQUIRE_PERSONAL_PATTERNS="1")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("the list is required, but it is missing or empty", result.stdout)
+
+    def test_a_list_that_cannot_be_used_blocks_with_a_safe_message(self):
+        for bad in ("(" + self.REGEX, "", self.REGEX + "|", "(?P<" + self.WORD + ">x)"):
+            self.list.write_text(f"{self.WORD}\nre:{bad}\n")
+            self.hidden(self.check(), "a line that starts with re: is not a usable regular expression")
+        self.list.write_bytes(b"\xff\xfe\x00")
+        self.hidden(self.check(), "the list could not be read")
+        self.list.unlink()
+        self.list.symlink_to("gone")
+        self.hidden(self.check(), "the list could not be read")
+        self.list.unlink()
+        self.list.mkdir()
+        self.hidden(self.check(), "the list could not be read")
+        self.list.rmdir()
+        inside = self.repo / "list.txt"
+        inside.write_text(self.WORD)
+        self.hidden(self.check(AGENTROL_PERSONAL_PATTERNS=str(inside)), "the list must stay outside the repository")
+        self.list.symlink_to(inside)
+        self.hidden(self.check(), "the list must stay outside the repository")
+
+    def test_the_default_place_of_the_list(self):
+        (self.repo / "notes.md").write_text(self.WORD + "\n")
+        home, config = self.base / "home", self.base / "config"
+        for folder in (home / ".config", config):
+            (folder / "agentrol").mkdir(parents=True)
+        for path, env in ((config, {"XDG_CONFIG_HOME": str(config)}),
+                          (home / ".config", {"XDG_CONFIG_HOME": "", "HOME": str(home)}),
+                          (home / ".config", {"XDG_CONFIG_HOME": "relative", "HOME": str(home)})):
+            place = path / "agentrol" / "personal-patterns.txt"
+            place.write_text(self.WORD)
+            self.hidden(self.check(AGENTROL_PERSONAL_PATTERNS="", **env), "notes.md: personal pattern found")
+            place.unlink()
+
+    def test_how_patterns_match(self):
+        def found(patterns, text):
+            return check.PersonalPatterns(patterns).found_in(text)
+
+        self.assertTrue(found("a.b", "xA.Bx"))
+        self.assertFalse(found("a.b", "axb"))  # a word is never a regular expression
+        self.assertTrue(found("re:a.b", "AXB"))
+        self.assertTrue(found("re:^b$", "a\nb\nc"))
+        self.assertTrue(found("stra\u00dfe", "STRASSE"))
+        for pattern in ("Jos\u00e9", "re:jos\u00e9"):
+            self.assertTrue(found(pattern, "jose\u0301"))
+            self.assertFalse(found(pattern, "jose"))
+        self.assertFalse(found("", "anything"))
 
 
 class SymlinkTest(RepoTest):

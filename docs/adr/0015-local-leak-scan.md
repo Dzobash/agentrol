@@ -28,16 +28,21 @@ whole history. A finding or an error of the scanner blocks the push.
   "validate", so the hook never uses it. Settings from the environment are removed.
 
 **An optional list of personal patterns** stays on the owner's computer, outside the
-repository, in `~/.config/agentrol/personal-patterns.txt`. `tools/check.py` uses it in all
-three hooks and in `make check`.
+repository, in `~/.config/repository-privacy/personal-patterns.txt`. `tools/check.py` uses it
+in all three hooks and in `make check`.
 
-- One pattern per line: normal text, or a regular expression after `re:`. Both ignore upper
-  and lower case.
+- The owner's other projects already use this file, so there is only one list to keep up to
+  date. `PROJECT_PRIVACY_FILE`, the variable of those projects, names another file. If it is not
+  set, `AGENTROL_PERSONAL_PATTERNS` does so for this project.
+- The file is a Betterleaks configuration with `[[rules]]`, as in the other projects. Only the
+  `regex` of each rule is used, so a rule with other limits, such as a path, finds more here.
+- Plain lines also work: normal text, or a regular expression after `re:`. Both ignore upper
+  and lower case. A file with any TOML line is never read as plain lines.
 - A match prints only the place and "personal pattern found", never the text, the pattern,
   or its line in the list.
 - A missing list gives a warning, because contributors and CI have none.
   `AGENTROL_REQUIRE_PERSONAL_PATTERNS=1` turns the warning into an error. A list that
-  cannot be read, or with a broken regular expression, always blocks.
+  cannot be read, is broken TOML, or has an unusable regular expression always blocks.
 - Agents never open, read, or recreate the list. The tests use made-up patterns.
 
 The scan on GitHub stays. It covers pull requests from people without our hooks.
@@ -75,6 +80,11 @@ deprecation, archival, or a successor.
 - **Keep the personal patterns in the repository, encrypted or as hashes.** Contributors would
   have them too, but short names can be guessed from a hash, and a mistake publishes the list.
 
+- **Give the shared file to Betterleaks as its configuration.** No reader of our own, but
+  everyone would need it for every commit too, and file, branch, and author names would still
+  need a check of our own.
+- **A list only for this project.** Simpler, but the owner would keep the same words twice.
+
 ## Consequences
 
 - Everyone who pushes needs Betterleaks, and the installer supports only Linux on x64.
@@ -90,6 +100,10 @@ deprecation, archival, or a successor.
 - Its [built-in rules](https://github.com/betterleaks/betterleaks/blob/v2.0.3/config/betterleaks.toml)
   skip content above a size limit and some files, such as images, SVG, `go.mod`, and `go.sum`,
   here as in CI. `tools/check.py` still reads the text files among them.
+- Betterleaks reads a regular expression with the rules of Go, and `tools/check.py` with those of
+  Python. An expression that Python cannot read, or a letter group such as `[[:alpha:]]` that it
+  would misread, blocks with a message. Small differences remain: in Python, `\b` and `\w` also
+  know letters with an accent.
 - Personal patterns are not searched in the picture data of a PNG, only in its name.
 - The hook checks the version that the program reports, not its checksum. The installer
   checks the checksum.

@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parent.parent
 # No test may see the owner's home folder, list of personal patterns, or installed Betterleaks.
 SANDBOX = Path(tempfile.mkdtemp(prefix="checkhome-")).resolve()
 atexit.register(shutil.rmtree, SANDBOX, ignore_errors=True)
-for name in [k for k in os.environ if k.startswith(("AGENTROL_", "BETTERLEAKS_", "FAKE_"))]:
+for name in [k for k in os.environ if k.startswith(("PROJECT_PRIVACY_", "AGENTROL_", "BETTERLEAKS_", "FAKE_"))]:
     del os.environ[name]
 os.environ["HOME"] = str(SANDBOX)
 os.environ["XDG_CONFIG_HOME"] = str(SANDBOX / "config")
@@ -74,7 +74,7 @@ TEMP_MAKEFILE = "check: check-docs\n\ncheck-docs:\n\tpython3 tools/check.py\n"
 def clean_env(extra=None):
     # Hooks set GIT_DIR, GIT_INDEX_FILE, etc.; strip them so temporary repos never touch the real repo.
     # Also isolate from the user's global and system Git config (e.g. commit signing).
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "PROJECT_PRIVACY_", "AGENTROL_"))}
     env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["GIT_CONFIG_SYSTEM"] = os.devnull
     env["BETTERLEAKS_BIN"] = str(SCANNER)
@@ -203,6 +203,18 @@ class IsolationTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         finally:
             shutil.rmtree(base, ignore_errors=True)
+
+    def test_a_list_of_personal_patterns_outside_does_not_affect_temp_repos(self):
+        with tempfile.TemporaryDirectory(prefix="checklist-") as folder:
+            broken = Path(folder) / "repository-privacy" / "personal-patterns.txt"
+            broken.parent.mkdir()
+            broken.write_text("re:(")  # would block every check that reads it
+            for extra in ({"PROJECT_PRIVACY_FILE": str(broken)}, {"AGENTROL_PERSONAL_PATTERNS": str(broken)},
+                          {"XDG_CONFIG_HOME": folder}):
+                result = subprocess.run(
+                    [sys.executable, "-m", "unittest", "test_check.StagedTest.test_a_clean_staged_commit_passes"],
+                    cwd=Path(__file__).resolve().parent, env=clean_env(extra), capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class StagedTest(RepoTest):
@@ -697,7 +709,7 @@ class PersonalPatternsTest(RepoTest):
     def test_a_list_that_cannot_be_used_blocks_with_a_safe_message(self):
         for bad in ("(" + self.REGEX, "", self.REGEX + "|", "(?P<" + self.WORD + ">x)"):
             self.list.write_text(f"{self.WORD}\nre:{bad}\n")
-            self.hidden(self.check(), "a line that starts with re: is not a usable regular expression")
+            self.hidden(self.check(), "a line that starts with re: is missing or is not a usable regular expression")
         self.list.write_bytes(b"\xff\xfe\x00")
         self.hidden(self.check(), "the list could not be read")
         self.list.unlink()
@@ -717,14 +729,82 @@ class PersonalPatternsTest(RepoTest):
         (self.repo / "notes.md").write_text(self.WORD + "\n")
         home, config = self.base / "home", self.base / "config"
         for folder in (home / ".config", config):
-            (folder / "agentrol").mkdir(parents=True)
+            (folder / "repository-privacy").mkdir(parents=True)
         for path, env in ((config, {"XDG_CONFIG_HOME": str(config)}),
                           (home / ".config", {"XDG_CONFIG_HOME": "", "HOME": str(home)}),
                           (home / ".config", {"XDG_CONFIG_HOME": "relative", "HOME": str(home)})):
-            place = path / "agentrol" / "personal-patterns.txt"
+            place = path / "repository-privacy" / "personal-patterns.txt"
             place.write_text(self.WORD)
             self.hidden(self.check(AGENTROL_PERSONAL_PATTERNS="", **env), "notes.md: personal pattern found")
             place.unlink()
+
+    def test_the_shared_variable_comes_first(self):
+        (self.repo / "notes.md").write_text(self.WORD + "\n")
+        other = self.base / "other.txt"
+        other.write_text("not-in-any-" + "file\n")
+        for shared, own, found in ((self.list, other, True), (other, self.list, False), ("", self.list, True)):
+            result = self.check(PROJECT_PRIVACY_FILE=str(shared), AGENTROL_PERSONAL_PATTERNS=str(own))
+            if found:
+                self.hidden(result, "notes.md: personal pattern found")
+            else:
+                self.assertEqual(result.returncode, 0, self.output(result))
+
+    def test_the_rules_of_a_betterleaks_file_are_used(self):
+        spaced = self.WORD.replace(" ", "[ _-]")
+        self.list.write_text(f"""# made up
+title = "Made up"
+
+[[rules]]
+id = "personal-name-1"
+description = "Name {self.WORD}"
+regex = '(?i)\\b{spaced}\\b'
+keywords = ["ignored"]
+
+[[rules]]
+id = "personal-device-1"
+regex = '{self.REGEX}'
+path = "ignored"
+""")
+        for text in (self.WORD, self.WORD.upper().replace(" ", "_"), self.MATCH):
+            (self.repo / "notes.md").write_text(f"for {text}.\n")
+            self.hidden(self.check(), "notes.md: personal pattern found")
+            self.hidden(self.commit("docs: add notes", env=self.env), "notes.md: personal pattern found")
+        (self.repo / "notes.md").write_text("clean\n")
+        self.hidden(self.commit(f"docs: add notes\n\nfor {self.WORD}", env=self.env), "commit message: personal pattern found")
+        (self.repo / f"{self.MATCH}.md").write_text("clean\n")
+        self.hidden(self.check(), "./<file name with private data>: personal pattern found")
+        (self.repo / f"{self.MATCH}.md").unlink()
+        # Without (?i), upper and lower case count, as in Betterleaks. An id or description is not a pattern.
+        (self.repo / "notes.md").write_text(f"{self.MATCH.upper()} personal-name-1\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, self.output(result))
+        self.assertNotIn("warning", self.output(result))
+
+    def test_a_broken_betterleaks_file_blocks_with_a_safe_message(self):
+        name, unusable = f'id = "{self.WORD}"', "the regex of a rule is missing or is not a usable regular expression"
+        good = f"[[rules]]\nregex = '{self.REGEX}'\n"
+        second = f"{good}[[rules]]\n{name}\n"
+        for text, message in ((f"[[rules]]\n{name}\nregex = '{self.WORD}\n", "not valid TOML"),
+                              (f"[[rules]\n{name}\n", "not valid TOML"),
+                              (f"{self.WORD}\n{good}", "not valid TOML"),  # plain lines and rules in one file
+                              (f"regex = {self.WORD}\n", "not valid TOML"),
+                              (f"title = '{self.WORD}'\n", "has no [[rules]]"),
+                              (f"[rules]\n{name}\n", "has no [[rules]]"),
+                              (f"rules = []\n{name}\n", "has no [[rules]]"),
+                              (f"rules = ['{self.WORD}']\n", unusable),
+                              (second, unusable),
+                              (second + "regex = 7\n", unusable),
+                              (second + "regex = ''\n", unusable),
+                              (second + f"regex = '({self.WORD}'\n", unusable),
+                              # Go and Python read these differently.
+                              (second + f"regex = '{self.WORD}[[:digit:]]'\n", unusable),
+                              (second + f"regex = '{self.WORD}[^[:space:]]'\n", unusable),
+                              (second + f"regex = '{self.WORD}[a--z]'\n", unusable),
+                              (second + f"regex = '{self.WORD}\\pL'\n", unusable)):
+            with self.subTest(text=text):
+                self.list.write_text(text)
+                self.hidden(self.check(), message)
+        self.hidden(self.commit("docs: add notes", env=self.env), unusable)
 
     def test_how_patterns_match(self):
         def found(patterns, text):

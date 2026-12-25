@@ -220,7 +220,7 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 - [ ] **Quota check:** it refuses new work on a subscription that is too low, or on another plan or model than the quota tool chooses. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex, Mistral Vibe, and Grok, as [this table](.agents/hooks/README.md) shows. Codex and Grok need this in the main folder of every project. Vibe also needs `~/.t3/worktrees`, because agents often work there. Until then these three skip it.
 
 - [ ] **Leak check:** run `make setup` and `make install-betterleaks` in this repository. Without Betterleaks every push is blocked, also the pushes of agents. Run the second command again when a push asks for it.
-- [ ] **Your personal words:** list your real name, private domains, and device names in `~/.config/agentrol/personal-patterns.txt`, as [this example](CONTRIBUTING.md#personal-patterns) shows. Commits and pushes with one of them are then blocked, and the message never shows the word. Write the list yourself in an editor. Agents may not open it, so never paste it into a chat.
+- [ ] **Your personal words:** list your real name, private domains, and device names in `~/.config/repository-privacy/personal-patterns.txt`, as [this example](CONTRIBUTING.md#personal-patterns) shows. Commits and pushes with one of them are then blocked, and the message never shows the word. If you already have this file for another project, it works here without a change. Write the list yourself in an editor. Agents may not open it, so never paste it into a chat.
 
 ## Use these files in another project
 

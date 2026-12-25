@@ -20,6 +20,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tomllib
 import unicodedata
 import warnings
 from pathlib import Path, PurePosixPath
@@ -64,26 +65,52 @@ class Refused(Exception):
 
 
 class PersonalPatterns:
-    """The owner's own private words. Neither a pattern nor a match may ever be printed (ADR 0015)."""
+    """The owner's own private words. Neither a pattern nor a match may ever be printed (ADR 0015).
+
+    The list is a Betterleaks configuration with [[rules]], shared with other projects, or plain lines.
+    """
+
+    # A line that only TOML has. A file with one is never read as plain lines, so a mistake cannot hide in it.
+    TOML = re.compile(r"""\[|[\w."'-]+\s*=""")
+    # Python reads these letter groups of Go as something else, without an error.
+    GO_ONLY = re.compile(r"\[:\^?\w+:\]")
 
     def __init__(self, text: str = ""):
         self.words, self.regexes = [], []
-        for line in text.split("\n"):
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if not line.startswith("re:"):
+        lines = [line.strip() for line in text.split("\n")]
+        lines = [line for line in lines if line and not line.startswith("#")]
+        if any(self.TOML.match(line) for line in lines):
+            self.add_rules(text)
+            return
+        for line in lines:
+            if line.startswith("re:"):
+                self.add_regex(line[3:].strip(), re.I | re.M, "a line that starts with re:")
+            else:
                 self.words.append(self.fold(line))
-                continue
+
+    def add_rules(self, text: str) -> None:
+        try:
+            rules = tomllib.loads(text).get("rules")
+        except tomllib.TOMLDecodeError:
+            raise Refused("personal patterns: the list is not valid TOML") from None
+        if not isinstance(rules, list) or not rules:
+            raise Refused("personal patterns: the list is TOML, but it has no [[rules]]")
+        for rule in rules:
+            # Only the regex counts. What else would narrow a rule, such as a path, is left out on purpose.
+            self.add_regex(rule.get("regex") if isinstance(rule, dict) else None, 0, "the regex of a rule")
+
+    def add_regex(self, source: object, flags: int, what: str) -> None:
+        regex = None
+        if isinstance(source, str) and not self.GO_ONLY.search(source):
             try:
                 with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    regex = re.compile(unicodedata.normalize("NFC", line[3:].strip()), re.I | re.M)
-            except (re.error, OverflowError, RecursionError):
-                regex = None
-            if regex is None or regex.search(""):  # one that matches an empty text would match every file
-                raise Refused("personal patterns: a line that starts with re: is not a usable regular expression")
-            self.regexes.append(regex)
+                    warnings.simplefilter("error")  # Python warns about a set that may mean something else
+                    regex = re.compile(unicodedata.normalize("NFC", source), flags)
+            except (re.error, OverflowError, RecursionError, Warning):
+                pass
+        if regex is None or regex.search(""):  # one that matches an empty text would match every file
+            raise Refused(f"personal patterns: {what} is missing or is not a usable regular expression")
+        self.regexes.append(regex)
 
     @staticmethod
     def fold(text: str) -> str:
@@ -107,11 +134,14 @@ PERSONAL = PersonalPatterns()  # main() fills it, so importing this file never o
 
 
 def load_personal_patterns() -> PersonalPatterns:
-    """Read the optional list outside the repository. Only a missing or empty list is a warning."""
-    named = os.environ.get("AGENTROL_PERSONAL_PATTERNS")
+    """Read the optional list outside the repository. Only a missing or empty list is a warning.
+
+    The first variable and the default place are the same as in the owner's other projects (ADR 0015).
+    """
+    named = os.environ.get("PROJECT_PRIVACY_FILE") or os.environ.get("AGENTROL_PERSONAL_PATTERNS")
     config = os.environ.get("XDG_CONFIG_HOME", "")
     folder = Path(config) if os.path.isabs(config) else Path.home() / ".config"
-    path = Path(named) if named else folder / "agentrol" / "personal-patterns.txt"
+    path = Path(named) if named else folder / "repository-privacy" / "personal-patterns.txt"
     try:
         if path.resolve().is_relative_to(ROOT):
             raise Refused("personal patterns: the list must stay outside the repository")

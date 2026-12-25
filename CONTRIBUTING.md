@@ -42,7 +42,22 @@ the file and commit without the value. Never add `-v` to it: that would send the
 ## Personal patterns
 
 The checks cannot guess your real name, private domains, or device names. You can list them in
-`~/.config/agentrol/personal-patterns.txt` (or under `$XDG_CONFIG_HOME`):
+`~/.config/repository-privacy/personal-patterns.txt` (or under `$XDG_CONFIG_HOME`). Other projects
+can use the same file. It has one of two formats.
+
+**Rules of Betterleaks**, in [TOML](https://github.com/betterleaks/betterleaks/blob/v2.0.3/docs/config.md):
+
+```toml
+[[rules]]
+id = "personal-name-1"
+description = "Real name"
+regex = '(?i)\bjane[ _-]example\b'
+```
+
+- Only `regex` is used here. Everything else in the file is ignored, also what would narrow a rule.
+- Without `(?i)`, upper and lower case count.
+
+**Plain lines:**
 
 ```text
 # One pattern per line. Upper and lower case do not matter.
@@ -53,17 +68,23 @@ re:nas-\d+
 
 - A normal line matches exactly this text, also inside a longer word. After `re:` comes a
   [regular expression](https://docs.python.org/3/library/re.html#regular-expression-syntax).
+
+For both formats:
+
 - The hooks and `make check` then refuse text files, file names, commit messages, tags, and
   branches with a match. They print only the place and "personal pattern found". They cannot read
   words inside a picture.
 - The list must stay outside the repository. Never paste it into an issue or an AI chat.
   Agents never open it.
 - Without a list you get a warning, and the other checks still run. Set
-  `AGENTROL_REQUIRE_PERSONAL_PATTERNS=1` to block instead. A broken `re:` line always blocks.
+  `AGENTROL_REQUIRE_PERSONAL_PATTERNS=1` to block instead. A broken file always blocks:
+  invalid TOML, a rule without `regex`, or an expression that Python cannot read or could
+  read differently, such as `[[:alpha:]]`.
 - A new branch is checked with its whole history. Leave out words that are already public here,
   such as your GitHub name.
 
-`AGENTROL_PERSONAL_PATTERNS` names another file. See [ADR 0015](docs/adr/0015-local-leak-scan.md).
+`PROJECT_PRIVACY_FILE` names another file for all projects that know this variable. If it is not
+set, `AGENTROL_PERSONAL_PATTERNS` does so only here. See [ADR 0015](docs/adr/0015-local-leak-scan.md).
 
 ## Checks on GitHub
 

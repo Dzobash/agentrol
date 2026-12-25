@@ -107,6 +107,8 @@ class IsolationTest(unittest.TestCase):
             git(other, "init", "-b", "main")
             git(other, "config", "user.name", "Other User")
             git(other, "config", "user.email", "other@example.com")
+            # A commit starts maintenance in the background. Its lock file would come and go between the snapshots.
+            git(other, "config", "maintenance.auto", "false")
             (other / "keep.txt").write_text("unchanged\n")
             git(other, "add", "keep.txt")
             self.assertEqual(git(other, "commit", "-m", "chore: keep").returncode, 0)

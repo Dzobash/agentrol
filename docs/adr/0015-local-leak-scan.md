@@ -82,10 +82,15 @@ deprecation, archival, or a successor.
   the [dependency check](../../.agents/dependencies.md). Then every computer needs the
   installer again.
 - Betterleaks always reads the messages of **all** local tags. A key in an old local tag blocks
-  every push until that tag is gone. A tag without a local name is refused, because its
-  message would not be read.
+  every push until that tag is gone. A pushed tag without a local name is refused, because its
+  message would not be read. A tag inside a named tag is read
+  ([source](https://github.com/betterleaks/betterleaks/blob/v2.0.3/sources/gogit/metadata.go)).
 - Betterleaks ends with the same code for a finding and for an unfinished scan, so the message
-  names both. It skips content above its size limits, here as in CI.
+  names both.
+- Its [built-in rules](https://github.com/betterleaks/betterleaks/blob/v2.0.3/config/betterleaks.toml)
+  skip content above a size limit and some files, such as images, SVG, `go.mod`, and `go.sum`,
+  here as in CI. `tools/check.py` still reads the text files among them.
+- Personal patterns are not searched in the picture data of a PNG, only in its name.
 - The hook checks the version that the program reports, not its checksum. The installer
   checks the checksum.
 - A pattern that already appears in the published history blocks every new branch, because its

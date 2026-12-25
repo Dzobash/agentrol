@@ -53,8 +53,9 @@ re:nas-\d+
 
 - A normal line matches exactly this text, also inside a longer word. After `re:` comes a
   [regular expression](https://docs.python.org/3/library/re.html#regular-expression-syntax).
-- The hooks and `make check` then refuse files, names, commit messages, tags, and branches
-  with a match. They print only the place and "personal pattern found".
+- The hooks and `make check` then refuse text files, file names, commit messages, tags, and
+  branches with a match. They print only the place and "personal pattern found". They cannot read
+  words inside a picture.
 - The list must stay outside the repository. Never paste it into an issue or an AI chat.
   Agents never open it.
 - Without a list you get a warning, and the other checks still run. Set

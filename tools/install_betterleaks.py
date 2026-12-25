@@ -9,6 +9,7 @@ it with the checksum in tools/betterleaks.json before opening it, and takes only
 
 import argparse
 import hashlib
+import http.client
 import io
 import os
 import platform
@@ -92,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         archive = download(URL.format(version))
         verify(archive, digest)
         install(program_from(archive), dest)
-    except (Refused, OSError, ValueError, EOFError, tarfile.TarError) as error:
+    except (Refused, OSError, ValueError, EOFError, http.client.HTTPException, tarfile.TarError) as error:
         print(f"Betterleaks was not installed: {error}", file=sys.stderr)
         return 1
     print(f"Betterleaks {version} is installed. Its checksum matched.")

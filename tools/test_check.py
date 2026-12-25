@@ -47,9 +47,16 @@ if "FAKE_LOG" in os.environ:
     with open(os.environ["FAKE_LOG"], "a") as log:
         log.write(json.dumps([args, dict(os.environ)]) + "\\n")
 revision, = [a.split("=", 1)[1] for a in args if a.startswith("--revision=")]
+os.environ.update(GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.devnull)
 def git(*command):
     return subprocess.run(["git", *command], capture_output=True, text=True, check=True).stdout
-text = git("log", "-m", "-p", "--format=%B", revision) + git("for-each-ref", "--format=%(contents)", "refs/tags")
+text = git("log", "-m", "-p", "--format=%B", revision)
+# Like tagMessages in sources/gogit/metadata.go of v2.0.3: every tag name, and from there each tag inside a tag.
+for sha in git("for-each-ref", "--format=%(objectname)", "refs/tags").split():
+    while git("cat-file", "-t", sha).strip() == "tag":
+        tag = git("cat-file", "tag", sha)
+        text += tag
+        sha = tag.split()[1]
 if "{MARKER}" in text:
     print("found {MARKER}")
     print("found {MARKER}", file=sys.stderr)
@@ -245,6 +252,32 @@ class PushTest(RepoTest):
         self.assertIn("list.txt", out)
         self.assertIn("email address", out)
         self.assertNotIn("now" + "here.test", out)  # the value itself is never printed
+
+    def test_replaced_objects_and_grafts_do_not_hide_what_is_pushed(self):
+        self.start()
+        clean = git(self.repo, "rev-parse", "main").stdout.strip()
+        leak = self.repo / "list.txt"
+        leak.write_text("mail some" + "one@" + "now" + "here.test\n")
+        git(self.repo, "add", "-A")
+        blob = git(self.repo, "rev-parse", ":list.txt").stdout.strip()
+        other = git(self.repo, "rev-parse", "main:Makefile").stdout.strip()
+        self.assertEqual(git(self.repo, "replace", blob, other).returncode, 0)
+        staged = run("python3", "tools/check.py", "--staged", cwd=self.repo)
+        self.assertIn("list.txt: email address", staged.stdout)
+        git(self.repo, "replace", "-d", blob)
+
+        self.assertEqual(self.commit("chore: add the list", hooks=False).returncode, 0)
+        bad = git(self.repo, "rev-parse", "main").stdout.strip()
+        self.assertEqual(git(self.repo, "replace", bad, clean).returncode, 0)
+        self.assertIn("list.txt: email address", self.output(git(self.repo, "push", "origin", "main")))
+        git(self.repo, "replace", "-d", bad)
+
+        git(self.repo, "rm", "-q", "list.txt")
+        self.assertEqual(self.commit("chore: drop the list", hooks=False).returncode, 0)
+        last = git(self.repo, "rev-parse", "main").stdout.strip()
+        (self.repo / ".git" / "info").mkdir(exist_ok=True)
+        (self.repo / ".git" / "info" / "grafts").write_text(f"{last} {clean}\n")
+        self.assertIn("list.txt: email address", self.output(git(self.repo, "push", "origin", "main")))
 
     def test_private_data_in_a_commit_message_is_caught(self):
         self.start()
@@ -481,6 +514,10 @@ class BetterleaksTest(RepoTest):
         self.blocked(self.push("feature"), "Betterleaks found")
         self.assertEqual(git(self.repo, "tag", "-a", "v1", "-m", MARKER, "main").returncode, 0)
         self.blocked(self.push("v1"), "Betterleaks found")
+        # The same tag inside another one, without a name of its own.
+        git(self.repo, "tag", "-a", "outer", "-m", "clean", "v1")
+        git(self.repo, "tag", "-d", "v1")
+        self.blocked(self.push("outer"), "Betterleaks found")
 
     def test_only_outgoing_commits_are_scanned_with_the_flags_of_ci(self):
         flags = ["--include=merges,commit-messages,tag-messages", "--redact", "--silent", "--no-allow-signatures"]

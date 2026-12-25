@@ -3,6 +3,7 @@
 
 import contextlib
 import hashlib
+import http.client
 import io
 import shutil
 import sys
@@ -83,6 +84,15 @@ class InstallTest(unittest.TestCase):
     def test_another_checksum_is_refused_before_the_archive_is_opened(self):
         with mock.patch.object(tarfile, "open", side_effect=AssertionError("opened too early")):
             self.refused("checksum", b"not an archive", digest="0" * 64)
+
+    def test_a_broken_download_gives_a_short_message(self):
+        out = io.StringIO()
+        with (mock.patch.object(tool, "download", side_effect=http.client.IncompleteRead(b"half")),
+              mock.patch.object(tool.platform, "system", return_value="Linux"),
+              mock.patch.object(tool.platform, "machine", return_value="x86_64"), contextlib.redirect_stderr(out)):
+            self.assertEqual(tool.main(["--dest", str(self.dest)]), 1)
+        self.assertIn("Betterleaks was not installed", out.getvalue())
+        self.assertFalse(self.dest.exists())
 
     def test_an_older_version_is_replaced_and_kept_after_a_failure(self):
         self.dest.parent.mkdir()

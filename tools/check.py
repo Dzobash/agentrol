@@ -132,7 +132,9 @@ def load_personal_patterns() -> PersonalPatterns:
 def git(*args: str, text: bool = True, input_data: bytes | str | None = None):
     if isinstance(input_data, str):
         input_data = input_data.encode()
-    run = subprocess.run(["git", *args], cwd=ROOT, input=input_data, capture_output=True, check=True)
+    # A push sends the real objects, so never read what "git replace" or a graft shows instead of them.
+    env = os.environ | {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull}
+    run = subprocess.run(["git", *args], cwd=ROOT, env=env, input=input_data, capture_output=True, check=True)
     return run.stdout.decode("utf-8", "replace") if text else run.stdout
 
 
@@ -664,7 +666,7 @@ def check_pre_push() -> tuple[list[str], str]:
             if target_kind != "commit":
                 errors.append(f"ref {local_sha[:10]} does not point to a commit")
                 continue
-            # Betterleaks reads tag messages only from local tag names.
+            # Betterleaks starts at the local tag names. From there it also reads a tag inside a tag.
             if target_sha != local_sha and local_sha not in tag_refs:
                 errors.append(f"tag {local_sha[:10]}: push it by its local tag name, so that its message can be scanned")
             revision = target_sha

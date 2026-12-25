@@ -20,3 +20,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0012](0012-more-routes-security-jobs-and-a-mistral-pace.md) | More routes, security jobs, and a pace for Mistral | Accepted |
 | [0013](0013-route-check-switched-on.md) | The route check is switched on, without reservations | Accepted |
 | [0014](0014-public-ci.md) | Checks and dependency updates before going public | Accepted |
+| [0015](0015-local-leak-scan.md) | Find leaked keys and personal data before a push | Accepted |

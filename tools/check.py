@@ -6,6 +6,9 @@ Modes:
   --staged           the content staged in the Git index (pre-commit hook)
   --pre-push         every outgoing commit, refs read from stdin (pre-push hook)
   --commit-msg FILE  a commit message (commit-msg hook)
+
+Every mode also uses the optional list of personal patterns, and --pre-push also runs
+Betterleaks (ADR 0015).
 """
 
 import getpass
@@ -13,9 +16,13 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tomllib
+import unicodedata
+import warnings
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,12 +54,117 @@ KEYS = re.compile(
 RULES_LIMIT = 24000
 SUBJECT = re.compile(r"^(feat|fix|docs|test|refactor|ci|chore|build|perf|revert)(\([^)]+\))?!?: .+")
 GIT_SUBJECT = re.compile(r"^(?:Merge|Revert|fixup!|squash!) ")
+OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+PIN = ROOT / "tools" / "betterleaks.json"
+# The same flags as in CI. Never add -v, --validate or --analyze: they send found keys to their provider.
+SCAN_FLAGS = ("--include=merges,commit-messages,tag-messages", "--redact", "--silent", "--no-allow-signatures")
+
+
+class Refused(Exception):
+    """A check that cannot run. The message is safe to print."""
+
+
+class PersonalPatterns:
+    """The owner's own private words. Neither a pattern nor a match may ever be printed (ADR 0015).
+
+    The list is a Betterleaks configuration with [[rules]], shared with other projects, or plain lines.
+    """
+
+    # A line that only TOML has. A file with one is never read as plain lines, so a mistake cannot hide in it.
+    TOML = re.compile(r"""\[|[\w."'-]+\s*=""")
+    # Python reads these letter groups of Go as something else, without an error.
+    GO_ONLY = re.compile(r"\[:\^?\w+:\]")
+
+    def __init__(self, text: str = ""):
+        self.words, self.regexes = [], []
+        lines = [line.strip() for line in text.split("\n")]
+        lines = [line for line in lines if line and not line.startswith("#")]
+        if any(self.TOML.match(line) for line in lines):
+            self.add_rules(text)
+            return
+        for line in lines:
+            if line.startswith("re:"):
+                self.add_regex(line[3:].strip(), re.I | re.M, "a line that starts with re:")
+            else:
+                self.words.append(self.fold(line))
+
+    def add_rules(self, text: str) -> None:
+        try:
+            rules = tomllib.loads(text).get("rules")
+        except tomllib.TOMLDecodeError:
+            raise Refused("personal patterns: the list is not valid TOML") from None
+        if not isinstance(rules, list) or not rules:
+            raise Refused("personal patterns: the list is TOML, but it has no [[rules]]")
+        for rule in rules:
+            # Only the regex counts. What else would narrow a rule, such as a path, is left out on purpose.
+            self.add_regex(rule.get("regex") if isinstance(rule, dict) else None, 0, "the regex of a rule")
+
+    def add_regex(self, source: object, flags: int, what: str) -> None:
+        regex = None
+        if isinstance(source, str) and not self.GO_ONLY.search(source):
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")  # Python warns about a set that may mean something else
+                    regex = re.compile(unicodedata.normalize("NFC", source), flags)
+            except (re.error, OverflowError, RecursionError, Warning):
+                pass
+        if regex is None or regex.search(""):  # one that matches an empty text would match every file
+            raise Refused(f"personal patterns: {what} is missing or is not a usable regular expression")
+        self.regexes.append(regex)
+
+    @staticmethod
+    def fold(text: str) -> str:
+        """Upper and lower case, and the two ways to store a letter with an accent, count as equal."""
+        return unicodedata.normalize("NFC", unicodedata.normalize("NFD", text).casefold())
+
+    def __bool__(self) -> bool:
+        return bool(self.words or self.regexes)
+
+    def found_in(self, text: str) -> bool:
+        if self.words:
+            folded = self.fold(text)
+            if any(word in folded for word in self.words):
+                return True
+        if self.regexes:
+            text = unicodedata.normalize("NFC", text)
+        return any(regex.search(text) for regex in self.regexes)
+
+
+PERSONAL = PersonalPatterns()  # main() fills it, so importing this file never opens the list
+
+
+def load_personal_patterns() -> PersonalPatterns:
+    """Read the optional list outside the repository. Only a missing or empty list is a warning.
+
+    The first variable and the default place are the same as in the owner's other projects (ADR 0015).
+    """
+    named = os.environ.get("PROJECT_PRIVACY_FILE") or os.environ.get("AGENTROL_PERSONAL_PATTERNS")
+    config = os.environ.get("XDG_CONFIG_HOME", "")
+    folder = Path(config) if os.path.isabs(config) else Path.home() / ".config"
+    path = Path(named) if named else folder / "repository-privacy" / "personal-patterns.txt"
+    try:
+        if path.resolve().is_relative_to(ROOT):
+            raise Refused("personal patterns: the list must stay outside the repository")
+        patterns = PersonalPatterns(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise Refused("personal patterns: the list could not be read") from None
+        patterns = PersonalPatterns()
+    except (OSError, RuntimeError, ValueError):
+        raise Refused("personal patterns: the list could not be read") from None
+    if not patterns:
+        if os.environ.get("AGENTROL_REQUIRE_PERSONAL_PATTERNS", "0") not in ("", "0"):
+            raise Refused("personal patterns: the list is required, but it is missing or empty")
+        print("warning: no list of personal patterns, so they are not checked (see CONTRIBUTING.md)", file=sys.stderr)
+    return patterns
 
 
 def git(*args: str, text: bool = True, input_data: bytes | str | None = None):
     if isinstance(input_data, str):
         input_data = input_data.encode()
-    run = subprocess.run(["git", *args], cwd=ROOT, input=input_data, capture_output=True, check=True)
+    # A push sends the real objects, so never read what "git replace" or a graft shows instead of them.
+    env = os.environ | {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull}
+    run = subprocess.run(["git", *args], cwd=ROOT, env=env, input=input_data, capture_output=True, check=True)
     return run.stdout.decode("utf-8", "replace") if text else run.stdout
 
 
@@ -144,6 +256,8 @@ def check_private(text: str) -> list[str]:
     for name, what in ((getpass.getuser(), "your user name"), (socket.gethostname(), "this computer's name")):
         if len(name) > 3 and name not in SAFE_USERS and re.search(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])", text, re.I):
             errors.append(what)
+    if PERSONAL.found_in(text):
+        errors.append("personal pattern found")
     return errors
 
 
@@ -245,7 +359,7 @@ def check_links(path: Path, text: str) -> list[str]:
 
 def check_svg(text: str) -> list[str]:
     bad = re.findall(r"<(?:script|text|image|metadata|style)\b|inkscape:|sodipodi:|\bon\w+=|(?:href|url)\s*[=(]\s*[\"']?(?:https?:|data:)", text)
-    return [f"not allowed in a logo file: {b}" for b in bad]
+    return [f"not allowed in a logo file: {'private data' if check_private(b) else b}" for b in bad]
 
 
 def check_png(data: bytes) -> list[str]:
@@ -394,9 +508,27 @@ def check_routes(text: str, policy: dict) -> list[str]:
     return []
 
 
+def read_pin() -> tuple[str, str]:
+    """The Betterleaks version and the checksum of its Linux x64 archive."""
+    pin = json.loads(PIN.read_text())
+    version, digest = pin.get("version"), pin.get("linux_x64_sha256")
+    if not (re.fullmatch(r"\d+\.\d+\.\d+", str(version)) and re.fullmatch(r"[0-9a-f]{64}", str(digest))):
+        raise ValueError("malformed pin")
+    return version, digest
+
+
+def check_pin(workflow: str) -> list[str]:
+    """CI and the local scan must use the same release of Betterleaks (ADR 0015)."""
+    version, digest = read_pin()
+    if (re.findall(r"^ *VERSION: *(.*?) *$", workflow, re.M) != [f"'{version}'"]
+            or re.findall(r"^ *SHA256: *(.*?) *$", workflow, re.M) != [f"'{digest}'"]):
+        return [".github/workflows/ci.yml: Betterleaks version or checksum differs from tools/betterleaks.json"]
+    return []
+
+
 def check_working() -> tuple[list[str], str]:
     errors, checked = [], 0
-    routing = {}
+    routing, workflow = {}, None
     for path in files():
         checked += 1
         name = path.relative_to(ROOT).as_posix()
@@ -419,12 +551,16 @@ def check_working() -> tuple[list[str], str]:
                 found += check_size(name, data)
                 if name in (".agents/routing.md", "tools/t3-quota-mcp/routes.json"):
                     routing[name] = data.decode()
+                if name == ".github/workflows/ci.yml":
+                    workflow = data.decode("utf-8", "replace")
                 if name.endswith(".md"):
                     found += check_links(path, data.decode("utf-8", "replace"))
         label = safe_label(name)
         errors += [f"{label}: {e}" for e in found]
     if "tools/t3-quota-mcp/routes.json" in routing:
         errors += check_routes(routing.get(".agents/routing.md", ""), json.loads(routing["tools/t3-quota-mcp/routes.json"]))
+    if workflow is not None:
+        errors += check_pin(workflow)
     return errors, f"docs: {checked} files checked"
 
 
@@ -493,8 +629,54 @@ def peel_and_check_tag(sha: str, seen_tags: set[str]) -> tuple[str, str, list[st
     return cur, kind, errors
 
 
+def scanner_env() -> dict[str, str]:
+    """No settings from outside: Betterleaks reads its own variables and some of Git's."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("BETTERLEAKS_", "GITLEAKS_", "GIT_"))}
+    return env | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def find_scanner() -> str:
+    """Return the path of the pinned Betterleaks. BETTERLEAKS_BIN is only for the tests."""
+    version, _ = read_pin()
+    path = os.environ.get("BETTERLEAKS_BIN") or shutil.which("betterleaks")
+    if not path:
+        found = "it was not found in PATH"
+    else:
+        try:
+            result = subprocess.run([path, "--version"], cwd=ROOT, env=scanner_env(), stdin=subprocess.DEVNULL,
+                                    capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            found = "the installed one does not start"
+        else:
+            answer = result.stdout.decode("utf-8", "replace").strip()
+            if result.returncode == 0 and answer == version:
+                return path
+            known = result.returncode == 0 and re.fullmatch(r"v?\d[\w.+-]{0,30}|dev", answer)
+            found = f"version {answer} was found" if known else "the installed one gives no version"
+    raise Refused(f"Betterleaks {version} must check every push, but {found}. Run: make install-betterleaks")
+
+
+def scan_with_betterleaks(scanner: str, revision: str) -> list[str]:
+    """Scan commits like CI does. Its own output is never shown, because it can name private files."""
+    result = subprocess.run([scanner, "git", ".", f"--revision={revision}", *SCAN_FLAGS], cwd=ROOT,
+                            env=scanner_env(), stdin=subprocess.DEVNULL, capture_output=True)
+    if result.returncode == 0:
+        return []
+    # Betterleaks ends with 1 both for a finding and for a scan that it could not finish.
+    what = ("found a possible secret, or could not finish" if result.returncode == 1
+            else f"failed with exit code {result.returncode}")
+    flags = " ".join(flag for flag in SCAN_FLAGS if flag != "--silent")
+    return [f"Betterleaks {what}. To see where, without the value: betterleaks git . --revision={revision} {flags}"]
+
+
 def check_pre_push() -> tuple[list[str], str]:
     errors, checked = [], 0
+    try:
+        scanner = find_scanner()
+    except Refused as error:
+        errors.append(str(error))
+        scanner = None
+    revisions, tag_refs = [], set(git("for-each-ref", "--format=%(objectname)", "refs/tags").split())
     seen_commits, seen_tags, checked_entries = set(), set(), set()
     for line in sys.stdin:
         parts = line.split()
@@ -502,6 +684,9 @@ def check_pre_push() -> tuple[list[str], str]:
             errors.append("pre-push input line must have exactly four fields")
             continue
         _, local_sha, remote_ref, remote_sha = parts
+        if not (OBJECT_ID.fullmatch(local_sha) and OBJECT_ID.fullmatch(remote_sha)):
+            errors.append("pre-push input line must have two full object ids")
+            continue
         if set(local_sha) == {"0"}:
             continue  # deleting a remote ref pushes no content
         errors += [f"destination ref: {e}" for e in check_private(remote_ref)]
@@ -511,19 +696,28 @@ def check_pre_push() -> tuple[list[str], str]:
             if target_kind != "commit":
                 errors.append(f"ref {local_sha[:10]} does not point to a commit")
                 continue
-            if set(remote_sha) == {"0"}:
-                commits = git("rev-list", target_sha).split()
-            else:
-                commits = git("rev-list", f"{remote_sha}..{target_sha}").split()
+            # Betterleaks starts at the local tag names. From there it also reads a tag inside a tag.
+            if target_sha != local_sha and local_sha not in tag_refs:
+                errors.append(f"tag {local_sha[:10]}: push it by its local tag name, so that its message can be scanned")
+            revision = target_sha
+            if set(remote_sha) != {"0"}:
+                base = git("rev-parse", "--verify", "--quiet", remote_sha + "^{commit}").strip()
+                revision = f"{base}..{target_sha}"
+            commits = git("rev-list", revision).split()
         except (subprocess.CalledProcessError, OSError, ValueError):
             errors.append(f"the commits up to {local_sha[:10]} could not be listed")
             continue
+        if revision not in revisions:
+            revisions.append(revision)
         for sha in commits:
             if sha in seen_commits:
                 continue
             seen_commits.add(sha)
             checked += 1
             errors += check_commit(sha, checked_entries)
+    if scanner:
+        for revision in revisions:
+            errors += scan_with_betterleaks(scanner, revision)
     return errors, f"push: {checked} commits checked"
 
 
@@ -537,8 +731,10 @@ def check_commit_message(text: str) -> tuple[list[str], str]:
 
 
 def main() -> int:
+    global PERSONAL
     args = sys.argv[1:]
     try:
+        PERSONAL = load_personal_patterns()
         if args == ["--staged"]:
             errors, what = check_staged()
         elif args and args[0] == "--pre-push":
@@ -552,6 +748,8 @@ def main() -> int:
                 errors, what = check_commit_message(text)
         else:
             errors, what = check_working()
+    except Refused as error:
+        errors, what = [str(error)], ""
     except (OSError, subprocess.CalledProcessError, ValueError):
         errors, what = ["check failed: a file or Git command could not be read"], ""
     print("\n".join(errors) if errors else f"{what}, no problems found")

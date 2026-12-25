@@ -59,6 +59,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- Mistral 5 Flash is the first Mistral Vibe route for builder jobs, now with `max` effort, because a Vibe update raised
+  its coding score. Install the quota tool again and restart T3 Code to use it.
+
 - The owner accepted all [known gaps](docs/known-gaps.md) on 2026-12-24.
   A new full review is still due before the repository becomes public.
 

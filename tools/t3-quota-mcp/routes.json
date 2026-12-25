@@ -30,7 +30,7 @@
     "coordinator": {"title":"Coordinator (main thread)","routes":["opus@medium","astra@medium","neon@medium"]},
     "lead": {"title":"Task lead for standard work","routes":["sol@high","sonnet@high","helium@xhigh","sonnet@medium"]},
     "hard-lead": {"title":"Task lead for architecture, hard debugging, concurrency, or risky refactors","routes":["opus@high","astra@high","neon@high","sol@max"]},
-    "build": {"title":"Builder: bounded code, small fixes, scripts, or tests","routes":["glm@high","deepseek@high","m5-flash@high","helium@medium","large4@high","haiku@high"]},
+    "build": {"title":"Builder: bounded code, small fixes, scripts, or tests","routes":["m5-flash@max","glm@high","deepseek@high","helium@medium","large4@high","haiku@high"]},
     "explore": {"title":"Codebase exploration or focused investigation","routes":["deepseek@high","grok@medium","helium@medium","sol@high"]},
     "docs": {"title":"Technical writing, docs, README","routes":["large4@medium","m5-flash@high","terra@medium","sonnet@medium"]},
     "research": {"title":"Web or documentation research, long reports","routes":["helium@xhigh","sol@high","sonnet@medium","large4@high"]},

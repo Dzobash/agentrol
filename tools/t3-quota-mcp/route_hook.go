@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -122,7 +123,7 @@ func quotaHint(plan, state string) string {
 		m.Provider, m.Model, m.Option, m.Efforts[0], refreshText)
 }
 
-func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *routeEvent) {
+func (a *activity) decide(w workStart, call hookCall, tool, thread string, now time.Time, e *routeEvent) {
 	j, _ := parseJob(w.Text)
 	if j.kind != "" {
 		e.Kind, e.Risk = j.kind, j.risk
@@ -208,18 +209,19 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 	key := threadKey(thread, plan)
 	c := chooseRoute(j, a.forThread(key, plan))
 	e.Chosen, e.Reason = c.Plan, c.refusal(tool)
-	if c.sameMaker && !slices.Contains([]string{"delegate_task", "create_threads", "t3_thread_launch"}, tool) {
+	if c.newThread && !slices.Contains([]string{"delegate_task", "create_threads", "t3_thread_launch"}, tool) {
 		return
 	}
 	if c.Plan == plan && slices.Contains(c.Routes, routeOption{m.Provider, m.Model, m.Option, effort}) {
 		e.Model, e.Effort, e.Allowed, e.Reason, e.Override = m.Model, effort, true, c.Reason, c.UsedKey
 		note := strings.TrimSpace(c.notice)
-		if c.sameMaker {
+		if c.newThread {
 			note = c.Reason
 		}
 		if note != "" && !strings.Contains(a.note, note) {
 			a.note = strings.TrimSpace(a.note + " " + note)
 		}
+		e.Time = now
 		e.Thread = key
 		e.Ticket = a.count[e.Thread] + 1
 		a.book(*e)
@@ -292,12 +294,16 @@ func checkRoutes(harness string, raw []byte) startDecision {
 		}
 	}
 	now := time.Now().UTC()
-	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread)
+	callerThread := strings.TrimSpace(os.Getenv("T3CODE_THREAD_ID"))
+	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread, callerThread)
 	key := callKey(harness, tool, call)
 	if d := a.answered(key, now); d != nil && loadErr == nil {
 		return *d
 	}
 	a.quota, err = routeQuota(now, true)
+	if loadErr == nil && err == nil {
+		a.countRecentStarts()
+	}
 	result := startDecision{Allow: true}
 	events := make([]routeEvent, len(starts))
 	for i, w := range starts {
@@ -314,7 +320,7 @@ func checkRoutes(harness string, raw []byte) startDecision {
 		case err != nil:
 			e.Reason = "Cannot read quota data. Please try again."
 		default:
-			a.decide(w, call, tool, thread, e)
+			a.decide(w, call, tool, thread, now, e)
 		}
 		if !e.Allowed && result.Allow {
 			result = startDecision{Target: cmp.Or(e.Used, "unknown"), Reason: e.Reason}

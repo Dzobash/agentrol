@@ -143,18 +143,26 @@ of the same conversation, both with their IDs, within 30 seconds, the second get
 
 Preview with `choose_route` using `{"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}`.
 Put the same JOB line first in the task. Use a returned `providerInstanceId` (`instanceId` in `modelSelection`),
-`model` and `options` with the given key and effort. The preview books nothing and uses stated authors.
-The hook checks again, including available commits in the current repository.
+`model` and `options` with the given key and effort. The preview books nothing, uses stated authors, and does not
+know the calling thread (so it counts the caller's own slot on the safe side; a waiting coordinator may have one more
+slot on its own plan at the actual start check). The hook checks again, including available commits in the current
+repository and the calling thread (`T3CODE_THREAD_ID`).
 
 ```text
 JOB: <kind>; risk=<low|normal|high|critical|security>
 JOB: lead; risk=normal
-JOB: review; risk=high; authors=Anthropic,Google; base=abcdef1; head=abcdef2
+JOB: review; risk=high; authors=Anthropic,Google; lead=Anthropic; base=abcdef1; head=abcdef2
 JOB: opinion; risk=low; seat=glm
 ```
 
 See [kinds and seats](routes.json). Councils need a seat. Reviews need `authors`, or `authors=none` if only a person
-wrote the change. `security-verify` needs them too: there they are the makers that did the search. The answer for both
+wrote the change, and accept optional `lead=<maker>` ([ADR 0017](../../docs/adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)):
+for low or normal risk, the lead's maker (when not in `authors`) is offered only in a new thread when every other maker's
+plan is too low or below −15 pace (never when merely full); for high, critical, or security risk, neither the lead's maker
+nor the same-maker exception is offered. `lowRiskOnly` routes (`m5-flash@max` in `lead`, `grok@medium` in `build`) are
+offered only for `risk=low`. Each start on a plan after its current quota reading lowers its compared pace by 2 points
+(at most 6) for within-group ranking only, skipping Mistral's hand-entered numbers and unknown reading times.
+`security-verify` needs `authors` too: there they are the makers that did the search. The answer for both
 security jobs names the guide `.agents/skills/security-check/SKILL.md`. A project without that file can still start them.
 Use `FOLLOW-UP: <task>` for continuation on an idle thread with previous work on the same plan.
 Send `STOP` alone. Use explicit T3 targets for helpers, except Claude's `web-fetch`. Ask the owner about schedules.

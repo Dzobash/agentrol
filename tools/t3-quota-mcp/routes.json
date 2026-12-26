@@ -4,8 +4,11 @@
   "ownLead": 5,
   "ownSession": 50,
   "band": 3,
+  "startPenalty": 2,
+  "maxStartPenalty": 6,
   "overflow": ["haiku"],
   "noSecurity": ["m5-flash","m5-nano"],
+  "lowRiskOnly": {"lead":["m5-flash@max"],"build":["grok@medium"]},
   "refresh": {"codex":"terra","antigravity:gemini":"helium","antigravity:claude-gpt":"hosted-opus","cursor":"grok"},
   "limits": {"claude":2,"codex":2,"antigravity:gemini":2,"antigravity:claude-gpt":1,"mistral-vibe":3,"cursor":3},
   "models": {
@@ -24,13 +27,13 @@
     "deepseek": {"provider":"acpRegistry_mistral_vibe","model":"deepseek-v4-1-flash-1017","maker":"DeepSeek","option":"thinking","efforts":["low","high","max"],"plan":"mistral-vibe","trailer":"DeepSeek V4.1 Flash <noreply@deepseek.com>"},
     "m5-flash": {"provider":"acpRegistry_mistral_vibe","model":"mistral-5-0-flash","maker":"Mistral","option":"thinking","efforts":["high","max"],"plan":"mistral-vibe","trailer":"Mistral 5 Flash <noreply@mistral.ai>"},
     "m5-nano": {"provider":"acpRegistry_mistral_vibe","model":"mistral-5-0-nano","maker":"Mistral","option":"thinking","efforts":["low","high"],"plan":"mistral-vibe","trailer":"Mistral 5 Nano <noreply@mistral.ai>"},
-    "grok": {"provider":"cursor","model":"grok-4.7","maker":"xAI","option":"reasoning_effort","efforts":["medium"],"plan":"cursor","trailer":""}
+    "grok": {"provider":"cursor","model":"grok-4.7","maker":"xAI","option":"reasoning_effort","efforts":["medium"],"plan":"cursor","trailer":"Grok 4.7 <noreply@x.ai>"}
   },
   "rows": {
     "coordinator": {"title":"Coordinator (main thread)","routes":["opus@medium","sol@high","neon@medium"]},
-    "lead": {"title":"Task lead for standard work","routes":["astra@medium","sonnet@high","helium@xhigh"]},
+    "lead": {"title":"Task lead for standard work","routes":["astra@medium","sonnet@high","helium@xhigh","m5-flash@max"]},
     "hard-lead": {"title":"Task lead for architecture, hard debugging, concurrency, or risky refactors","routes":["opus@medium","astra@medium","neon@high"]},
-    "build": {"title":"Builder: bounded code, small fixes, scripts, or tests","routes":["m5-flash@max","glm@high","deepseek@high","helium@medium","haiku@high"]},
+    "build": {"title":"Builder: bounded code, small fixes, scripts, or tests","routes":["m5-flash@max","glm@high","deepseek@high","grok@medium","helium@medium","haiku@high"]},
     "explore": {"title":"Codebase exploration or focused investigation","routes":["m5-flash@high","deepseek@high","grok@medium","helium@medium"]},
     "docs": {"title":"Technical writing, docs, README","routes":["m5-flash@high","large4@medium","terra@medium","sonnet@medium"]},
     "research": {"title":"Web or documentation research, long reports","routes":["helium@xhigh","m5-flash@high","deepseek@high","grok@medium","sonnet@medium","sol@high"]},

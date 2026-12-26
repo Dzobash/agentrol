@@ -73,7 +73,7 @@ func routeCommand(args []string) int {
 		fmt.Println(e.Used, e.Reason)
 		return 0
 	}
-	a, err := loadActivity(time.Now().UTC(), "", "")
+	a, err := loadActivity(time.Now().UTC(), "", "", "")
 	if args[0] == "doctor" {
 		for _, field := range health() {
 			fmt.Println(field.K, field.V)
@@ -110,7 +110,7 @@ func previewRoute(args map[string]any) choice {
 		return choice{Reason: err.Error()}
 	}
 	now := time.Now().UTC()
-	a, err := loadActivity(now, strOrEmpty(args["caller"]), "")
+	a, err := loadActivity(now, strOrEmpty(args["caller"]), "", "")
 	if err != nil {
 		return choice{Reason: "Cannot read T3 runs or routing log."}
 	}
@@ -118,13 +118,22 @@ func previewRoute(args map[string]any) choice {
 	if err != nil {
 		return choice{Reason: "Cannot read quota data."}
 	}
+	a.countRecentStarts()
 	c := chooseRoute(j, a.routeState)
 	usesMistral := slices.ContainsFunc(policy.Rows[j.row()].Routes, func(r string) bool {
 		name, _, _ := strings.Cut(r, "@")
-		return policy.Models[name].Plan == "mistral-vibe" && j.fits(name)
+		return policy.Models[name].Plan == "mistral-vibe" && j.fits(r)
 	})
 	if q := a.quota["mistral-vibe"]; usesMistral && q.state == "ok" && q.why != "" {
 		c.Reason += " " + q.why
+	}
+	ownFull := slices.ContainsFunc(policy.Rows[j.row()].Routes, func(r string) bool {
+		name, _, _ := strings.Cut(r, "@")
+		plan := policy.Models[name].Plan
+		return j.fits(r) && a.isOwn(plan) && a.quota[plan].state == "ok" && a.full(plan)
+	})
+	if ownFull {
+		c.Reason += " Preview counts the caller's own slot; a waiting coordinator may still have a free slot on its own plan at start."
 	}
 	if j.review() {
 		c.Reason += " Preview uses stated authors. The start check reads authors and raises risk from available commits."

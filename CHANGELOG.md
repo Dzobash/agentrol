@@ -66,8 +66,15 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- Waiting coordinator slots, starts-since-reading ranking penalty, low-risk trials, and lead-maker review rules ([ADR 0017](docs/adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)). Reinstall the quota tool and restart T3 Code to use it:
+  - A waiting coordinator (an owner-started main thread with no parent thread) no longer takes a slot on its own plan, while leads, other children, and unclear marks still count; `choose_route` previews stay conservative and note when they can differ.
+  - Each start on a plan after its current quota reading lowers its compared pace by 2 points (at most 6) for within-group ranking only, without changing groups, blocking a plan, changing the displayed pace, or penalizing Mistral's hand-entered readings.
+  - `m5-flash@max` joins `lead` last and `grok@medium` joins `build` after `deepseek@high`, enforced as `risk=low` trials (`lowRiskOnly` in `routes.json`), with trial limits in `.agents/routing.md` Section 6 and Grok commit trailer `Grok 4.7 <noreply@x.ai>`.
+  - Review JOB lines accept `lead=<maker>`: for low or normal risk, the lead's maker (when not in `authors`) is offered only in a new thread when every independent maker is low or below −15 pace (not merely full); high-risk, critical, and security reviews never use the lead's maker or the same-maker exception and wait instead.
+  - `HOW-TO.md` documents optional personal auto-compaction settings at 200,000 tokens for Claude and Codex without refusing jobs on long threads.
+
 - Routing, plan selection, and review order updated to use every subscription more evenly ([ADR 0016](docs/adr/0016-use-every-plan-evenly.md)). Reinstall the quota tool and restart T3 Code to use it:
-  - `sol@max` is removed everywhere; `sol@high` takes the OpenAI `coordinator`, `review`, `security-verify`, and `opinion` roles (and may perform owner-approved external actions when coordinating, without becoming a premium route).
+  - `sol@max` is removed everywhere; `sol@high` replaces `astra@medium` in `coordinator` and `opinion` (and may perform owner-approved external actions when coordinating, without becoming a premium route), and stays as the only OpenAI route in `review` and `security-verify` (where `opus@high` joins it).
   - `astra@medium` is provisional in `lead` and joins `opus@medium` and `neon@high` in `hard-lead`; Mistral Vibe and Grok get wider rows and three concurrent slots (removing the opinion-seat special case on Mistral Vibe).
   - The pace band narrows from 10 to 3 points, and the caller's own plan now wins when it is more than 5 points above the best other plan (instead of 10).
   - Task leads hand bounded testable parts to `build` jobs by default when less work than building directly.

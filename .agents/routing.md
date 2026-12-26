@@ -25,7 +25,7 @@ Read this file when you plan or start delegated work, lead a task, or retry a fa
 | `deepseek` | `deepseek-v4-1-flash-1017` | DeepSeek | `DeepSeek V4.1 Flash <noreply@deepseek.com>` |
 | `m5-flash` | `mistral-5-0-flash` | Mistral | `Mistral 5 Flash <noreply@mistral.ai>` |
 | `m5-nano` | `mistral-5-0-nano` | Mistral | `Mistral 5 Nano <noreply@mistral.ai>` |
-| `grok` (trial) | `grok-4.7` | xAI | — (never commits) |
+| `grok` (trial) | `grok-4.7` | xAI | `Grok 4.7 <noreply@x.ai>` |
 
 The tool refuses every other model, also `claude-fable-5-2` (trailer `Claude Fable 5.2 <noreply@anthropic.com>`), and every effort that Section 3 does not list. If the owner wants one, the owner starts that thread. If T3 no longer lists a model above, tell the owner. Never guess a replacement ID.
 
@@ -51,12 +51,12 @@ Every route in a row is good enough for that row. The quota tool [picks one of t
 | Kind | Task | Routes |
 |---|---|---|
 | `coordinator` | Coordinator (main thread) | `opus@medium`, `sol@high`, `neon@medium` |
-| `lead` | Task lead for standard work | `astra@medium` (provisional), `sonnet@high`, `helium@xhigh` |
+| `lead` | Task lead for standard work | `astra@medium` (provisional), `sonnet@high`, `helium@xhigh`, `m5-flash@max` (low-risk trial) |
 | `hard-lead` | Task lead for architecture, hard debugging, concurrency, or risky refactors | `opus@medium`, `astra@medium`, `neon@high` |
-| `build` | Builder: bounded code, small fixes, scripts, or tests | `m5-flash@max`, `glm@high`, `deepseek@high`, `helium@medium`, `haiku@high` |
+| `build` | Builder: bounded code, small fixes, scripts, or tests | `m5-flash@max`, `glm@high`, `deepseek@high`, `grok@medium` (low-risk trial), `helium@medium`, `haiku@high` |
 | `explore` | Codebase exploration or focused investigation | `m5-flash@high`, `deepseek@high`, `grok@medium`, `helium@medium` |
 | `docs` | Technical writing, docs, README | `m5-flash@high`, `large4@medium`, `terra@medium`, `sonnet@medium` |
-| `research` | Web or documentation research, long reports | `helium@xhigh`, `m5-flash@high`, `deepseek@high`, `grok@medium`, `sonnet@medium`, `sol@high` (the Mistral-plan routes for bounded topics) |
+| `research` | Web or documentation research, long reports | `helium@xhigh`, `m5-flash@high` and `deepseek@high` (bounded topics), `grok@medium`, `sonnet@medium`, `sol@high` |
 | `news` | Current news or X/social information | `grok@medium`, `sol@high` with web search |
 | `bulk` | Bulk extraction, classification, simple text edits | `m5-nano@low`, `glm-flash@low`, `haiku@medium` |
 | `visual` | Screenshots, UI, diagrams, visual checks | `terra@high`, `opus@medium`, `glm-flash@high` for documents and charts |
@@ -84,9 +84,9 @@ Owner
        └─ Helper (read-only): research or exploration
 ```
 
-- **Coordinator:** keeps the overview and stays small. It does not build large changes, read long logs, or manage review rounds. It gives research, on the web or through many files, to a sub-agent and gets back a short answer with sources. For a routine change that is quicker to make than to brief, it may act as the task lead itself, on a branch and with the same review.
+- **Coordinator:** keeps the overview and stays small. It does not build large changes, read long logs, or manage review rounds. It gives research, on the web or through many files, to a sub-agent and gets back a short answer with sources. For a routine change that is quicker to make than to brief, it may act as the task lead itself, on a branch and with the same review; a coordinator that builds something itself starts nothing else on its own plan meanwhile.
   - When a [command](skills/README.md#commands) clearly fits, it may end its answer with one line, such as "This would be a good moment for `council`." It does so once for the same work, and never starts the command itself.
-- **Task lead:** owns one task and one branch until a review says `APPROVE`. It hands bounded parts that a test can check, such as tests, scripts, or small fixes, to a `build` job by default when that is less work than doing it itself, and builds the rest itself. It [starts its own builder and reviewer](#starting-a-job).
+- **Task lead:** owns one task and one branch until a review says `APPROVE`. For bounded low- or normal-risk parts that a test can check (such as tests, scripts, or small fixes), it hands them to a `build` job by default unless doing it directly is quicker; it builds the rest itself. It [starts its own builder and reviewer](#starting-a-job).
 - **Builder:** writes one bounded part, such as tests, scripts, or a small fix, in the lead's worktree. The lead edits nothing while the builder runs, then checks the result and commits it with the builder's trailer. That check is not the review, and the builder's maker counts as an author. One builder at a time.
 - **Reviewer and helper:** read-only, one job each.
 - **Depth limit:** builders and helpers never start agents. A reviewer may start read-only helpers for its own review, each with its own JOB line, and works without one that is refused. It checks their results itself and gives one verdict. [Section 6](#6-hard-rules) applies to them too.
@@ -101,12 +101,12 @@ Every change has a lead and a review. Read-only work needs only a helper.
 
    ```text
    JOB: lead; risk=normal
-   JOB: review; risk=high; authors=Anthropic,Google; base=<sha>; head=<sha>
+   JOB: review; risk=high; authors=Anthropic,Google; lead=Anthropic; base=<sha>; head=<sha>
    JOB: council-core; risk=normal; authors=OpenAI; seat=astra
    ```
 
    - `risk` is `low`, `normal`, `high`, `critical`, or `security`. **Work on a security hole always carries `risk=security`,** whatever the kind. A build of high risk or above is a `hard-lead` job.
-   - `authors` names the makers of all models that wrote part of the change, or `none` if only a person did. For `security-verify` it names the makers that searched. Give `base` and `head` for every review of a commit: from them the tool adds missing makers and raises the risk itself.
+   - `authors` names the makers of all models that wrote part of the change, or `none` if only a person did. For `security-verify` it names the makers that searched. Add `lead=<maker>` for every review of a change that had a task lead. Give `base` and `head` for every review of a commit: from them the tool adds missing makers and raises the risk itself.
    - State what is true, and never change it to get another route.
 2. **Get the route.** Call `choose_route` with this line and your own quota target as `caller`. Or start with any route from the row: if it is the wrong one, the refusal names the right one.
 3. **Start** with `delegate_task` and exactly the given provider, model, and option. Any route that the tool lists for the chosen plan is fine. Built-in sub-agents are refused, except Claude's page reader `web-fetch`, so exploration and research are `delegate_task` jobs too.
@@ -139,10 +139,12 @@ A refusal is final. Never look for a way around it, such as a shell command. Onl
 This explains what the tool does. **It first removes** every route in the row that:
 
 1. is on a plan that the [quota gate](#quota-gate) blocks, or whose data is missing or older than 60 minutes;
-2. is on a plan that has no free slot, counting the caller: one on `antigravity:claude-gpt`, three on `mistral-vibe` and `cursor`, and two on the other plans;
-3. for reviews: comes from a maker that wrote any part of the change, or for a security check: did the search;
-4. may not see security holes, if `risk=security`;
+2. is on a plan that has no free slot, counting the caller (unless the caller is a waiting coordinator, a main thread started by the owner with no parent thread): one on `antigravity:claude-gpt`, three on `mistral-vibe` and `cursor`, and two on the other plans;
+3. for reviews: comes from a maker that wrote any part of the change, or for a security check: did the search; for high-risk, critical, or security reviews, also the maker in `lead=`;
+4. may not see security holes, if `risk=security`, or is a low-risk trial route when `risk` is not `low`;
 5. is an overflow route (`haiku`), unless nothing else in the row is left.
+
+For low- or normal-risk reviews with `lead=` (where the lead's maker is not in `authors`), routes of the lead's maker are held back unless every independent plan of another maker in the row is too low or below −15 pace (a plan that is only full waits); when used, they always run in a new thread without history.
 
 **Then it chooses** from what is left:
 
@@ -150,7 +152,7 @@ This explains what the tool does. **It first removes** every route in the row th
    1. plans with a `weekly_pace` of −15 or higher. The caller's own plan is in this group only if more than 50% of its 5-hour window is left, and its pace is above +20 or more than 5 points above the best other plan here;
    2. the caller's own plan, if its pace is −15 or higher;
    3. plans below −15.
-2. It finds the highest pace in that group. Every plan within 3 points of it is a candidate.
+2. Within that group only (never changing groups, blocking a plan, or changing the displayed real pace), each start on a plan after its current quota reading lowers its compared pace by 2 points, at most 6 (skipped for Mistral's hand-entered numbers or when the reading time is unknown). It finds the highest compared pace in the group; every plan within 3 points of it is a candidate.
 3. Among the candidates, it takes the plan with the fewest new threads in the last seven days. If still equal, the row's order decides.
 
 `weekly_pace` is weekly % left minus % of the week left. Positive means quota would go unused, negative means it runs out early. A plan without a pace counts as 0. For Mistral, the owner enters the numbers by hand.
@@ -272,7 +274,7 @@ A lead whose own plan is too low still finishes its task. If its builder or revi
 ## 5. Exact-SHA Reviews
 
 - **Select by risk and maker.** `AGENTS.md` Section 7 defines the risk levels. For `JOB: review`, the tool takes the row `hard-review` if the risk is high or above. **Critical and security changes** also need a `JOB: second`.
-- **Establish independence.** The reviewer's maker must differ from the maker of every model that wrote part of the change, regardless of hosting. The [catalog](#1-model-catalog) names the makers. Only if the tool itself offers the author's maker, because no other can review, use a fresh session with zero chat history and document why. Never show the second opinion the first reviewer's findings.
+- **Establish independence.** The reviewer's maker must differ from the maker of every model that wrote part of the change, regardless of hosting. The [catalog](#1-model-catalog) names the makers. Include `lead=<maker>` for every review of a change that had a task lead. If the lead wrote no code, its maker is never offered for high-risk, critical, or security reviews; for low or normal risk it is offered only in a fresh session when every other maker's plan is too low or below −15 pace (not merely full). For low or normal risk only, if the tool offers the author's maker because no other can review, use a fresh session with zero chat history and document why; high-risk, critical, and security reviews wait. Never show the second opinion the first reviewer's findings.
 - **Review one exact commit.** The first round is a full review that lists every problem it finds without stopping at the first blocker. Put all fixes of a round in one commit. Later rounds may be fix reviews, but a high-risk, critical, or security change needs a full review of the final SHA by a fresh session to get `APPROVE`; a small fix may skip the fix review and go straight to that fresh full review. Name the scope and the starting SHA in the brief. For a fix review, continue the same reviewer thread with `FOLLOW-UP:`, because it already knows the change. If that is refused, start another reviewer. Freeze the branch or review an immutable SHA. Any change starts a new round.
 - **Report and close findings** in the `AGENTS.md` format. `APPROVE` requires zero blocking findings.
 - **Main reviews** come only from the rows `review` and `hard-review`, or from the core seats of a council.
@@ -282,8 +284,9 @@ A lead whose own plan is too low still finishes its task. If its builder or revi
 These apply before plans, pace, or retries. The tool enforces only a part of them.
 
 - **Irreversible or external actions** (pushes, PRs or issues, deploys, payments, emails, production data, deleting unmerged resources) need explicit owner approval under `AGENTS.md`. Only the coordinator performs them, and only on a premium route from Section 2 or on `sol@high` when it coordinates. Leads, builders, reviewers, and helpers never do. If the coordinator is not on one of those routes, or has reached the coordinator stop, it pauses and gives the owner the exact action, the reviewed SHA, and the open gates.
-- **Vibe work stays bounded and easy to check.** No long autonomous runs, browser or computer use, external actions, or task-lead role. Its routes may be builders, helpers, or second reviewers.
-- **Grok is read-only.** It may do current information, exploration, research, security search, and second opinions on trial. No edits, main reviews, browser, or computer use. Use it only through the owner's Cursor account, where Privacy Mode is on and training is off, never through an API key.
+- **Vibe work stays bounded and easy to check.** No long autonomous runs, browser or computer use, external actions, or task-lead role, except the low-risk `m5-flash@max` trial below. Its routes may be builders, helpers, or second reviewers.
+- **Grok is read-only,** except the low-risk `grok@medium` build trial below. It may do current information, exploration, research, security search, and second opinions on trial. No main reviews, browser, or computer use. Use it only through the owner's Cursor account, where Privacy Mode is on and training is off, never through an API key.
+- **Trials (`risk=low` only, enforced by the tool):** `m5-flash@max` may lead up to 8 tasks (each at most 3 files and 150 changed lines); `grok@medium` may build up to 8 parts (each at most 2 files and 100 changed lines). Never for agent rules, CI, dependencies, or security. Main reviews stay with the review rows. Each trial stops at the third failure (takeover by another model, more than two review rounds, a false claim about tests, or a crossed boundary). Name every trial task and its result in the task report so the owner can count.
 - **Helium output needs evidence.** For code changes, require tests that would fail without the change. For research and exploration, require sources or `file:line` references, and spot-check them. Do not accept its own claim of success.
 - **Data:** secrets, and permanent personal or customer data, go to no cloud model, on any route. `m5-flash` and `m5-nano` also get no security hole that is not fixed yet, because Mistral may train on what they see. Give them no task, file, or branch about one.
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,26 +71,94 @@ func writeEvents(events []routeEvent) error {
 
 type activity struct {
 	routeState
-	events      []routeEvent
-	skipped     int
-	skippedRuns int
-	count       map[string]int
-	holds       map[string]bool // threadKey of every thread that holds a slot, running or queued
-	last        string          // plan of the thread's latest run
-	working     string          // plan of its turn that is running right now
-	note        string
+	events            []routeEvent
+	skipped           int
+	skippedRuns       int
+	count             map[string]int
+	holds             map[string]bool // threadKey of every thread that holds a slot, running or queued
+	firstStarts       map[string][]float64
+	bookedStarts      map[string][]float64
+	callerCoordinator bool
+	last              string // plan of the thread's latest run
+	working           string // plan of its turn that is running right now
+	note              string
+}
+
+// isCoordinatorPayload reports whether a T3 thread payload clearly marks an owner-started
+// main thread with no parent thread (ADR 0017). Any missing or unclear mark returns false.
+func isCoordinatorPayload(raw any) bool {
+	text := strings.TrimSpace(strOrEmpty(raw))
+	if text == "" {
+		return false
+	}
+	var decoded any
+	if decodeLooseStrict([]byte(text), &decoded) != nil {
+		return false
+	}
+	payload, ok := asMap(decoded)
+	if !ok {
+		return false
+	}
+	creator := ""
+	switch v := payload["createdBy"].(type) {
+	case string:
+		creator = v
+	case map[string]any:
+		creator = strOrEmpty(firstTruthy(v, "kind", "type"))
+	default:
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(creator), "user") {
+		return false
+	}
+	if !emptyOptionalField(payload["parentThreadId"]) || !emptyOptionalField(payload["delegatedFrom"]) {
+		return false
+	}
+	if lin, present := payload["lineage"]; present && lin != nil {
+		m, ok := asMap(lin)
+		if !ok {
+			return false
+		}
+		if !emptyOptionalField(m["parentThreadId"]) || !emptyOptionalField(m["relationshipToParent"]) {
+			return false
+		}
+	}
+	return true
+}
+
+func emptyOptionalField(v any) bool {
+	if v == nil {
+		return true
+	}
+	s, ok := v.(string)
+	return ok && strings.TrimSpace(s) == ""
 }
 
 // Count first runs per (thread, plan), and keep open runs only until a
 // subsequent completion in the same thread. Never compare timestamp strings.
-func loadActivity(now time.Time, own, thread string) (activity, error) {
-	a := activity{count: map[string]int{}, holds: map[string]bool{}}
-	a.own, a.started, a.running = own, map[string]int{}, map[string]int{}
+func loadActivity(now time.Time, own, thread, callerThread string) (activity, error) {
+	a := activity{
+		count:        map[string]int{},
+		holds:        map[string]bool{},
+		firstStarts:  map[string][]float64{},
+		bookedStarts: map[string][]float64{},
+	}
+	a.own, a.started, a.running, a.recentStarts = own, map[string]int{}, map[string]int{}, map[string]int{}
 	db, err := openT3State()
 	if err != nil {
 		return a, err
 	}
 	defer db.Close()
+	if callerThread != "" {
+		var payload any
+		err := db.QueryRow(`SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id=?`, callerThread).Scan(&payload)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return a, err
+		}
+		if err == nil {
+			a.callerCoordinator = isCoordinatorPayload(payload)
+		}
+	}
 	rows, err := db.Query(`SELECT coalesce(r.thread_id,''), r.requested_at, r.completed_at IS NULL,
 		lower(coalesce(r.status,'')), coalesce(nullif(r.provider_instance_id,''),nullif(r.provider,''),
 		nullif(t.provider_instance_id,''),t.default_provider,''),
@@ -142,10 +211,14 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 		a.count[pair[1]]++
 		if at >= float64(now.Add(-history).UnixNano())/1e9 {
 			a.started[pair[1]]++
+			a.firstStarts[pair[1]] = append(a.firstStarts[pair[1]], at)
 		}
 	}
 	for pair, at := range open {
 		if at >= finished[pair[0]] {
+			if a.callerCoordinator && pair[0] == callerThread {
+				continue
+			}
 			a.running[pair[1]]++
 			a.holds[threadKey(pair[0], pair[1])] = true
 		}
@@ -157,8 +230,13 @@ func loadActivity(now time.Time, own, thread string) (activity, error) {
 		if strings.HasPrefix(plan, "antigravity:") {
 			a.running[plan] += a.running["antigravity"]
 		}
-		if a.isOwn(plan) {
-			a.running[plan] = max(1, a.running[plan])
+		if a.isOwn(plan) && !a.callerCoordinator {
+			if callerThread != "" && !a.holds[threadKey(callerThread, plan)] &&
+				!(strings.HasPrefix(plan, "antigravity:") && a.holds[threadKey(callerThread, "antigravity")]) {
+				a.running[plan]++
+			} else {
+				a.running[plan] = max(1, a.running[plan])
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -205,11 +283,35 @@ func (a *activity) forThread(key, plan string) routeState {
 	if a.holds[key] {
 		s.running = maps.Clone(s.running)
 		s.running[plan]--
-		if s.isOwn(plan) {
+		if s.isOwn(plan) && !a.callerCoordinator {
 			s.running[plan] = max(1, s.running[plan])
 		}
 	}
 	return s
+}
+
+// countRecentStarts counts starts on each plan after its current quota reading (ADR 0017).
+// Plans with hand-entered numbers (Mistral) or unknown reading times are skipped.
+func (a *activity) countRecentStarts() {
+	a.recentStarts = map[string]int{}
+	for plan, q := range a.quota {
+		if neverReports[q.target.Provider] || q.target.readingEpoch == nil {
+			continue
+		}
+		since := *q.target.readingEpoch
+		n := 0
+		for _, at := range a.firstStarts[plan] {
+			if at > since {
+				n++
+			}
+		}
+		for _, at := range a.bookedStarts[plan] {
+			if at > since {
+				n++
+			}
+		}
+		a.recentStarts[plan] = n
+	}
 }
 
 func (a *activity) book(e routeEvent) {
@@ -221,6 +323,16 @@ func (a *activity) book(e routeEvent) {
 	}
 	if a.count[e.Thread] == 0 || e.Thread == e.Used {
 		a.started[e.Used]++
+	}
+	if !e.Time.IsZero() {
+		at := float64(e.Time.UnixNano()) / 1e9
+		a.bookedStarts[e.Used] = append(a.bookedStarts[e.Used], at)
+		if q, ok := a.quota[e.Used]; ok && !neverReports[q.target.Provider] && q.target.readingEpoch != nil && at > *q.target.readingEpoch {
+			if a.recentStarts == nil {
+				a.recentStarts = map[string]int{}
+			}
+			a.recentStarts[e.Used]++
+		}
 	}
 	a.count[e.Thread]++
 }

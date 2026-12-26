@@ -6,6 +6,9 @@ Changed in part by [ADR 0013](0013-route-check-switched-on.md): the shared hook 
 own plan can also win by a lead of more than 10 points, and nobody reserves plans any more.
 Changed in part by [ADR 0016](0016-use-every-plan-evenly.md): Mistral Vibe and Grok take three slots for all jobs
 (removing the opinion-seat special case), the pace band is 3 points, and `routes.log` also records the effort used.
+Changed in part by [ADR 0017](0017-trials-waiting-coordinator-and-lead-maker-reviews.md): a waiting coordinator takes no
+slot on its own plan, starts since the current quota reading adjust within-group ranking, `lead=<maker>` governs
+lead-maker reviews, and high-risk, critical, and security reviews wait instead of using the same-maker exception.
 
 ## Context
 

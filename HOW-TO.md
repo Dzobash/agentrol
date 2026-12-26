@@ -201,6 +201,8 @@ The rest is yours for small questions. If a thread ignores the limit, write: "Co
 
 **Start a fresh thread** after each milestone, or when the context meter passes about 150,000 tokens. Every reply rereads the whole thread, so long threads are expensive.
 
+You can also let long threads compact earlier across all projects in your personal settings: set `"autoCompactWindow": 200000` in `~/.claude/settings.json` ([Claude settings reference](https://code.claude.com/docs/en/settings-reference)) and `model_auto_compact_token_limit = 200000` in `~/.codex/config.toml` ([Codex config reference](https://learn.chatgpt.com/docs/config-file/config-reference)). No job is refused because of a thread's size.
+
 ## If all plans are empty
 
 If Ollama and this model are already installed, you can ask small questions in a terminal. It is free and runs only on your computer:

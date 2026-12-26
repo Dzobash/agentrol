@@ -66,6 +66,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("XDG_DATA_HOME", f.xdgData)
 	t.Setenv("VIBE_HOME", filepath.Join(f.home, ".vibe"))
 	t.Setenv("OPENCODE_DATA", "")
+	t.Setenv("T3CODE_THREAD_ID", "")
 	return f
 }
 

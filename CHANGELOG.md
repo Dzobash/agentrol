@@ -66,6 +66,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- The `council` skill now follows the rule for the lead's maker too: it passes `lead=<maker>`, and for high-risk,
+  critical, and security changes the approval of that maker does not count as the independent one
+  ([ADR 0017](docs/adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)).
 - Waiting coordinator slots, starts-since-reading ranking penalty, low-risk trials, and lead-maker review rules ([ADR 0017](docs/adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)). Reinstall the quota tool and restart T3 Code to use it:
   - A waiting coordinator (an owner-started main thread with no parent thread) no longer takes a slot on its own plan, while leads, other children, and unclear marks still count; `choose_route` previews stay conservative and note when they can differ.
   - Each start on a plan after its current quota reading lowers its compared pace by 2 points (at most 6) for within-group ranking only, without changing groups, blocking a plan, changing the displayed pace, or penalizing Mistral's hand-entered readings.

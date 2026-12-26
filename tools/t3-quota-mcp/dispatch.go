@@ -70,6 +70,7 @@ type DispatchTarget struct {
 	DataAgeSeconds  *int64           `json:"data_age_seconds"` // of this target's own windows; nil if unknown
 	Windows         []DispatchWindow `json:"windows"`
 	headroom        float64
+	readingEpoch    *float64
 }
 
 type BlockedSummary struct {
@@ -280,6 +281,7 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 					// Several weekly windows: the tightest pace counts.
 					if p := windowPace(w, rem, now); p != nil && (t.WeeklyPace == nil || *p < *t.WeeklyPace) {
 						t.WeeklyPace = p
+						t.readingEpoch = w.observedEpoch
 					}
 				}
 				if rem < t.headroom {
@@ -296,6 +298,10 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 				}
 			}
 			// A nil session/weekly percentage means "no such window": counts as full.
+			if t.readingEpoch == nil && t.DataAgeSeconds != nil && !neverReports[t.Provider] {
+				ep := now - float64(*t.DataAgeSeconds)
+				t.readingEpoch = &ep
+			}
 			if lockedOut {
 				t.BlockedBy = append(t.BlockedBy, lockoutReason)
 				blockResets = append(blockResets, snap.LockoutUntil)

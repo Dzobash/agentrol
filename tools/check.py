@@ -489,9 +489,12 @@ def check_routes(text: str, policy: dict) -> list[str]:
                     f"of {policy['minPace']} or higher", f"is {policy['minPace']} or higher",
                     f"plans below {policy['minPace']}", f"more than {policy['ownSession']}% of its 5-hour window",
                     f"above +{policy['ownPace']} or", f"more than {policy['ownLead']} points above the best other plan",
+                    f"by {policy['startPenalty']} points, at most {policy['maxStartPenalty']}",
                     f"within {policy['band']} points",
                     "an overflow route (" + ", ".join(f"`{name}`" for name in policy["overflow"]) + ")"]
-        if not all(phrase in rules.replace("−", "-") for phrase in expected):
+        if (not all(phrase in rules.replace("−", "-") for phrase in expected)
+                or isinstance(policy["startPenalty"], bool) or isinstance(policy["maxStartPenalty"], bool)
+                or policy["startPenalty"] <= 0 or policy["maxStartPenalty"] < policy["startPenalty"]):
             return ["plan limits, pace or overflow differ from routing.md"]
         if " and ".join(f"`{name}`" for name in policy["noSecurity"]) + " also get no security hole" not in text:
             return ["routes without security work differ from routing.md"]
@@ -502,8 +505,9 @@ def check_routes(text: str, policy: dict) -> list[str]:
                 or len(models) != len(table("Route"))
                 or set(plans) != set(models) or set(plans.values()) != set(policy["limits"])):
             return ["route catalog differs from routing.md"]
-        rows, listed = {}, table("Kind | Task") + table("Kind | Council")
+        rows, low_risk, listed = {}, {}, table("Kind | Task") + table("Kind | Council")
         for kind, title, routes in listed:
+            kind_name = codes(kind)[0]
             entries = codes(routes)
             if "lead" in kind and any(r.startswith("hosted-opus@") for r in entries):
                 return ["hosted-opus cannot lead"]
@@ -511,9 +515,15 @@ def check_routes(text: str, policy: dict) -> list[str]:
                 name, effort = entry.split("@")
                 if effort not in policy["models"][name]["efforts"]:
                     return ["unknown effort in routing.md"]
-            rows[codes(kind)[0]] = dict(title=title, routes=entries)
+            rows[kind_name] = dict(title=title, routes=entries)
+            trial = re.findall(r"`([^`]+)`\s*\(low-risk trial\)", routes)
+            if trial:
+                low_risk[kind_name] = trial
         if policy["rows"] != rows or len(rows) != len(listed):
             return ["job rows or council seats differ from routing.md"]
+        if policy.get("lowRiskOnly", {}) != low_risk or any(
+                r not in rows.get(k, {}).get("routes", []) for k, rs in low_risk.items() for r in rs):
+            return ["low-risk trial routes differ from routing.md"]
     except (IndexError, KeyError, TypeError, ValueError):
         return ["cannot compare route policy with routing.md"]
     return []

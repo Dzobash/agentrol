@@ -101,18 +101,26 @@ class RouteTest(unittest.TestCase):
         text = (REPO / ".agents/routing.md").read_text()
         policy = json.loads((REPO / "tools/t3-quota-mcp/routes.json").read_text())
         self.assertEqual(check.check_routes(text, policy), [])
-        for old, new in [(word, "changed") for word in ("one on `antigravity:claude-gpt`", "three on `mistral-vibe` and `cursor`", "two on the other plans", "−15", "+20", "50%", "more than 5 points", "within 3 points", "(`haiku`)")] + [
+        for old, new in [(word, "changed") for word in ("one on `antigravity:claude-gpt`", "three on `mistral-vibe` and `cursor`", "two on the other plans", "−15", "+20", "50%", "more than 5 points", "by 2 points, at most 6", "within 3 points", "(`haiku`)")] + [
                          ("`claude-opus-5-6`", "`other`"), ("| Anthropic |", "| Google |"), ("Claude Opus 5.6", "Claude"),
+                         ("Grok 4.7 <noreply@x.ai>", "Grok"),
                          ("| `lead` |", "| `hard-lead` |"), ("| `opinion` |", "| `other` |"), ("`m5-flash` and `m5-nano` also", "`m5-nano` also"),
                          ("`astra@medium` (provisional), `sonnet@high`", "`sonnet@high`, `astra@medium` (provisional)"),
+                         ("`m5-flash@max` (low-risk trial)", "`m5-flash@max`"),
+                         ("`grok@medium` (low-risk trial)", "`grok@medium`"),
                          ("core seats | `opus@high`", "core seats | `opus@medium`"),
-                         ("`helium@xhigh` |\n| `hard-lead`", "`helium@xhigh`, `hosted-opus@high` |\n| `hard-lead`")]:
+                         ("`m5-flash@max` (low-risk trial) |\n| `hard-lead`", "`m5-flash@max` (low-risk trial), `hosted-opus@high` |\n| `hard-lead`")]:
             with self.subTest(old=old):
                 self.assertTrue(check.check_routes(text.replace(old, new), policy))
         for plan, limit in (("cursor", 2), ("codex", 4)):
             bad = json.loads(json.dumps(policy))
             bad["limits"][plan] = limit
             with self.subTest(plan=plan, limit=limit):
+                self.assertTrue(check.check_routes(text, bad))
+        for field, value in (("startPenalty", 3), ("maxStartPenalty", 8), ("lowRiskOnly", {"lead": ["m5-flash@max"]})):
+            bad = json.loads(json.dumps(policy))
+            bad[field] = value
+            with self.subTest(field=field, value=value):
                 self.assertTrue(check.check_routes(text, bad))
         policy["rows"]["lead"]["routes"].append("hosted-opus@high")
         self.assertTrue(check.check_routes(text, policy))

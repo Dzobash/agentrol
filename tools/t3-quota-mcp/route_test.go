@@ -87,7 +87,7 @@ func TestRouteCursorRunsTwoEntries(t *testing.T) {
 	}
 	booked := func(want int) {
 		t.Helper()
-		if a, err := loadActivity(time.Now(), "vibe", ""); err != nil || a.started["codex"] != want || a.running["codex"] != want {
+		if a, err := loadActivity(time.Now(), "vibe", "", ""); err != nil || a.started["codex"] != want || a.running["codex"] != want {
 			t.Fatalf("want %d bookings, got %d (%v)", want, a.started["codex"], err)
 		}
 	}
@@ -429,7 +429,7 @@ func TestRouteQueueTarget(t *testing.T) {
 	for _, action := range []string{"list", "read", "cancel", "reorder", "promote_to_steer"} {
 		checkRoute(t, "claude", call("t3_queue", m{"action": action, "threadId": "codex-thread"}), false)
 	}
-	if a, err := loadActivity(time.Now(), "claude", ""); err != nil || a.running["codex"] != 1 || a.started["codex"] != 1 {
+	if a, err := loadActivity(time.Now(), "claude", "", ""); err != nil || a.running["codex"] != 1 || a.started["codex"] != 1 {
 		t.Errorf("the queue booked a slot: %v %v (%v)", a.running, a.started, err)
 	}
 }
@@ -438,7 +438,7 @@ func TestRouteToolRules(t *testing.T) {
 	routeWorld(t, world(plenty))
 	runs(t, doneRun, `UPDATE orchestration_v2_projection_threads SET payload_json=NULL WHERE thread_id='codex-thread'`)
 	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: report"), false)
-	if a, err := loadActivity(time.Now(), "claude", ""); err != nil || a.running["codex"] != 0 {
+	if a, err := loadActivity(time.Now(), "claude", "", ""); err != nil || a.running["codex"] != 0 {
 		t.Error("FOLLOW-UP booked a slot")
 	}
 	checkRoute(t, "claude", call("t3_queue", m{"action": "promote_to_steer", "threadId": "codex-thread"}), false)
@@ -609,7 +609,7 @@ func TestRouteCancelledQueue(t *testing.T) {
 		if want == 0 {
 			runs(t, doneRun)
 		}
-		a, err := loadActivity(time.Now(), "claude", "codex-thread")
+		a, err := loadActivity(time.Now(), "claude", "codex-thread", "")
 		if err != nil || a.running["codex"] != want || (a.working == "codex") != (want == 1) {
 			t.Errorf("want %d running, got %d, working %q: %v", want, a.running["codex"], a.working, err)
 		}
@@ -638,7 +638,7 @@ func TestRouteLogRecordsEffortAndLoadsOldLines(t *testing.T) {
 	if err := os.WriteFile(routeLog(), []byte(oldLine), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, err := loadActivity(time.Now().UTC(), "claude", "")
+	a, err := loadActivity(time.Now().UTC(), "claude", "", "")
 	if err != nil || a.skipped != 0 || len(a.events) != 1 || a.events[0].Effort != "" || a.running["codex"] != 1 || a.started["codex"] != 1 {
 		t.Fatalf("old log line failed to load cleanly: %+v (%v)", a, err)
 	}
@@ -660,16 +660,114 @@ func TestRouteLogRecordsEffortAndLoadsOldLines(t *testing.T) {
 	if strings.Contains(lines[2], `"effort"`) {
 		t.Errorf("web-fetch should omit effort: %s", lines[2])
 	}
-	a, err = loadActivity(time.Now().UTC(), "claude", "")
+	a, err = loadActivity(time.Now().UTC(), "claude", "", "")
 	if err != nil || a.skipped != 0 || len(a.events) != 3 || a.events[1].Effort != "medium" || a.events[2].Effort != "" {
 		t.Fatalf("reloaded events wrong: skipped=%d events=%+v (%v)", a.skipped, a.events, err)
 	}
 	// Allowed refresh start records model and effort.
 	routeWorld(t, map[string]left{"codex": {80, 80, 61}})
 	checkRoute(t, "claude", launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium"), false)
-	aRefresh, err := loadActivity(time.Now().UTC(), "claude", "")
+	aRefresh, err := loadActivity(time.Now().UTC(), "claude", "", "")
 	if err != nil || aRefresh.skipped != 0 || len(aRefresh.events) != 1 ||
 		aRefresh.events[0].Kind != "refresh" || aRefresh.events[0].Model != "gpt-6.1-terra" || aRefresh.events[0].Effort != "medium" {
 		t.Fatalf("refresh effort not logged: %+v (%v)", aRefresh.events, err)
 	}
+}
+
+// ADR 0017: a waiting coordinator takes no slot on its own plan, while a lead or unclear caller still counts.
+func TestRouteWaitingCoordinatorSlot(t *testing.T) {
+	setup := func(t *testing.T, callerID, payload string, callerRunning bool) {
+		t.Helper()
+		routeWorld(t, map[string]left{"codex": plenty})
+		runs(t,
+			`INSERT INTO orchestration_v2_projection_threads VALUES ('`+callerID+`','codex','codex','`+payload+`')`,
+			`INSERT INTO orchestration_v2_projection_runs VALUES ('child-1',unixepoch()-30,NULL,'','codex','running',NULL)`,
+		)
+		if callerRunning {
+			runs(t, `INSERT INTO orchestration_v2_projection_runs VALUES ('`+callerID+`',unixepoch()-10,NULL,'','codex','running',NULL)`)
+		}
+		t.Setenv("T3CODE_THREAD_ID", callerID)
+	}
+
+	// Coordinator (owner-started main thread without parent) with 1 running child can start a 2nd, but not a 3rd.
+	for _, running := range []bool{false, true} {
+		setup(t, "coord-1", `{"createdBy":"user","lineage":{"parentThreadId":null}}`, running)
+		checkRoute(t, "codex", leadJob(leadLine), false)
+		checkRoute(t, "codex", leadJob(leadLine), true, "full")
+	}
+
+	// A lead (child thread) or missing/unclear mark still counts as a slot, so with 1 running child it cannot start a 2nd.
+	for name, payload := range map[string]string{
+		"agent child":      `{"createdBy":"agent","lineage":{"parentThreadId":"coord-1"}}`,
+		"user with parent": `{"createdBy":"user","lineage":{"parentThreadId":"coord-1"}}`,
+		"delegated":        `{"createdBy":"user","delegatedFrom":{"threadId":"coord-1"}}`,
+		"missing mark":     `{"modelSelection":{"instanceId":"codex"}}`,
+		"unclear lineage":  `{"createdBy":"user","lineage":"bad"}`,
+		"broken json":      `{`,
+	} {
+		for _, running := range []bool{false, true} {
+			t.Run(name, func(t *testing.T) {
+				setup(t, "lead-1", payload, running)
+				checkRoute(t, "codex", leadJob(leadLine), true, "full")
+			})
+		}
+	}
+
+	// choose_route does not know the calling thread: stays on the safe side and notes the difference.
+	setup(t, "coord-1", `{"createdBy":"user","lineage":{"parentThreadId":null}}`, true)
+	c := previewRoute(m{"caller": "codex", "job": leadLine})
+	if c.Plan != "" || !strings.Contains(c.Reason, "full") || !strings.Contains(c.Reason, "waiting coordinator") {
+		t.Errorf("preview should stay safe and note waiting coordinator difference: %+v", c)
+	}
+}
+
+// ADR 0017: starts after the quota reading lower compared pace (never for Mistral or unknown reading times).
+func TestRouteRecentStartPenaltyEndToEnd(t *testing.T) {
+	// Both readings are 10 minutes old with equal pace (+37.1). Two starts on codex 5 minutes ago (-4)
+	// push codex outside band 3, so claude wins even though claude had 5 earlier starts before its reading.
+	routeWorld(t, map[string]left{"codex": {80, 80, 10}, "claude": {80, 80, 10}})
+	runs(t,
+		`INSERT INTO orchestration_v2_projection_runs VALUES
+			('cx-1',unixepoch()-300,unixepoch()-200,'','codex','completed',NULL),
+			('cx-2',unixepoch()-240,unixepoch()-180,'','codex','completed',NULL),
+			('cl-1',unixepoch()-1200,unixepoch()-1100,'claudeAgent','','completed',NULL),
+			('cl-2',unixepoch()-1150,unixepoch()-1050,'claudeAgent','','completed',NULL),
+			('cl-3',unixepoch()-1100,unixepoch()-1000,'claudeAgent','','completed',NULL)`,
+	)
+	checkRoute(t, "vibe", launch(leadLine, "claudeAgent", "claude-sonnet-5-6", "effort", "high"), false)
+
+	// Mistral's hand-entered reading is days old and must not get the recent-start penalty.
+	// Gemini has pace ~+5.1 (0 threads); Mistral has pace ~+10 (3 threads since reading).
+	// Without a penalty Mistral wins (+10 vs +5.1, gap > 3); a -6 penalty would drop Mistral to +4 and lose.
+	routeWorld(t, map[string]left{gemini: {80, 48, 10}})
+	resetDay := time.Now().AddDate(0, 0, 15).Format(time.DateOnly)
+	entry, _ := json.Marshal(mistralEntry{Used: 38, Reset: resetDay, Entered: time.Now().UTC().Add(-48 * time.Hour)})
+	if _, err := cacheFilePath(); err != nil || os.WriteFile(mistralFile(), entry, 0o600) != nil {
+		t.Fatal("mistral fixture")
+	}
+	runs(t, `INSERT INTO orchestration_v2_projection_runs VALUES
+		('mv-1',unixepoch()-300,unixepoch()-200,'acpRegistry_mistral_vibe','','completed',NULL),
+		('mv-2',unixepoch()-250,unixepoch()-190,'acpRegistry_mistral_vibe','','completed',NULL),
+		('mv-3',unixepoch()-200,unixepoch()-180,'acpRegistry_mistral_vibe','','completed',NULL)`)
+	c := previewRoute(m{"caller": "claude", "job": "JOB: build; risk=normal"})
+	if c.Plan != "mistral-vibe" {
+		t.Errorf("Mistral should not be penalized for starts since hand-entered reading: %+v", c)
+	}
+}
+
+// ADR 0017: lead=<maker> requires a new thread when offered and is blocked when git evidence raises risk to high/critical.
+func TestRouteLeadMakerHook(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": {5, 50, 0}, gemini: {5, 50, 0}, "claude": plenty})
+	const review = "JOB: review; risk=normal; authors=Mistral; lead=Anthropic"
+	// Must refuse sending to an existing thread (even with freshContext), and allow a new thread.
+	for _, fresh := range []bool{false, true} {
+		checkRoute(t, "vibe", call("t3_thread_send", m{"threadId": "claude-thread", "message": review, "freshContext": fresh}), true, "new thread")
+	}
+	checkRoute(t, "vibe", launch(review, "claudeAgent", "claude-sonnet-5-6", "effort", "high"), false, "Lead's maker review")
+
+	// When git evidence raises risk to high (AGENTS.md), lead's maker is refused even though other makers are low.
+	f := routeWorld(t, map[string]left{"codex": {5, 50, 0}, gemini: {5, 50, 0}, "claude": plenty})
+	fakeCLI(t, f, "git", `case "$3" in log) ;; diff) printf 'AGENTS.md\0' ;; esac`)
+	const withRange = "JOB: review; risk=normal; authors=Mistral; lead=Anthropic; base=abcdef1; head=abcdef2"
+	checkRoute(t, "vibe", launch(withRange, "claudeAgent", "claude-opus-5-6", "effort", "high"), true, "No eligible route")
 }

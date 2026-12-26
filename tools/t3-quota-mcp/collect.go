@@ -89,6 +89,8 @@ func finalizeSnapshot(s Snapshot, now float64) Snapshot {
 		} else {
 			age := int64(max(0, now-ep))
 			w.age = &age
+			obsEp := ep
+			w.observedEpoch = &obsEp
 			if !hasOldest || ep < oldestEpoch {
 				oldestEpoch = ep
 				hasOldest = true

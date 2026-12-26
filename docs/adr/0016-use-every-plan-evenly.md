@@ -34,9 +34,10 @@ Our own logs and a three-round opinion council of seven models showed:
 
 1. **Updated routes (`routes.json` and `.agents/routing.md`).**
    - Drop `sol@max` everywhere, including from `sol`'s allowed efforts and the premium list.
-   - Move `sol@high` into `coordinator`, `review`, `security-verify` (with `opus@high`), and
-     `opinion` (replacing `astra@medium`; `council-core` keeps `astra@high`, and "small council"
-     stays `opus`, `sol`, and `neon`).
+   - Use `sol@high` as the OpenAI route in `coordinator` and `opinion` (replacing `astra@medium`;
+     `council-core` keeps `astra@high`, and "small council" switches to `opus`, `sol`, and `neon`),
+     and keep it as the only OpenAI route in `review` (dropping `astra@medium` and `neon@medium`)
+     and `security-verify` (dropping `astra@high`, adding `opus@high`).
    - Use `opus@medium`, `astra@medium`, and `neon@high` for `hard-lead`; keep `astra@high`,
      `neon@high`, and `opus@high` for `hard-review`.
    - Put `astra@medium` provisionally in `lead` (with `sonnet@high` and `helium@xhigh`).
@@ -88,6 +89,6 @@ Our own logs and a three-round opinion council of seven models showed:
 - Adding `opus@high` to `security-verify` avoids blocking whenever Codex is low or full and adds a
   second maker, at the trade-off of weaker benchmark evidence (ADR 0012 recorded Opus 5.5 below the
   GPT models on judging findings, and Opus 5.6 is not yet listed in Cyber Index v1).
-- Moving easy jobs off OpenAI increases review and lead load on Claude and Gemini, and requires
-  reinstalling `t3-quota-mcp` and restarting T3 Code so the embedded policy and log format take
-  effect.
+- Shifting easy jobs onto Mistral Vibe and Grok and steering work away from OpenAI with the
+  tighter pace band increases lead and review load on Claude and Gemini, and requires reinstalling
+  `t3-quota-mcp` and restarting T3 Code so the embedded policy and log format take effect.

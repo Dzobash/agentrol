@@ -102,9 +102,9 @@ func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
 	}
 	wantRows := map[string][]string{
 		"coordinator":     {"opus@medium", "sol@high", "neon@medium"},
-		"lead":            {"astra@medium", "sonnet@high", "helium@xhigh"},
+		"lead":            {"astra@medium", "sonnet@high", "helium@xhigh", "m5-flash@max"},
 		"hard-lead":       {"opus@medium", "astra@medium", "neon@high"},
-		"build":           {"m5-flash@max", "glm@high", "deepseek@high", "helium@medium", "haiku@high"},
+		"build":           {"m5-flash@max", "glm@high", "deepseek@high", "grok@medium", "helium@medium", "haiku@high"},
 		"explore":         {"m5-flash@high", "deepseek@high", "grok@medium", "helium@medium"},
 		"docs":            {"m5-flash@high", "large4@medium", "terra@medium", "sonnet@medium"},
 		"research":        {"helium@xhigh", "m5-flash@high", "deepseek@high", "grok@medium", "sonnet@medium", "sol@high"},
@@ -184,8 +184,8 @@ func TestRouteReviewEvidence(t *testing.T) {
 		"docs/privacy.md": "low", "scanner_test.go": "low",
 	} {
 		j := job{kind: "review", risk: "low", authors: []string{"Google"}}
-		evidence := applyEvidence(&j, policy.Models["astra"].Trailer+"\n"+policy.Models["hosted-opus"].Trailer, path+"\x00")
-		if j.risk != risk || evidence == "stated only" || strings.Join(j.authors, ",") != "Google,OpenAI,Anthropic" {
+		evidence := applyEvidence(&j, policy.Models["astra"].Trailer+"\n"+policy.Models["hosted-opus"].Trailer+"\n"+policy.Models["grok"].Trailer, path+"\x00")
+		if j.risk != risk || evidence == "stated only" || strings.Join(j.authors, ",") != "Google,OpenAI,Anthropic,xAI" {
 			t.Errorf("%s got %+v", path, j)
 		}
 	}
@@ -208,7 +208,7 @@ func TestRouteBooking(t *testing.T) {
 		('codex-thread',unixepoch()*1000,NULL,'','codex','queued',NULL)`)
 	now := time.Now().UTC()
 	for _, at := range []time.Time{now, now.Add(reservation)} {
-		a, err := loadActivity(at, "vibe", "codex-thread")
+		a, err := loadActivity(at, "vibe", "codex-thread", "")
 		if err != nil || a.working != "codex" || a.running["codex"] != 1 || a.started["codex"] != 1 || a.running["claude"] != 0 || a.started["claude"] != 0 {
 			t.Fatalf("run count %+v %v", a, err)
 		}
@@ -232,7 +232,7 @@ func TestRouteOnlyAWorkingThreadTakesAPlainMessage(t *testing.T) {
 			}
 		}
 		checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: fix"), false)
-		if a, err := loadActivity(time.Now(), "claude", "codex-thread"); err != nil || a.running["codex"] != 1 {
+		if a, err := loadActivity(time.Now(), "claude", "codex-thread", ""); err != nil || a.running["codex"] != 1 {
 			t.Errorf("%q holds %d slots (%v)", status, a.running["codex"], err)
 		}
 	}
@@ -242,7 +242,7 @@ func TestRouteOnlyAWorkingThreadTakesAPlainMessage(t *testing.T) {
 func TestRouteThreadIsCountedOnce(t *testing.T) {
 	booked := func(want int) {
 		t.Helper()
-		a, err := loadActivity(time.Now(), "claude", "")
+		a, err := loadActivity(time.Now(), "claude", "", "")
 		if err != nil || a.running["codex"] != want {
 			t.Fatalf("want %d slots, got %d (%v)", want, a.running["codex"], err)
 		}
@@ -277,7 +277,7 @@ func TestRouteThreadIsCountedOnce(t *testing.T) {
 	// The caller keeps its own slot.
 	routeWorld(t, map[string]left{"codex": plenty})
 	runs(t, queued)
-	a, err := loadActivity(time.Now(), "codex", "codex-thread")
+	a, err := loadActivity(time.Now(), "codex", "codex-thread", "")
 	if s := a.forThread(threadKey("codex-thread", "codex"), "codex"); err != nil || s.running["codex"] != 1 || a.running["codex"] != 1 {
 		t.Errorf("caller lost its slot: %v (%v)", s.running, err)
 	}
@@ -292,7 +292,7 @@ func TestRouteOverrideIsSingleUseAndExpires(t *testing.T) {
 		t.Fatal("fixture grant failed")
 	}
 	for _, offset := range []time.Duration{-time.Second, keyLife} {
-		if a, err := loadActivity(now.Add(offset), "codex", ""); err != nil || a.override != "" {
+		if a, err := loadActivity(now.Add(offset), "codex", "", ""); err != nil || a.override != "" {
 			t.Error("expired or future grant was accepted")
 		}
 	}
@@ -408,17 +408,18 @@ func TestRouteRiskAndOpinion(t *testing.T) {
 func TestRouteMakerException(t *testing.T) {
 	ok := targetState{state: "ok"}
 	s := routeState{own: "claude", quota: map[string]targetState{"codex": ok, "claude": ok, "mistral-vibe": ok, "cursor": ok}}
-	for _, kind := range []string{"review", "hard-review"} {
-		j := job{kind: kind, authors: []string{"OpenAI", "Anthropic"}}
+	// Low and normal risk still allow the same-maker exception when every independent maker is confirmed low.
+	for _, risk := range []string{"low", "normal"} {
+		j := job{kind: "review", risk: risk, authors: []string{"OpenAI", "Anthropic"}}
 		for _, state := range []string{"", "unknown", "busy"} {
 			s.quota[gemini] = targetState{state: state}
 			if c := chooseRoute(j, s); c.Plan != "" || !strings.Contains(c.Reason, gemini) {
-				t.Errorf("%s waived independence on %q: %+v", kind, state, c)
+				t.Errorf("%s waived independence on %q: %+v", risk, state, c)
 			}
 		}
 		s.quota[gemini] = targetState{state: "low"}
-		if c := chooseRoute(j, s); c.Plan != "codex" || !strings.Contains(c.Reason, "review and PR") {
-			t.Errorf("%s fallback: %+v", kind, c)
+		if c := chooseRoute(j, s); c.Plan != "codex" || !c.newThread || !strings.Contains(c.Reason, "review and PR") {
+			t.Errorf("%s fallback: %+v", risk, c)
 		}
 		j.authors = j.authors[:1]
 		s.running = map[string]int{"claude": 2}
@@ -429,8 +430,22 @@ func TestRouteMakerException(t *testing.T) {
 		}
 		s.running = nil
 	}
-	j := job{kind: "second", authors: []string{"Z.ai", "DeepSeek", "Mistral", "xAI"}}
-	if c := chooseRoute(j, s); c.Plan != "mistral-vibe" || !strings.Contains(c.Reason, "new thread") {
+	// ADR 0017: high, critical, security, and hard-review never use the same-maker exception; they wait.
+	reset := "2099-01-01T00:00:00Z"
+	s.quota[gemini] = targetState{state: "low", target: DispatchTarget{EligibleAgainAt: &reset}}
+	for _, j := range []job{
+		{kind: "review", risk: "high", authors: []string{"OpenAI", "Anthropic"}},
+		{kind: "review", risk: "critical", authors: []string{"OpenAI", "Anthropic"}},
+		{kind: "review", risk: "security", authors: []string{"OpenAI", "Anthropic"}},
+		{kind: "hard-review", risk: "high", authors: []string{"OpenAI", "Anthropic"}},
+		{kind: "second", risk: "critical", authors: []string{"Z.ai", "DeepSeek", "Mistral", "xAI"}},
+	} {
+		if c := chooseRoute(j, s); c.Plan != "" || strings.Contains(c.Reason, "Same-maker") {
+			t.Errorf("strict review used same-maker exception for %+v: %+v", j, c)
+		}
+	}
+	j := job{kind: "second", risk: "normal", authors: []string{"Z.ai", "DeepSeek", "Mistral", "xAI"}}
+	if c := chooseRoute(j, s); c.Plan != "mistral-vibe" || !c.newThread || !strings.Contains(c.Reason, "new thread") {
 		t.Errorf("second opinion: %+v", c)
 	}
 }
@@ -484,5 +499,251 @@ func TestRouteOverflowNoticeAndLowReset(t *testing.T) {
 	s.running = map[string]int{"mistral-vibe": 3, gemini: 2}
 	if c := chooseRoute(job{kind: "build", risk: "normal"}, s); !strings.Contains(c.Reason, "claude") || c.Free == "" {
 		t.Errorf("want the overflow hint, and the reset of a plan that is low and full: %+v", c)
+	}
+}
+
+// ADR 0017: recent starts lower compared pace by 2 per start, at most 6, without changing groups,
+// blocking a plan, altering displayed pace, or penalizing Mistral.
+func TestRouteRecentStartPenalty(t *testing.T) {
+	plan := func(pace, session pyFloat) targetState {
+		q := targetState{state: "ok", target: DispatchTarget{WeeklyPace: &pace}}
+		if session != 0 {
+			q.target.SessionPercent = &session
+		}
+		return q
+	}
+	// 1 start (-2): 20 -> 18 vs 20 -> within band 3, fewer 7d threads (codex=0 vs claude=5) wins.
+	// 2 starts (-4): 20 -> 16 vs 20 -> gap 4 > band 3, claude wins despite more 7d threads.
+	s := routeState{
+		own:          gemini,
+		quota:        map[string]targetState{"codex": plan(20, 80), "claude": plan(20, 80)},
+		started:      map[string]int{"codex": 0, "claude": 5},
+		recentStarts: map[string]int{"codex": 1},
+	}
+	if c := chooseRoute(job{kind: "lead", risk: "normal"}, s); c.Plan != "codex" || !strings.Contains(c.Reason, "+20.0") {
+		t.Errorf("1 start should stay in band and display real pace: %+v", c)
+	}
+	s.recentStarts["codex"] = 2
+	if c := chooseRoute(job{kind: "lead", risk: "normal"}, s); c.Plan != "claude" {
+		t.Errorf("2 starts (-4) should lose to equal real pace: %+v", c)
+	}
+
+	// Penalty caps at 6 (3 starts): 10 starts still subtracts only 6, so real pace +26 (rank +20)
+	// still beats +16 (gap 4 > band 3), and displayed pace stays +26.0.
+	s = routeState{
+		own:          gemini,
+		quota:        map[string]targetState{"codex": plan(26, 80), "claude": plan(16, 80)},
+		started:      map[string]int{"codex": 10, "claude": 0},
+		recentStarts: map[string]int{"codex": 10},
+	}
+	if c := chooseRoute(job{kind: "lead", risk: "normal"}, s); c.Plan != "codex" || !strings.Contains(c.Reason, "+26.0") {
+		t.Errorf("penalty exceeded cap of 6 or changed displayed pace: %+v", c)
+	}
+
+	// Never moves a plan across minPace (-15) into group 3: -14 with 3 starts (rank -20) still beats -16 (group 3).
+	s = routeState{
+		own:          gemini,
+		quota:        map[string]targetState{"codex": plan(-14, 80), "claude": plan(-16, 80)},
+		recentStarts: map[string]int{"codex": 3},
+	}
+	if c := chooseRoute(job{kind: "lead", risk: "normal"}, s); c.Plan != "codex" || !strings.Contains(c.Reason, "group 1") {
+		t.Errorf("penalty moved plan across minPace into group 3: %+v", c)
+	}
+
+	// Never changes own-plan group (group 1 vs group 2): own plan at real pace +21 stays in group 1
+	// and beats +10 (rank +15 vs +10, gap 5 > band 3).
+	s = routeState{
+		own:          "codex",
+		quota:        map[string]targetState{"codex": plan(21, 80), "claude": plan(10, 80)},
+		recentStarts: map[string]int{"codex": 3},
+	}
+	if c := chooseRoute(job{kind: "lead", risk: "normal"}, s); c.Plan != "codex" || !strings.Contains(c.Reason, "group 1") {
+		t.Errorf("penalty demoted own plan from group 1: %+v", c)
+	}
+
+	// Never blocks the only eligible plan, even with many recent starts.
+	s = routeState{
+		own:          gemini,
+		quota:        map[string]targetState{"codex": plan(-20, 80)},
+		recentStarts: map[string]int{"codex": 5},
+	}
+	if c := chooseRoute(job{kind: "lead", risk: "normal"}, s); c.Plan != "codex" {
+		t.Errorf("penalty blocked sole eligible plan: %+v", c)
+	}
+
+	// Skips Mistral (hand-entered numbers): even with recentStarts set, Mistral keeps its full pace.
+	s = routeState{
+		own:          "claude",
+		quota:        map[string]targetState{"mistral-vibe": plan(10, 0), gemini: plan(10, 80)},
+		started:      map[string]int{"mistral-vibe": 0, gemini: 5},
+		recentStarts: map[string]int{"mistral-vibe": 5},
+	}
+	if c := chooseRoute(job{kind: "build", risk: "normal"}, s); c.Plan != "mistral-vibe" {
+		t.Errorf("Mistral should not get recent-start penalty: %+v", c)
+	}
+}
+
+// ADR 0017: trial routes appear only for risk=low, and Grok has a valid xAI trailer.
+func TestRouteLowRiskTrialsAndGrokTrailer(t *testing.T) {
+	if policy.Models["grok"].Trailer != "Grok 4.7 <noreply@x.ai>" || policy.Models["grok"].Maker != "xAI" {
+		t.Fatalf("unexpected grok catalog entry: %+v", policy.Models["grok"])
+	}
+	vibeOnly := routeState{own: "claude", quota: map[string]targetState{"mistral-vibe": {state: "ok"}}}
+	if c := chooseRoute(job{kind: "lead", risk: "low"}, vibeOnly); c.Plan != "mistral-vibe" || len(c.Routes) != 1 || c.Routes[0].Model != "mistral-5-0-flash" || c.Routes[0].Effort != "max" {
+		t.Errorf("lead risk=low should allow m5-flash@max: %+v", c)
+	}
+	for _, risk := range []string{"normal", "high", "critical", "security"} {
+		if c := chooseRoute(job{kind: "lead", risk: risk}, vibeOnly); c.Plan != "" {
+			t.Errorf("lead risk=%s must not allow m5-flash@max: %+v", risk, c)
+		}
+	}
+	cursorOnly := routeState{own: "claude", quota: map[string]targetState{"cursor": {state: "ok"}}}
+	if c := chooseRoute(job{kind: "build", risk: "low"}, cursorOnly); c.Plan != "cursor" || len(c.Routes) != 1 || c.Routes[0].Model != "grok-4.7" || c.Routes[0].Effort != "medium" {
+		t.Errorf("build risk=low should allow grok@medium: %+v", c)
+	}
+	for _, risk := range []string{"normal", "high", "critical", "security"} {
+		if c := chooseRoute(job{kind: "build", risk: risk}, cursorOnly); c.Plan != "" {
+			t.Errorf("build risk=%s must not allow grok@medium: %+v", risk, c)
+		}
+	}
+}
+
+// ADR 0017: lead=<maker> reviews (low/normal fallback, high/critical/security refusal, full vs low, and old briefs).
+func TestRouteLeadMakerReviews(t *testing.T) {
+	plan := func(pace pyFloat) targetState {
+		return targetState{state: "ok", target: DispatchTarget{WeeklyPace: &pace}}
+	}
+	reset := "2099-01-01T00:00:00Z"
+	low := targetState{state: "low", target: DispatchTarget{EligibleAgainAt: &reset}}
+
+	// parseJob validation for lead=.
+	for _, valid := range []string{
+		"JOB: review; risk=normal; authors=Mistral; lead=Anthropic",
+		"JOB: review; risk=low; authors=none; lead=openai",
+		"JOB: review; risk=high; authors=OpenAI; lead=OpenAI",
+		"JOB: second; risk=low; authors=Mistral; lead=Z.ai",
+		"JOB: council-core; risk=high; authors=Mistral; lead=Google; seat=opus",
+	} {
+		if _, err := parseJob(valid); err != nil {
+			t.Errorf("rejected valid JOB %q: %v", valid, err)
+		}
+	}
+	for _, bad := range []string{
+		"JOB: lead; risk=normal; lead=OpenAI",
+		"JOB: build; risk=low; lead=Anthropic",
+		"JOB: security-verify; risk=security; authors=xAI; lead=OpenAI",
+		"JOB: review; risk=normal; authors=Mistral; lead=none",
+		"JOB: review; risk=normal; authors=Mistral; lead=Unknown",
+		"JOB: review; risk=normal; authors=Mistral; lead=OpenAI,Google",
+	} {
+		if _, err := parseJob(bad); err == nil {
+			t.Errorf("accepted invalid JOB %q", bad)
+		}
+	}
+
+	// Low and normal risk: other makers come first even if the lead's maker has much better pace.
+	for _, risk := range []string{"low", "normal"} {
+		j, _ := parseJob("JOB: review; risk=" + risk + "; authors=Mistral; lead=Anthropic")
+		s := routeState{
+			own:   "mistral-vibe",
+			quota: map[string]targetState{"codex": plan(0), gemini: low, "claude": plan(50)},
+		}
+		if c := chooseRoute(j, s); c.Plan != "codex" || c.newThread {
+			t.Errorf("%s: other maker should beat lead's maker: %+v", risk, c)
+		}
+
+		// A plan that is only full (pace >= -15) does not unlock the lead's maker: must wait.
+		s = routeState{
+			own:     "mistral-vibe",
+			quota:   map[string]targetState{"codex": plan(10), gemini: low, "claude": plan(50)},
+			running: map[string]int{"codex": 2},
+		}
+		if c := chooseRoute(j, s); c.Plan != "" || !strings.Contains(c.Reason, "Wait for a slot") {
+			t.Errorf("%s: full independent plan must wait, not use lead's maker: %+v", risk, c)
+		}
+
+		// Stale/unknown independent plan does not unlock the lead's maker either.
+		s = routeState{
+			own:   "mistral-vibe",
+			quota: map[string]targetState{"codex": {state: "unknown"}, gemini: low, "claude": plan(50)},
+		}
+		if c := chooseRoute(j, s); c.Plan != "" || !strings.Contains(c.Reason, "Check independent plans first") {
+			t.Errorf("%s: unknown independent plan must not unlock lead's maker: %+v", risk, c)
+		}
+
+		// Every other maker low -> lead's maker is offered in a new thread.
+		s = routeState{
+			own:   "mistral-vibe",
+			quota: map[string]targetState{"codex": low, gemini: low, "claude": plan(10)},
+		}
+		if c := chooseRoute(j, s); c.Plan != "claude" || !c.newThread || !strings.Contains(c.Reason, "new thread") {
+			t.Errorf("%s: all other makers low should offer lead's maker: %+v", risk, c)
+		}
+
+		// Other makers are low or below -15 pace -> lead's maker is offered and beats group 3.
+		s = routeState{
+			own:   "mistral-vibe",
+			quota: map[string]targetState{"codex": plan(-20), gemini: low, "claude": plan(10)},
+		}
+		if c := chooseRoute(j, s); c.Plan != "claude" || !c.newThread {
+			t.Errorf("%s: other maker below -15 should unlock lead's maker: %+v", risk, c)
+		}
+
+		// Other maker is full AND below -15 pace -> counts as below -15, unlocks lead's maker.
+		s = routeState{
+			own:     "mistral-vibe",
+			quota:   map[string]targetState{"codex": plan(-20), gemini: low, "claude": plan(10)},
+			running: map[string]int{"codex": 2},
+		}
+		if c := chooseRoute(j, s); c.Plan != "claude" || !c.newThread {
+			t.Errorf("%s: full plan below -15 should unlock lead's maker: %+v", risk, c)
+		}
+
+		// Recent-start penalty never pushes a -14 other maker across -15 to unlock the lead's maker.
+		s = routeState{
+			own:          "mistral-vibe",
+			quota:        map[string]targetState{"codex": plan(-14), gemini: low, "claude": plan(50)},
+			recentStarts: map[string]int{"codex": 3},
+		}
+		if c := chooseRoute(j, s); c.Plan != "codex" || c.newThread {
+			t.Errorf("%s: penalty must not unlock lead's maker across minPace: %+v", risk, c)
+		}
+	}
+
+	// Lead's maker full when other makers are low must wait for lead's maker, not fall back to the author.
+	jAuth, _ := parseJob("JOB: review; risk=normal; authors=OpenAI; lead=Anthropic")
+	s := routeState{
+		own:     "mistral-vibe",
+		quota:   map[string]targetState{"codex": plan(50), gemini: low, "claude": plan(10)},
+		running: map[string]int{"claude": 2},
+	}
+	if c := chooseRoute(jAuth, s); c.Plan != "" || !strings.Contains(c.Reason, "Wait for a slot") {
+		t.Errorf("full lead's maker should wait rather than fall back to author: %+v", c)
+	}
+
+	// High, critical, and security risk: lead's maker is never offered even when all other makers are low or below -15.
+	for _, risk := range []string{"high", "critical", "security"} {
+		j, _ := parseJob("JOB: review; risk=" + risk + "; authors=Mistral; lead=Anthropic")
+		s := routeState{
+			own:   "mistral-vibe",
+			quota: map[string]targetState{"codex": low, gemini: low, "claude": plan(50)},
+		}
+		if c := chooseRoute(j, s); c.Plan != "" {
+			t.Errorf("%s: lead's maker must never be offered: %+v", risk, c)
+		}
+		s.quota["codex"] = plan(-20)
+		if c := chooseRoute(j, s); c.Plan != "codex" || c.newThread {
+			t.Errorf("%s: must pick independent maker even below -15, not lead's maker: %+v", risk, c)
+		}
+	}
+
+	// Old briefs without lead= behave as in PR 1.
+	jOld, _ := parseJob("JOB: review; risk=normal; authors=Mistral")
+	s = routeState{
+		own:   "mistral-vibe",
+		quota: map[string]targetState{"codex": plan(0), gemini: low, "claude": plan(50)},
+	}
+	if c := chooseRoute(jOld, s); c.Plan != "claude" || c.newThread {
+		t.Errorf("brief without lead= should rank normally: %+v", c)
 	}
 }

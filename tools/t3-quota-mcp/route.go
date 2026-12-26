@@ -22,7 +22,9 @@ type routeModel struct {
 
 type routingPolicy struct {
 	MinPace, OwnPace, OwnLead, OwnSession, Band float64
+	StartPenalty, MaxStartPenalty               float64
 	Overflow, NoSecurity                        []string
+	LowRiskOnly                                 map[string][]string
 	Refresh                                     map[string]string
 	Limits                                      map[string]int
 	Models                                      map[string]routeModel
@@ -38,8 +40,8 @@ var policy = func() routingPolicy {
 }()
 
 type job struct {
-	kind, risk, seat, base, head string
-	authors                      []string
+	kind, risk, seat, base, head, lead string
+	authors                            []string
 }
 
 func (j job) review() bool {
@@ -54,7 +56,7 @@ func (j job) council() bool { return strings.HasPrefix(j.kind, "council-") || j.
 var commitID = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 
 func jobHelp() string {
-	return "First line: JOB: <kind>; risk=<low|normal|high|critical|security>[; authors=<maker,...|none>][; base=<sha>; head=<sha>][; seat=<route>]. " +
+	return "First line: JOB: <kind>; risk=<low|normal|high|critical|security>[; authors=<maker,...|none>][; lead=<maker>][; base=<sha>; head=<sha>][; seat=<route>]. " +
 		"Reviews and security-verify need authors, councils need seat. Kinds: " + strings.Join(slices.Sorted(maps.Keys(policy.Rows)), ", ") +
 		". For example: JOB: review; risk=normal; authors=Anthropic"
 }
@@ -70,7 +72,7 @@ func parseJob(text string) (job, error) {
 	values := map[string]string{}
 	for _, part := range fields[1:] {
 		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok || v == "" || values[k] != "" || !slices.Contains([]string{"risk", "authors", "base", "head", "seat"}, k) {
+		if !ok || v == "" || values[k] != "" || !slices.Contains([]string{"risk", "authors", "lead", "base", "head", "seat"}, k) {
 			return job{}, bad
 		}
 		values[k] = v
@@ -87,6 +89,20 @@ func parseJob(text string) (job, error) {
 	if j.authored() != (values["authors"] != "") || (j.base != "" || j.head != "") &&
 		(!j.review() || !commitID.MatchString(j.base) || !commitID.MatchString(j.head)) {
 		return job{}, bad
+	}
+	if values["lead"] != "" {
+		if !j.review() {
+			return job{}, bad
+		}
+		for _, m := range policy.Models {
+			if strings.EqualFold(m.Maker, strings.TrimSpace(values["lead"])) {
+				j.lead = m.Maker
+				break
+			}
+		}
+		if j.lead == "" {
+			return job{}, bad
+		}
 	}
 	if j.authored() && values["authors"] != "none" {
 		for _, author := range strings.Split(values["authors"], ",") {
@@ -106,9 +122,9 @@ func parseJob(text string) (job, error) {
 }
 
 type routeState struct {
-	quota            map[string]targetState
-	running, started map[string]int
-	own, override    string
+	quota                          map[string]targetState
+	running, started, recentStarts map[string]int
+	own, override                  string
 }
 
 type routeOption struct {
@@ -120,6 +136,7 @@ type routeOption struct {
 
 type choice struct {
 	sameMaker bool
+	newThread bool
 	notice    string
 
 	Health  obj           `json:"route_health,omitempty"`
@@ -160,12 +177,18 @@ func (j job) row() string {
 
 func (j job) hard() bool { return j.risk == "high" || j.risk == "critical" || j.risk == "security" }
 
-// fits says whether the job may use a model at all, whatever the quota.
-func (j job) fits(name string) bool {
+// strictReview reports whether this review refuses both the lead's maker and the same-maker exception (ADR 0017).
+func (j job) strictReview() bool { return j.hard() || j.kind == "hard-review" }
+
+// fits says whether the job may use a route at all, whatever the quota.
+func (j job) fits(route string) bool {
+	name, _, _ := strings.Cut(route, "@")
 	return !(j.kind == "build" && j.hard()) &&
+		!(j.risk != "low" && slices.Contains(policy.LowRiskOnly[j.row()], route)) &&
 		!(j.council() && j.seat != name && name != "hosted-opus") &&
 		!(j.risk == "security" && slices.Contains(policy.NoSecurity, name)) &&
-		!(!j.council() && slices.Contains(j.authors, policy.Models[name].Maker))
+		!(!j.council() && slices.Contains(j.authors, policy.Models[name].Maker)) &&
+		!(!j.council() && j.strictReview() && j.lead != "" && policy.Models[name].Maker == j.lead)
 }
 
 func chooseRoute(j job, s routeState) choice {
@@ -196,73 +219,143 @@ func pickRoute(j job, s routeState) choice {
 		routes = append(slices.Clone(routes), j.seat+"@high")
 	}
 	type candidate struct {
-		plan  string
-		route routeOption
-		group int
-		pace  float64
-		roomy bool // more than OwnSession of the 5-hour window is left
+		plan     string
+		route    routeOption
+		group    int
+		pace     float64 // real weekly pace (for groups and display)
+		rank     float64 // compared pace after recent-start penalty (ADR 0017)
+		roomy    bool    // more than OwnSession of the 5-hour window is left
+		fromLead bool
+	}
+	type bucket struct {
+		candidates, overflow              []candidate
+		blocked, skipped, skippedOverflow []string
+		free, first, fullPlan             string
+		earliest                          float64
+		hasHealthy                        bool   // ok, not full, real pace >= MinPace
+		onlyFull                          string // ok, full, real pace >= MinPace
+	}
+	promote := func(b *bucket) {
+		if len(b.candidates) == 0 {
+			b.candidates = b.overflow
+			for _, plan := range b.skippedOverflow {
+				if !slices.Contains(b.skipped, plan) {
+					b.skipped = append(b.skipped, plan)
+				}
+			}
+		}
+		for _, c := range b.candidates {
+			if c.pace >= policy.MinPace {
+				b.hasHealthy = true
+				break
+			}
+		}
+	}
+	// Low- and normal-risk reviews hold back the lead's maker while any other maker is healthy, only full, or stale (ADR 0017).
+	leadMaker := ""
+	if j.review() && !j.council() && !j.strictReview() && j.lead != "" && !slices.Contains(j.authors, j.lead) {
+		leadMaker = j.lead
 	}
 	own := s.isOwn
-	var candidates, overflow []candidate
-	var blocked, skipped, skippedOverflow []string
-	var free, first, fullIndependent string
-	var earliest float64
+	var main, lead bucket
 	for _, r := range routes {
 		name, effort, _ := strings.Cut(r, "@")
 		model := policy.Models[name]
 		plan := model.Plan
-		if !j.fits(name) {
+		if !j.fits(r) {
 			continue
 		}
+		isLead := leadMaker != "" && model.Maker == leadMaker
+		b := &main
+		if isLead {
+			b = &lead
+		}
 		q := s.quota[plan]
+		pace := 0.0
+		if q.target.WeeklyPace != nil {
+			pace = float64(*q.target.WeeklyPace)
+		}
 		if q.state != "ok" && q.state != "low" {
 			if slices.Contains(policy.Overflow, name) {
-				skippedOverflow = append(skippedOverflow, plan)
-			} else if !slices.Contains(skipped, plan) {
-				skipped = append(skipped, plan)
+				b.skippedOverflow = append(b.skippedOverflow, plan)
+			} else if !slices.Contains(b.skipped, plan) {
+				b.skipped = append(b.skipped, plan)
 			}
 			continue
 		}
 		if q.state == "low" || s.full(plan) {
 			reason := "low"
 			if q.state == "ok" {
-				reason, fullIndependent = "full", plan
+				reason, b.fullPlan = "full", plan
+				if pace >= policy.MinPace && b.onlyFull == "" {
+					b.onlyFull = plan
+				}
 			} else if reset := q.target.EligibleAgainAt; reset != nil {
-				if ts, ok := parseTimestamp(*reset); ok && (free == "" || ts < earliest) {
-					first, free, earliest = plan, epochToISO(ts), ts
+				if ts, ok := parseTimestamp(*reset); ok && (b.free == "" || ts < b.earliest) {
+					b.first, b.free, b.earliest = plan, epochToISO(ts), ts
 				}
 			}
 			label := plan + " " + reason + "."
-			if !slices.Contains(blocked, label) {
-				blocked = append(blocked, label)
+			if !slices.Contains(b.blocked, label) {
+				b.blocked = append(b.blocked, label)
 			}
 			continue
 		}
-		c := candidate{plan: plan, route: routeOption{model.Provider, model.Model, model.Option, effort}}
-		if q.target.WeeklyPace != nil {
-			c.pace = float64(*q.target.WeeklyPace)
+		penalty := 0.0
+		if !neverReports[plan] && s.recentStarts[plan] > 0 && policy.StartPenalty > 0 && policy.MaxStartPenalty > 0 {
+			penalty = min(policy.MaxStartPenalty, float64(s.recentStarts[plan])*policy.StartPenalty)
+		}
+		c := candidate{
+			plan:     plan,
+			route:    routeOption{model.Provider, model.Model, model.Option, effort},
+			pace:     pace,
+			rank:     round1(pace - penalty),
+			fromLead: isLead,
 		}
 		session := q.target.SessionPercent
 		c.roomy = session == nil || float64(*session) > policy.OwnSession
 		if slices.Contains(policy.Overflow, name) {
-			overflow = append(overflow, c)
+			b.overflow = append(b.overflow, c)
 		} else {
-			candidates = append(candidates, c)
+			b.candidates = append(b.candidates, c)
 		}
 	}
-	if len(candidates) == 0 {
-		candidates = overflow
-		for _, plan := range skippedOverflow {
-			if !slices.Contains(skipped, plan) {
-				skipped = append(skipped, plan)
+	promote(&main)
+	if leadMaker != "" && !main.hasHealthy && main.onlyFull == "" && len(main.skipped) == 0 {
+		promote(&lead)
+		main.candidates = append(main.candidates, lead.candidates...)
+		for _, label := range lead.blocked {
+			if !slices.Contains(main.blocked, label) {
+				main.blocked = append(main.blocked, label)
 			}
 		}
+		for _, plan := range lead.skipped {
+			if !slices.Contains(main.skipped, plan) {
+				main.skipped = append(main.skipped, plan)
+			}
+		}
+		if lead.fullPlan != "" && main.fullPlan == "" {
+			main.fullPlan = lead.fullPlan
+		}
+		if lead.free != "" && (main.free == "" || lead.earliest < main.earliest) {
+			main.first, main.free, main.earliest = lead.first, lead.free, lead.earliest
+		}
 	}
+	candidates, blocked, skipped := main.candidates, main.blocked, main.skipped
+	free, first, fullIndependent := main.free, main.first, main.fullPlan
 	var notice string
 	for _, plan := range skipped {
 		notice += " Skipped " + plan + " — " + quotaHint(plan, s.quota[plan].state) + "."
 	}
-	if len(candidates) == 0 && j.review() && !j.council() && len(j.authors) > 0 {
+	if len(candidates) == 0 && leadMaker != "" {
+		if main.onlyFull != "" {
+			return choice{Reason: main.onlyFull + " is full. Wait for a slot from an independent maker." + notice}
+		}
+		if notice != "" && len(j.authors) == 0 {
+			return choice{Free: free, Reason: "Check independent plans first." + notice}
+		}
+	}
+	if len(candidates) == 0 && j.review() && !j.council() && !j.strictReview() && len(j.authors) > 0 {
 		// Only confirmed low quota can rule out an in-scope independent plan (ADR 0011).
 		if fullIndependent != "" {
 			return choice{Reason: fullIndependent + " is full. Wait for a slot from an independent maker." + notice}
@@ -271,9 +364,11 @@ func pickRoute(j job, s routeState) choice {
 			return choice{Free: free, Reason: "Check independent plans first." + notice}
 		}
 		j.authors = nil
+		j.lead = ""
 		c := chooseRoute(j, s)
 		if c.Plan != "" {
 			c.sameMaker = true
+			c.newThread = true
 			c.Reason += " Same-maker exception: use a new thread with no history. Name this exception and why in the review and PR."
 		}
 		return c
@@ -298,7 +393,7 @@ func pickRoute(j job, s routeState) choice {
 			other, others = c.pace, true
 		}
 	}
-	group, best := 4, 0.0
+	group, best, hasBest := 4, 0.0, false
 	for i := range candidates {
 		c := &candidates[i]
 		switch {
@@ -309,8 +404,8 @@ func pickRoute(j job, s routeState) choice {
 		default:
 			c.group = 1
 		}
-		if c.group < group || c.group == group && c.pace > best {
-			group, best = c.group, c.pace
+		if c.group < group || c.group == group && (!hasBest || c.rank > best) {
+			group, best, hasBest = c.group, c.rank, true
 		}
 	}
 	var pick candidate
@@ -319,14 +414,14 @@ func pickRoute(j job, s routeState) choice {
 			pick = c
 			break
 		}
-		if c.group == group && round1(best-c.pace) <= policy.Band &&
+		if c.group == group && round1(best-c.rank) <= policy.Band &&
 			(pick.plan == "" || s.started[c.plan] < s.started[pick.plan]) {
 			pick = c
 		}
 	}
 	answer := choice{Plan: pick.plan, UsedKey: pick.plan == s.override}
 	for _, c := range candidates {
-		if c.plan == pick.plan {
+		if c.plan == pick.plan && c.fromLead == pick.fromLead {
 			answer.Routes = append(answer.Routes, c.route)
 		}
 	}
@@ -336,6 +431,10 @@ func pickRoute(j job, s routeState) choice {
 	}
 	if answer.UsedKey {
 		answer.Reason = "Owner override on " + pick.plan + "."
+	}
+	if pick.fromLead {
+		answer.newThread = true
+		answer.Reason += " Lead's maker review: use a new thread with no history."
 	}
 	answer.notice = notice
 	answer.Reason += notice

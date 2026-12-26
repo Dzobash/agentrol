@@ -81,7 +81,7 @@ func TestRouteBandThreeBeatsThreadCount(t *testing.T) {
 	}
 }
 
-// ADR 0016: verify updated routing rows, no sol@max anywhere, and updated slot limits.
+// ADR 0016: verify updated routing rows and no sol@max anywhere.
 func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
 	if slices.Contains(policy.Models["sol"].Efforts, "max") {
 		t.Fatal("sol@max must be removed from sol efforts")

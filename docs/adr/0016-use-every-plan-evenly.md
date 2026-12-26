@@ -2,16 +2,18 @@
 
 Status: Accepted by the owner on 2026-12-26
 
-Changes parts of [ADR 0011](0011-the-program-chooses-the-route.md),
+Changes parts of [ADR 0005](0005-shared-skills.md),
+[ADR 0011](0011-the-program-chooses-the-route.md),
 [ADR 0012](0012-more-routes-security-jobs-and-a-mistral-pace.md), and
 [ADR 0013](0013-route-check-switched-on.md).
 
 ## Context
 
 The OpenAI (Codex) plan drained much faster than the other subscriptions — at the previous rate a
-week of quota would last only one or two days — while Mistral Vibe and Grok reached their resets
-with most of their quota unused. Because unused quota disappears at each reset, a cheaper model
-matters only on a plan that runs short, while plans with spare quota need more suitable work.
+week of quota would last only one or two days — while Mistral Vibe still had most of its monthly
+quota unused a few days before reset and Grok got too little work. Because unused quota disappears
+at each reset, a cheaper model matters only on a plan that runs short, while plans with spare quota
+need more suitable work.
 
 Our own logs and a three-round opinion council of seven models showed:
 
@@ -20,11 +22,13 @@ Our own logs and a three-round opinion council of seven models showed:
   on low- or normal-risk reviews.
 - Almost all measured OpenAI input was old context reread at every step.
 - For the same weighted tokens, Astra used the weekly limit about 1.4 times as fast as Sol, not
-  four times as API prices suggest, while Sol needs more tokens per coding task. The basis is small:
-  five Astra threads and one Sol thread.
-- In both CursorBench 4.1 and Artificial Analysis Coding Agent Index v2.1, `sol@max` uses roughly
-  five times the tokens of `astra@medium` for similar cost and a lower coding score, `opus@medium`
-  nearly matches `opus@high`, and `m5-flash@max` matches `sol@high` on coding agent tasks.
+  four times as API prices suggest, while Sol needs more tokens per coding task. The basis is a
+  small sample.
+- In CursorBench 4.1 and Artificial Analysis Intelligence Index v5.1.1, `sol@max` uses roughly five
+  times the tokens of `astra@medium` for nearly the same score and cost; in Artificial Analysis
+  Coding Agent Index v2.1, `sol@max` scores lower than `astra@medium` while costing more and using
+  more tokens, `opus@medium` nearly matches `opus@high`, and `m5-flash@max` matches `sol@high`
+  (CursorBench has no Mistral rows).
 
 ## Decision
 
@@ -62,8 +66,9 @@ Our own logs and a three-round opinion council of seven models showed:
 
 ## Other options
 
-- **Keep `sol@max`:** uses about five times the tokens of `astra@medium` for similar cost and lower
-  coding quality, filling thread context faster.
+- **Keep `sol@max`:** uses about five times the tokens of `astra@medium` for similar cost and no
+  meaningful score gain (and scores lower in Coding Agent Index v2.1), filling thread context
+  faster.
 - **Force one route per plan in the tool, or add an Astra-specific pace limit:** adds policy code
   and thresholds to tune when revising the rows and narrowing the pace band fixes the same issue
   with less complexity.
@@ -80,6 +85,9 @@ Our own logs and a three-round opinion council of seven models showed:
   that comparison, decide `lead` and recheck `review` and `opinion`.
 - Recheck the updated numbers (`band`, `ownLead`, three slots on Mistral and Grok) and how fast
   `helium@xhigh` uses the Gemini plan after two weeks.
+- Adding `opus@high` to `security-verify` avoids blocking whenever Codex is low or full and adds a
+  second maker, at the trade-off of weaker benchmark evidence (ADR 0012 recorded Opus 5.5 below the
+  GPT models on judging findings, and Opus 5.6 is not yet listed in Cyber Index v1).
 - Moving easy jobs off OpenAI increases review and lead load on Claude and Gemini, and requires
   reinstalling `t3-quota-mcp` and restarting T3 Code so the embedded policy and log format take
   effect.

@@ -2,6 +2,10 @@
 
 Status: Accepted (owner, 2026-12-23)
 
+Changed in part by [ADR 0016](0016-use-every-plan-evenly.md): "small council" now uses `opus`,
+`sol`, and `neon` (`sol@high` is not a premium route), and `sol-loop` allows a small fix on a
+high-risk, critical, or security change to skip straight to the fresh full review.
+
 ## Context
 
 The owner uses the skills from [tstack](https://github.com/t3dotgg/tstack). They were written

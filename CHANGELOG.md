@@ -66,14 +66,13 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
-- Routing and plan selection updated to use every subscription more evenly ([ADR 0016](docs/adr/0016-use-every-plan-evenly.md)):
-  `sol@max` is removed everywhere; `sol@high` takes the OpenAI `coordinator`, `review`, `security-verify`, and `opinion`
-  roles (allowed to do owner-approved external actions when coordinating, without becoming a premium route); `astra@medium`
-  is provisional in `lead` and used in `hard-lead` alongside `opus@medium`; Mistral Vibe and Grok get wider rows and three
-  concurrent slots; pace band narrows from 10 to 3 points and caller own-plan lead from 10 to 5; leads delegate bounded
-  testable parts to `build` jobs by default; first full reviews list all findings, fixes land in one commit per round, and
-  small fixes on high-risk changes may skip straight to the fresh full review; `routes.log` also records the effort used
-  when named. Reinstall the quota tool and restart T3 Code to use it.
+- Routing, plan selection, and review order updated to use every subscription more evenly ([ADR 0016](docs/adr/0016-use-every-plan-evenly.md)). Reinstall the quota tool and restart T3 Code to use it:
+  - `sol@max` is removed everywhere; `sol@high` takes the OpenAI `coordinator`, `review`, `security-verify`, and `opinion` roles (and may perform owner-approved external actions when coordinating, without becoming a premium route).
+  - `astra@medium` is provisional in `lead` and joins `opus@medium` and `neon@high` in `hard-lead`; Mistral Vibe and Grok get wider rows and three concurrent slots (removing the opinion-seat special case on Mistral Vibe).
+  - The pace band narrows from 10 to 3 points, and the caller's own plan now wins when it is more than 5 points above the best other plan (instead of 10).
+  - Task leads hand bounded testable parts to `build` jobs by default when less work than building directly.
+  - First full reviews list every finding without stopping at the first blocker, fixes of a round go in one commit, and a small fix on a high-risk, critical, or security change may skip straight to the fresh full review.
+  - `routes.log` also records the effort used when a start names one, while still loading older lines without it.
 
 - Mistral 5 Flash is the first Mistral Vibe route for builder jobs, now with `max` effort, because a Vibe update raised
   its coding score. Install the quota tool again and restart T3 Code to use it.
@@ -85,7 +84,6 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   their own reviewers, and nobody reserves plans or writes a `Start:` line. Install the quota tool again before you use
   this version ([ADR 0013](docs/adr/0013-route-check-switched-on.md)).
 - Cursor runs two hook entries for one start. They now get one decision and one booking.
-- The caller's own plan is also chosen when its pace is more than 10 points above the best other plan.
 - `.agents/routing.md` is shorter, and `sol-loop` lets the quota tool pick the reviewer.
 - `choose_route` mentions missing Mistral numbers only for a job that could use Mistral, a refused security check no
   longer mentions a council seat, and the Mistral numbers are written in one step.

@@ -238,7 +238,7 @@ A lead whose own plan is too low still finishes its task. If its builder or revi
 ### Launching
 
 1. **Plan and get approval** as `AGENTS.md` requires. The plan lists:
-   - each job with its kind, risk, and isolation: the lead, its builder if any, and its reviews. Add the route that `choose_route` names now, as a preview. The OK covers whichever route the tool names at the start;
+   - each job with its kind, risk, and isolation: the lead, its `build` job by default for normal work (so the lead can hand off bounded testable parts), and its reviews. Add the route that `choose_route` names now, as a preview. The OK covers whichever route the tool names at the start;
    - what must wait for what, and which plans are blocked until when.
 2. **Launch everything that is ready together, name the plan of each start in your normal answer, and end the turn.** The tool keeps the log. T3 wakes the coordinator when a child finishes. Do not poll.
 3. **Keep wake-ups short:** record the result, launch what it unblocks, and end the turn. Tell the owner when a task is done or needs a decision.
@@ -273,7 +273,7 @@ A lead whose own plan is too low still finishes its task. If its builder or revi
 
 - **Select by risk and maker.** `AGENTS.md` Section 7 defines the risk levels. For `JOB: review`, the tool takes the row `hard-review` if the risk is high or above. **Critical and security changes** also need a `JOB: second`.
 - **Establish independence.** The reviewer's maker must differ from the maker of every model that wrote part of the change, regardless of hosting. The [catalog](#1-model-catalog) names the makers. Only if the tool itself offers the author's maker, because no other can review, use a fresh session with zero chat history and document why. Never show the second opinion the first reviewer's findings.
-- **Review one exact commit.** The first round is a full review that lists every problem it finds without stopping at the first blocker. Fix all findings of a round in one commit. Later rounds may be fix reviews, but a high-risk, critical, or security change needs a full review of the final SHA by a fresh session to get `APPROVE`; a small fix may skip the fix review and go straight to that fresh full review. Name the scope and the starting SHA in the brief. For a fix review, continue the same reviewer thread with `FOLLOW-UP:`, because it already knows the change. If that is refused, start another reviewer. Freeze the branch or review an immutable SHA. Any change starts a new round.
+- **Review one exact commit.** The first round is a full review that lists every problem it finds without stopping at the first blocker. Put all fixes of a round in one commit. Later rounds may be fix reviews, but a high-risk, critical, or security change needs a full review of the final SHA by a fresh session to get `APPROVE`; a small fix may skip the fix review and go straight to that fresh full review. Name the scope and the starting SHA in the brief. For a fix review, continue the same reviewer thread with `FOLLOW-UP:`, because it already knows the change. If that is refused, start another reviewer. Freeze the branch or review an immutable SHA. Any change starts a new round.
 - **Report and close findings** in the `AGENTS.md` format. `APPROVE` requires zero blocking findings.
 - **Main reviews** come only from the rows `review` and `hard-review`, or from the core seats of a council.
 
@@ -283,7 +283,7 @@ These apply before plans, pace, or retries. The tool enforces only a part of the
 
 - **Irreversible or external actions** (pushes, PRs or issues, deploys, payments, emails, production data, deleting unmerged resources) need explicit owner approval under `AGENTS.md`. Only the coordinator performs them, and only on a premium route from Section 2 or on `sol@high` when it coordinates. Leads, builders, reviewers, and helpers never do. If the coordinator is not on one of those routes, or has reached the coordinator stop, it pauses and gives the owner the exact action, the reviewed SHA, and the open gates.
 - **Vibe work stays bounded and easy to check.** No long autonomous runs, browser or computer use, external actions, or task-lead role. Its routes may be builders, helpers, or second reviewers.
-- **Grok is read-only.** It may do current information, exploration, security search, and second opinions on trial. No edits, main reviews, browser, or computer use. Use it only through the owner's Cursor account, where Privacy Mode is on and training is off, never through an API key.
+- **Grok is read-only.** It may do current information, exploration, research, security search, and second opinions on trial. No edits, main reviews, browser, or computer use. Use it only through the owner's Cursor account, where Privacy Mode is on and training is off, never through an API key.
 - **Helium output needs evidence.** For code changes, require tests that would fail without the change. For research and exploration, require sources or `file:line` references, and spot-check them. Do not accept its own claim of success.
 - **Data:** secrets, and permanent personal or customer data, go to no cloud model, on any route. `m5-flash` and `m5-nano` also get no security hole that is not fixed yet, because Mistral may train on what they see. Give them no task, file, or branch about one.
 

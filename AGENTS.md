@@ -165,7 +165,7 @@ Every change (code, docs, tests, CI fixes, and merges, also in private repositor
 
 ```text
 commit A → full independent local review on A → CHANGES → fix in commit B → fix review on B → APPROVE → ready to ask/push
-                                                                              └ high-risk or critical: full review on B
+                                                                              └ high-risk or critical: full review on B (small fix may skip fix review)
 ```
 
 - **Scope:**
@@ -179,7 +179,7 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
   - **Critical:** a failure could lose data for good, or a security control changes, such as access enforcement, the privacy hook, or container isolation. Needs a premium main review and a targeted independent second opinion.
 - **Second opinion:** give it only the task, the files, and objective context, never the first reviewer's findings. Then merge both lists, mark what only one found, and check that against the files.
 - **Findings:** resolve every blocking finding before approval. Record each non-blocking one as fixed, rejected with evidence, or deferred with a reason. That closes it for this PR.
-- **One commit per round:** fix all findings of a round in one commit, and freeze the branch during a review (or review a fixed SHA). Every new commit ends the earlier approval and needs its own round before a push.
+- **One commit per round:** put all fixes of a round in one commit, and freeze the branch during a review (or review a fixed SHA). Every new commit ends the earlier approval and needs its own round before a push.
 - **History:** never rewrite pushed history, and keep unpushed review fixes as separate commits. One exception: if a local review finds a **security flaw** before the first push, squash the unpushed commits with the owner's OK, so that it never reaches remote history, and review the new SHA. If it is found *after* a push, stop at once and tell the owner privately (`SECURITY.md`) before you write about it in commits, PRs, or issues.
 - **Required review output:**
   ```text

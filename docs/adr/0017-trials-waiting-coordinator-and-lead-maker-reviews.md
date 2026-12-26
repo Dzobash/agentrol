@@ -56,6 +56,9 @@ rows, four bottlenecks remained:
      is only full (or has stale/missing data) does not unlock it: the review waits.
    - For `risk=high`, `critical`, or `security` (and `hard-review`), neither the lead's maker nor
      the same-maker author exception is ever offered: the review waits.
+   - In a council, every core seat still reviews, so the tool also seats the lead's maker. The
+     [`council` skill](../../.agents/skills/council/SKILL.md) does not count that seat's approval as
+     the independent one at these risk levels.
 
 ## Other options
 

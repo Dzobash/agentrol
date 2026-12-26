@@ -140,7 +140,7 @@ This explains what the tool does. **It first removes** every route in the row th
 
 1. is on a plan that the [quota gate](#quota-gate) blocks, or whose data is missing or older than 60 minutes;
 2. is on a plan that has no free slot, counting the caller (unless the caller is a waiting coordinator, a main thread started by the owner with no parent thread): one on `antigravity:claude-gpt`, three on `mistral-vibe` and `cursor`, and two on the other plans;
-3. for reviews: comes from a maker that wrote any part of the change, or for a security check: did the search; for high-risk, critical, or security reviews, also the maker in `lead=`;
+3. for reviews: comes from a maker that wrote any part of the change, or for a security check: did the search; for high-risk, critical, or security reviews, also the maker in `lead=`. Only for low or normal risk, and only if no other maker is left for the review, it then offers an author's maker ([Section 5](#5-exact-sha-reviews));
 4. may not see security holes, if `risk=security`, or is a low-risk trial route when `risk` is not `low`;
 5. is an overflow route (`haiku`), unless nothing else in the row is left.
 
@@ -168,7 +168,7 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 | `opinion` | Opinion (`council-opinion`) | `opus@medium`, `sol@high`, `neon@medium`, `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
 
 - **Refused seat:** if its plan is too low, leave the seat out and name it in the report. If its plan is full, it waits for a slot, and you tell the owner.
-- **Missing core seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The tool then names it for `seat=opus`. The other two have no stand-in. With two core seats left, continue only if at least one is from a maker that wrote no part of the change. With one, use a normal review.
+- **Missing core seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The tool then names it for `seat=opus`. The other two have no stand-in. With two core seats left, continue only if at least one is from an [independent maker](skills/council/SKILL.md#council). With one, use a normal review.
 - **Extra seats** have no stand-in, also `m5-flash` when the subject is [a security hole](#6-hard-rules), and the council goes on without a missing one. They never give the main review, whatever their verdict.
 - **Opinion seats are helpers.** Their answers are never a main review.
 
@@ -269,7 +269,7 @@ A lead whose own plan is too low still finishes its task. If its builder or revi
 
 6. **Diagnose failures.** Find the likely cause. Retry once if there is a concrete reason it can work, or use another route that the tool offers for the job. After a second failure, stop and report to the coordinator, who needs a stated reason for any further attempt. After three review rounds without `APPROVE`, the lead stops and reports. A [council](skills/council/SKILL.md) has its own limit.
 7. **Runtime mode:** leave `runtimeMode` at its default unless the owner says otherwise. If a child stalls, check for a pending approval.
-8. **Separate threads:** use `t3_thread_launch` only when the owner asks for one. All others are sub-agents (`delegate_task`).
+8. **Separate threads:** use `t3_thread_launch` only when the owner or Section 9 of `AGENTS.md` asks for one. All others are sub-agents (`delegate_task`).
 
 ## 5. Exact-SHA Reviews
 

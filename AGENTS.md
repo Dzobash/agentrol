@@ -212,6 +212,7 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
 
 - **Repository overview & docs index:** [README.md](README.md), [HOW-TO.md](HOW-TO.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/README.md](docs/README.md), [docs/adr/](docs/adr/README.md), [docs/brand.md](docs/brand.md)
 - **Master copies:** Sections 1–8 of this file, [`.agents/routing.md`](.agents/routing.md), `.agents/publishing.md`, `.agents/dependencies.md`, `.agents/skills/`, `.agents/hooks/`, `.claude/skills/`, and the quota check in the settings of the agent tools are shared with other projects. Change them here first, and keep them free of anything that belongs to one project.
+- **Update threads:** once the owner has merged a change to the shared files, and installed the quota tool if it changed, the coordinator starts one thread in each project that uses them, without asking again. This is the owner's OK for that thread to run `make copy`, adapt the project, get the reviews, push, open the PR, and mark it ready. The owner merges.
 - **License:** MIT ([ADR 0003](docs/adr/0003-licence.md))
 - **Verification & test commands (allowed in [Section 1](#1-boundaries)):**
   - Gate: `make check`

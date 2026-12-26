@@ -113,3 +113,18 @@ Keep the Conventional Commit title and the bot's noreply attribution. Remove
 the bot's `Signed-off-by` line with GitHub's support address from the proposed
 squash message. A merge commit or rebase keeps the original sign-off in history.
 If you cannot produce a clean commit, leave the PR open.
+
+## Update the other projects
+
+These steps are for the coordinator in this repository. `AGENTS.md` Section 9 says when they start, and gives the owner's OK.
+
+1. **Get the merged version:** run `git fetch origin`, and check that the PR is merged and that its merge commit is in `origin/main`. Note the full SHA of `origin/main`. Every project gets this version.
+2. **Find the projects:** those in T3 Code that already had an update thread, or that the owner names. Skip a project that is already on this version. If you are not sure about one, ask.
+3. **Start one top-level thread per project** (`t3_thread_launch`) on the route that the quota tool names for `JOB: coordinator; risk=high`, in a new worktree and branch from that project's `origin/main`. If an earlier update there is not merged yet, continue that thread with `FOLLOW-UP:`, or have a new thread take over its branch.
+4. **Write these points into the brief,** because that project cannot see this file:
+   - **Role:** "You are the coordinator for this one task in this project. The owner reads this thread and answers you here." So it may publish, and it starts its own reviewer.
+   - **`Approved by the owner:`** quote the "Update threads" line from Section 9, and list what it covers: this branch, one run of `make -C <path of this checkout> copy TO="$PWD" REF=<full SHA>` as the only access to this repository, the changes the project needs, its own setup and checks, commits, and review rounds. After `APPROVE` on the exact commit, also the push, the draft PR, and marking it ready once CI has passed. Say that this is the owner's explicit OK for the steps that the project's own rules gate.
+   - **Still needs the owner's OK:** everything else. The owner merges.
+   - What changed since the project's last copy, who wrote it (for `authors=`), and whether a hook or its settings changed. That makes the review critical.
+   - If the copy stops because the project changed a shared file, or a review finds a problem in a shared file, change nothing there by hand. Report it to the owner, so that it is fixed here first.
+5. **Tell the owner** which threads run, with their links.

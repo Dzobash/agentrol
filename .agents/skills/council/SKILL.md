@@ -47,7 +47,7 @@ Check findings against `<sha>` in the same way yourself. The branch stays frozen
 
 ### Next rounds
 
-Continue the same seats with `t3_thread_send` for a fix review. The message begins with `FOLLOW-UP: council review of <branch>`. A seat that is refused because its plan is too low is [missing](../../../.agents/routing.md#councils) in this round. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat from an independent maker to check that fix, without saying who found the problem.
+Continue the same seats with `t3_thread_send` for a fix review. The message begins with `FOLLOW-UP: council review of <branch>`. A seat that is refused because its plan is too low is [missing](../../../.agents/routing.md#councils) in this round. Send each seat only its own open findings, your evidence, and the new SHA. All core seats return. An extra seat returns only to check the fix of its own confirmed finding. If a seat with a confirmed blocking finding cannot return, ask a core seat from an independent maker to check that fix, without saying who found the problem. If there is none, ask the owner.
 
 ### Disputed findings
 

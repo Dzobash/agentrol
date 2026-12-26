@@ -226,7 +226,7 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 
 ## Use these files in another project
 
-This repository is the master copy. Make changes here first, then copy them out. After you merge such a change, and install the quota tool if it changed, tell the coordinator. It then starts one thread in each project that uses the files, without asking again ([`AGENTS.md` Section 9](AGENTS.md#9-project-specific-rules--active-gates)). Its brief passes your approval on to each thread, which copies the files, gets the reviews, and opens a PR for you to merge. The commands below are what it runs, or what you run by hand.
+This repository is the master copy. Make changes here first, then copy them out. After you merge such a change, and install the quota tool if it changed, tell the coordinator. It then starts one thread in each project that uses the files, without asking again ([`AGENTS.md` Section 9](AGENTS.md#9-project-specific-rules--active-gates)). Each thread copies the files, gets the reviews, and opens a PR for you to merge ([the steps for agents](CONTRIBUTING.md#update-the-other-projects)). The commands below are for you, if you want to do it by hand.
 
 Projects that copy these files get the route check with their next copy. **First install a quota tool that is new enough** (`make -C tools/t3-quota-mcp install`): with one that does not know `--route`, every start there is refused.
 

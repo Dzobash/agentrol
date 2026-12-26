@@ -21,7 +21,8 @@ func routeWorld(t *testing.T, quota map[string]left) *fixture {
 		`CREATE TABLE orchestration_v2_projection_runs (
 			thread_id TEXT, requested_at TEXT, completed_at TEXT, provider_instance_id TEXT, provider TEXT, status TEXT, payload_json TEXT)`,
 		`UPDATE orchestration_v2_projection_threads SET payload_json =
-			json_set(payload_json, '$.modelSelection.options.reasoningEffort', 'high')`).Close()
+			json_set(payload_json, '$.modelSelection.model', 'gpt-6.3-astra', '$.modelSelection.options.reasoningEffort', 'medium')
+			WHERE thread_id='codex-thread'`).Close()
 	return f
 }
 
@@ -36,6 +37,10 @@ func launch(line, provider, model, key, effort string) m {
 	return call("delegate_task", m{"task": line, "target": m{
 		"providerInstanceId": provider, "model": model, "options": m{key: effort},
 	}})
+}
+
+func leadJob(line string) m {
+	return launch(line, "codex", "gpt-6.3-astra", "reasoningEffort", "medium")
 }
 
 func solJob(line string) m {
@@ -62,13 +67,13 @@ func checkRoute(t *testing.T, tool string, input any, deny bool, wants ...string
 	}
 }
 
-// ADR 0011. Each case replays a start that prose alone failed to prevent.
+// ADR 0011, ADR 0016. Each case replays a start that prose alone failed to prevent.
 func TestRouteOwnLeadAndCriticalHosted(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": {60, 44, 0}, "claude": {60, 40, 0}})
-	checkRoute(t, "codex", solJob(leadLine), true, "claudeAgent", "claude-sonnet-5-6", "effort", "high")
-	checkRoute(t, "codex", launch("JOB: hard-lead; risk=critical", "antigravity", "claude-opus-5-5", "thought_level", "high"), true, "claude-opus-5-6")
+	checkRoute(t, "codex", leadJob(leadLine), true, "claudeAgent", "claude-sonnet-5-6", "effort", "high")
+	checkRoute(t, "codex", launch("JOB: hard-lead; risk=critical", "antigravity", "claude-opus-5-5", "thought_level", "high"), true, "claude-opus-5-6", "medium")
 	routeWorld(t, map[string]left{"codex": {60, 64, 0}, "claude": {60, 40, 0}})
-	checkRoute(t, "codex", solJob(leadLine), false)
+	checkRoute(t, "codex", leadJob(leadLine), false)
 }
 
 // ADR 0013. Cursor runs its own entry and Claude's for the same tool call.
@@ -87,9 +92,9 @@ func TestRouteCursorRunsTwoEntries(t *testing.T) {
 		}
 	}
 	routeWorld(t, map[string]left{"codex": plenty})
-	first, second, third := cursor(solJob(leadLine), "1"), cursor(solJob(leadLine), "2"), cursor(solJob(leadLine), "3")
+	first, second, third := cursor(leadJob(leadLine), "1"), cursor(leadJob(leadLine), "2"), cursor(leadJob(leadLine), "3")
 	// The entries may see another name for the tool, and the arguments as one text.
-	other, args := cursor(solJob(leadLine), "1"), first["tool_input"]
+	other, args := cursor(leadJob(leadLine), "1"), first["tool_input"]
 	text, _ := json.Marshal(args)
 	other["tool_name"], other["tool_input"] = "MCP:delegate_task", string(text)
 	checkRoute(t, "cursor", other, false)
@@ -117,13 +122,13 @@ func TestRouteCursorRunsTwoEntries(t *testing.T) {
 	booked(1)
 
 	// The same ID with other work, or no ID, gets its own decision.
-	checkRoute(t, "claude", cursor(solJob(leadLine+"\nother"), "1"), false)
+	checkRoute(t, "claude", cursor(leadJob(leadLine+"\nother"), "1"), false)
 	booked(2)
-	checkRoute(t, "claude", cursor(solJob(leadLine), ""), true, "full")
+	checkRoute(t, "claude", cursor(leadJob(leadLine), ""), true, "full")
 
 	// The same call ID in another conversation is another call. Without a conversation, each entry decides alone.
 	routeWorld(t, map[string]left{"codex": plenty})
-	other = cursor(solJob(leadLine), "1")
+	other = cursor(leadJob(leadLine), "1")
 	other["conversation_id"] = "y"
 	checkRoute(t, "cursor", first, false)
 	checkRoute(t, "cursor", other, false)
@@ -137,7 +142,7 @@ func TestRouteCursorRunsTwoEntries(t *testing.T) {
 	// A project with only one of the two files: each entry decides alone, and as Cursor.
 	for _, tool := range []string{"cursor", "claude"} {
 		routeWorld(t, map[string]left{"codex": plenty})
-		checkRoute(t, tool, cursor(solJob("no job line"), "1"), true, "JOB:")
+		checkRoute(t, tool, cursor(leadJob("no job line"), "1"), true, "JOB:")
 		checkRoute(t, tool, first, false)
 		booked(1)
 	}
@@ -224,16 +229,16 @@ func TestRouteThroughTheHookScript(t *testing.T) {
 		if format == "" {
 			format = `"decision"`
 		}
-		check(tool, input(solJob("no job line")["tool_input"]), true, format)
+		check(tool, input(leadJob("no job line")["tool_input"]), true, format)
 		check(tool, input(launch(leadLine, "codex", "gpt-6.2-sol", "reasoningEffort", "max")["tool_input"]), true, format)
-		check(tool, input(solJob(leadLine)["tool_input"]), false, format)
+		check(tool, input(leadJob(leadLine)["tool_input"]), false, format)
 		if tool == "grok" { // Grok reads the entries of Claude and Cursor too, and must get its own format.
 			for _, entry := range []string{"claude", "cursor"} {
-				check(entry, input(solJob("no job line")["tool_input"]), true, format)
+				check(entry, input(leadJob("no job line")["tool_input"]), true, format)
 			}
 		}
 		if tool == "cursor" {
-			check("claude", input(solJob("no job line")["tool_input"]), true, "hookSpecificOutput")
+			check("claude", input(leadJob("no job line")["tool_input"]), true, "hookSpecificOutput")
 		}
 	}
 }
@@ -249,14 +254,14 @@ func TestRouteAnswerExpires(t *testing.T) {
 
 func TestRouteBatchAndReviewRounds(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": plenty})
-	thread := m{"target": solJob(leadLine)["tool_input"].(m)["target"], "prompt": leadLine}
+	thread := m{"target": leadJob(leadLine)["tool_input"].(m)["target"], "prompt": leadLine}
 	checkRoute(t, "claude", call("create_threads", m{"threads": []m{thread, thread, thread}}), true, "full")
 	// The denied batch left no reservations.
 	batch := call("create_threads", m{"threads": []m{thread, thread}})
 	if out, err := routeProcess("claude", batch).Output(); err != nil || !json.Valid(out) || bytes.Contains(out, []byte("deny")) || bytes.Count(out, []byte("Usage -> Limits")) != 1 {
 		t.Error("expected one refresh notice for the approved batch")
 	}
-	checkRoute(t, "claude", solJob(leadLine), true, "full")
+	checkRoute(t, "claude", leadJob(leadLine), true, "full")
 
 	routeWorld(t, world(plenty))
 	const review = "JOB: review; risk=normal; authors=Anthropic"
@@ -272,7 +277,7 @@ func TestRouteSmallPoolAndBlocked(t *testing.T) {
 	checkRoute(t, "codex", seat, false)
 	checkRoute(t, "codex", seat, true, "full")
 	routeWorld(t, map[string]left{"codex": {10, 70, 0}, "claude": {70, 5, 0}})
-	checkRoute(t, "claude", solJob(leadLine), true, "codex", time.Now().Add(3*time.Hour).UTC().Format("2006-01-02T15"))
+	checkRoute(t, "claude", leadJob(leadLine), true, "codex", time.Now().Add(3*time.Hour).UTC().Format("2006-01-02T15"))
 }
 
 func TestRouteMessagesAndMissingData(t *testing.T) {
@@ -281,10 +286,10 @@ func TestRouteMessagesAndMissingData(t *testing.T) {
 		runs(t, doneRun)
 		checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: finished"), false)
 		checkRoute(t, "claude", send("codex-thread", leadLine), true)
-		checkRoute(t, "claude", solJob(leadLine), true)
+		checkRoute(t, "claude", leadJob(leadLine), true)
 	}
 	routeWorld(t, map[string]left{"codex": {80, 80, 61}, "claude": plenty})
-	checkRoute(t, "codex", solJob(leadLine), true, "claudeAgent")
+	checkRoute(t, "codex", leadJob(leadLine), true, "claudeAgent")
 	checkRoute(t, "claude", send("codex-thread", "new work"), true, "FOLLOW-UP")
 	routeWorld(t, world(left{10, 60, 0}))
 	runs(t, doneRun)
@@ -300,7 +305,7 @@ func TestRouteFormats(t *testing.T) {
 		checkRoute(t, "claude", solJob(line), true, "JOB:", "hard-lead", "authors=", "example")
 	}
 	for _, tool := range []string{"claude", "codex", "vibe", "muse", "cursor", "grok", "antigravity"} {
-		args := launch(leadLine, "codex", "gpt-6.2-sol", "reasoningEffort", "medium")["tool_input"]
+		args := launch(leadLine, "codex", "gpt-6.3-astra", "reasoningEffort", "high")["tool_input"]
 		input := call("tool_call", m{"name": "delegate_task", "arguments": args})
 		switch tool {
 		case "grok":
@@ -308,7 +313,7 @@ func TestRouteFormats(t *testing.T) {
 		case "antigravity":
 			input = m{"modelName": "Gemini", "toolCall": m{"name": "call_mcp_tool", "args": m{"ToolName": "delegate_task", "Arguments": args}}}
 		}
-		checkRoute(t, tool, input, true, "gpt-6.2-sol", "reasoningEffort", "high")
+		checkRoute(t, tool, input, true, "gpt-6.3-astra", "reasoningEffort", "medium")
 	}
 	checkRoute(t, "codex", m{"tool_name": "collaborationspawn_agent", "tool_input": m{"message": leadLine}}, true)
 	checkRoute(t, "claude", m{"tool_name": "Agent", "tool_input": m{"prompt": "plain"}}, true, "delegate_task", "JOB:")
@@ -319,7 +324,7 @@ func TestRouteParallelAndDeadline(t *testing.T) {
 	results := make(chan bool, 6)
 	for range cap(results) {
 		go func() {
-			answer, err := routeProcess("claude", solJob(leadLine)).Output()
+			answer, err := routeProcess("claude", leadJob(leadLine)).Output()
 			results <- err == nil && json.Valid(answer) && !bytes.Contains(answer, []byte("deny"))
 		}()
 	}
@@ -334,11 +339,11 @@ func TestRouteParallelAndDeadline(t *testing.T) {
 	}
 	execSQL(t, filepath.Join(f.t3Home, "userdata", "statev2.sqlite"),
 		`ALTER TABLE orchestration_v2_projection_runs RENAME COLUMN requested_at TO unknown`).Close()
-	checkRoute(t, "claude", solJob(leadLine), true, "database")
+	checkRoute(t, "claude", leadJob(leadLine), true, "database")
 	checkRoute(t, "claude", send("codex-thread", "STOP"), false)
 	routeWorld(t, map[string]left{"codex": plenty, "claude": plenty, gemini: plenty})
 	start := time.Now()
-	checkRoute(t, "vibe", solJob(leadLine), false)
+	checkRoute(t, "vibe", leadJob(leadLine), false)
 	t.Log("three plans including process launch:", time.Since(start))
 	if time.Since(start) > 5*time.Second {
 		t.Fatal("too close to the hook deadline")
@@ -349,14 +354,14 @@ func TestRouteExistingAndExplicitTarget(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": plenty})
 	checkRoute(t, "claude", send("codex-thread", leadLine), false)
 	checkRoute(t, "claude", call("t3_thread_launch", m{"modelSelection": m{"instanceId": "codex",
-		"model": "gpt-6.2-sol", "options": m{"reasoningEffort": "high"}}, "message": leadLine}), false)
-	checkRoute(t, "claude", solJob(leadLine), true, "full")
+		"model": "gpt-6.3-astra", "options": m{"reasoningEffort": "medium"}}, "message": leadLine}), false)
+	checkRoute(t, "claude", leadJob(leadLine), true, "full")
 	routeWorld(t, map[string]left{"codex": plenty})
 	for _, args := range []m{
 		{"role": "review", "task": leadLine},
-		{"task": leadLine, "target": m{"providerInstanceId": "codex", "model": "gpt-6.2-sol"}},
-		{"task": leadLine, "target": m{"providerInstanceId": "codex", "model": "gpt-6.2-sol",
-			"options": m{"reasoningEffort": "high", "effort": "low"}}},
+		{"task": leadLine, "target": m{"providerInstanceId": "codex", "model": "gpt-6.3-astra"}},
+		{"task": leadLine, "target": m{"providerInstanceId": "codex", "model": "gpt-6.3-astra",
+			"options": m{"reasoningEffort": "medium", "effort": "low"}}},
 		{"task": leadLine, "target": m{"environmentId": "remote"}},
 	} {
 		checkRoute(t, "claude", call("delegate_task", args), true)
@@ -387,7 +392,8 @@ func TestRouteLifecycle(t *testing.T) {
 	fakeCLI(t, f, "git", "exit 1")
 	checkRoute(t, "claude", call("t3_thread_launch", m{"message": review, "modelSelection": m{"instanceId": "claudeAgent"}}), true, "instanceId=codex")
 	checkRoute(t, "claude", solJob(review+"\nhidden-text"), false)
-	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs VALUES ('claude-thread',unixepoch(),NULL,'claudeAgent','','running',NULL)`)
+	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs VALUES ('claude-thread',unixepoch(),NULL,'claudeAgent','','running',NULL)`,
+		`UPDATE orchestration_v2_projection_threads SET payload_json='{"modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"high"}}}' WHERE thread_id='codex-thread'`)
 	checkRoute(t, "codex", send("claude-thread", "finished"), false)
 	checkRoute(t, "claude", send("codex-thread", review), false)
 	checkRoute(t, "claude", send("codex-thread", "STOP"), false)
@@ -437,10 +443,10 @@ func TestRouteToolRules(t *testing.T) {
 	}
 	checkRoute(t, "claude", call("t3_queue", m{"action": "promote_to_steer", "threadId": "codex-thread"}), false)
 	runs(t, `UPDATE orchestration_v2_projection_runs SET provider='claude'`,
-		`UPDATE orchestration_v2_projection_threads SET payload_json='{"modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}' WHERE thread_id='codex-thread'`)
+		`UPDATE orchestration_v2_projection_threads SET payload_json='{"modelSelection":{"instanceId":"codex","model":"gpt-6.3-astra","options":[{"id":"reasoningEffort","value":"medium"}]}}' WHERE thread_id='codex-thread'`)
 	checkRoute(t, "claude", send("codex-thread", "FOLLOW-UP: switched"), true)
 	checkRoute(t, "claude", send("codex-thread", leadLine), false)
-	checkRoute(t, "claude", call("t3_thread_configure", m{"threadId": "claude-thread", "modelSelection": m{"instanceId": "codex", "model": "gpt-6.2-sol", "options": m{"reasoningEffort": "high"}}}), true, "new job", "JOB line")
+	checkRoute(t, "claude", call("t3_thread_configure", m{"threadId": "claude-thread", "modelSelection": m{"instanceId": "codex", "model": "gpt-6.3-astra", "options": m{"reasoningEffort": "medium"}}}), true, "new job", "JOB line")
 	checkRoute(t, "claude", call("t3_thread_configure", m{"threadId": "codex-thread"}), false)
 	checkRoute(t, "claude", call("t3_thread_launch", m{"reviewPullRequest": "example"}), true, "message", "JOB")
 	for _, tool := range []string{"schedule_task", "run_scheduled_task_now"} {
@@ -451,8 +457,9 @@ func TestRouteToolRules(t *testing.T) {
 	checkRoute(t, "claude", page, false)
 	routeWorld(t, map[string]left{"claude": {10, 70, 0}})
 	checkRoute(t, "claude", page, true, "Too little quota")
-	routeWorld(t, map[string]left{"codex": {60, 38, 0}, gemini: {60, 47, 0}})
-	checkRoute(t, "antigravity", solJob(leadLine), false)
+	// Unknown Antigravity pool treats both pools as own plan: 4 points is above band 3 but not above ownLead 5, so codex wins.
+	routeWorld(t, map[string]left{"codex": {60, 43, 0}, gemini: {60, 47, 0}})
+	checkRoute(t, "antigravity", leadJob(leadLine), false)
 }
 
 func TestRouteDamagedFiles(t *testing.T) {
@@ -461,7 +468,7 @@ func TestRouteDamagedFiles(t *testing.T) {
 	if err != nil || os.WriteFile(path, []byte("{"), 0o600) != nil {
 		t.Fatal("cache setup")
 	}
-	checkRoute(t, "antigravity", solJob(leadLine), true, "quota data")
+	checkRoute(t, "antigravity", leadJob(leadLine), true, "quota data")
 	if _, err := os.Stat(path + ".corrupt"); err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +476,7 @@ func TestRouteDamagedFiles(t *testing.T) {
 	if os.WriteFile(routeLog(), []byte(lines), 0o600) != nil {
 		t.Fatal("log setup")
 	}
-	checkRoute(t, "antigravity", solJob(leadLine), false)
+	checkRoute(t, "antigravity", leadJob(leadLine), false)
 	out, err := exec.Command(testBinary, "doctor").Output()
 	if err != nil || !bytes.Contains(out, []byte("Skipped log entries 3")) || run([]string{"--route"}) != 2 {
 		t.Fatal("doctor or CLI flag")
@@ -517,7 +524,7 @@ func TestRouteBadRunTimes(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": plenty})
 	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs (thread_id, requested_at, provider) VALUES
 		('first',NULL,'codex'),('second','broken','codex'),('third',unixepoch()+30,'codex')`)
-	checkRoute(t, "claude", solJob(leadLine), false)
+	checkRoute(t, "claude", leadJob(leadLine), false)
 	if out, err := exec.Command(testBinary, "doctor").Output(); err != nil || !bytes.Contains(out, []byte("Skipped run rows 3")) {
 		t.Error("doctor missed invalid run times")
 	}
@@ -535,9 +542,9 @@ func TestRouteBusyCache(t *testing.T) {
 		}
 		timer := time.AfterFunc(2*time.Second, unlock)
 		if age == 0 {
-			checkRoute(t, "claude", solJob(leadLine), false)
+			checkRoute(t, "claude", leadJob(leadLine), false)
 		} else {
-			checkRoute(t, "claude", solJob(leadLine), true, "try again")
+			checkRoute(t, "claude", leadJob(leadLine), true, "try again")
 		}
 		if timer.Stop() {
 			unlock()
@@ -567,13 +574,13 @@ func TestRouteSkippedPlans(t *testing.T) {
 			t.Errorf("preview missing or repeating %s: %+v", hint, c)
 		}
 	}
-	checkRoute(t, "claude", solJob(leadLine), false, hints...)
-	checkRoute(t, "claude", launch(leadLine, "codex", "gpt-6.2-sol", "reasoningEffort", "medium"), true, hints...)
+	checkRoute(t, "claude", leadJob(leadLine), false, hints...)
+	checkRoute(t, "claude", launch(leadLine, "codex", "gpt-6.3-astra", "reasoningEffort", "high"), true, hints...)
 	routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: old})
-	checkRoute(t, "cursor", solJob(leadLine), false, hints...)
+	checkRoute(t, "cursor", leadJob(leadLine), false, hints...)
 	// Grok documents no field for a note on an allowed call, so the note is only in the log (.agents/hooks/README.md).
 	routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: old})
-	grok := m{"toolName": "t3-code__delegate_task", "toolInput": solJob(leadLine)["tool_input"]}
+	grok := m{"toolName": "t3-code__delegate_task", "toolInput": leadJob(leadLine)["tool_input"]}
 	if out, err := routeProcess("grok", grok).Output(); err != nil || strings.TrimSpace(string(out)) != "{}" {
 		t.Errorf("Grok approval must be {}, got %s (%v)", out, err)
 	}
@@ -613,8 +620,56 @@ func TestRouteBrokenRuns(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": plenty})
 	runs(t, doneRun, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,payload_json) VALUES
 		(NULL,unixepoch(),'codex',NULL),('',unixepoch(),'codex',NULL),('broken',unixepoch(),'codex','{')`)
-	checkRoute(t, "claude", solJob(leadLine), false)
+	checkRoute(t, "claude", leadJob(leadLine), false)
 	if out, err := exec.Command(testBinary, "doctor").Output(); err != nil || !bytes.Contains(out, []byte("Skipped run rows 3")) {
 		t.Error("doctor missed broken run rows")
+	}
+}
+
+// ADR 0016: routes.log records the effort used when a start names one, and old lines without it still load.
+func TestRouteLogRecordsEffortAndLoadsOldLines(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": plenty, "claude": {60, 40, 0}})
+	if _, err := cacheFilePath(); err != nil {
+		t.Fatal(err)
+	}
+	// Pre-populate routes.log with an old-format line (no effort field) within the 3-minute reservation window.
+	oldTime := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
+	oldLine := `{"time":"` + oldTime + `","agent_tool":"claude","kind":"lead","risk":"normal","chosen":"codex","used":"codex","model":"gpt-6.2-sol","allowed":true,"reason":"old line","ticket":1,"thread":"codex","build":"old","policy":"old"}` + "\n"
+	if err := os.WriteFile(routeLog(), []byte(oldLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := loadActivity(time.Now().UTC(), "claude", "")
+	if err != nil || a.skipped != 0 || len(a.events) != 1 || a.events[0].Effort != "" || a.running["codex"] != 1 || a.started["codex"] != 1 {
+		t.Fatalf("old log line failed to load cleanly: %+v (%v)", a, err)
+	}
+	// Allowed JOB start records model and effort.
+	checkRoute(t, "claude", leadJob(leadLine), false)
+	// Start without a named effort (web-fetch) omits effort.
+	checkRoute(t, "claude", m{"tool_name": "Agent", "tool_input": m{"subagent_type": "web-fetch"}}, false)
+	raw, err := os.ReadFile(routeLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want 3 log lines, got %d: %s", len(lines), raw)
+	}
+	if !strings.Contains(lines[1], `"model":"gpt-6.3-astra"`) || !strings.Contains(lines[1], `"effort":"medium"`) {
+		t.Errorf("JOB start missing model or effort: %s", lines[1])
+	}
+	if strings.Contains(lines[2], `"effort"`) {
+		t.Errorf("web-fetch should omit effort: %s", lines[2])
+	}
+	a, err = loadActivity(time.Now().UTC(), "claude", "")
+	if err != nil || a.skipped != 0 || len(a.events) != 3 || a.events[1].Effort != "medium" || a.events[2].Effort != "" {
+		t.Fatalf("reloaded events wrong: skipped=%d events=%+v (%v)", a.skipped, a.events, err)
+	}
+	// Allowed refresh start records model and effort.
+	routeWorld(t, map[string]left{"codex": {80, 80, 61}})
+	checkRoute(t, "claude", launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium"), false)
+	aRefresh, err := loadActivity(time.Now().UTC(), "claude", "")
+	if err != nil || aRefresh.skipped != 0 || len(aRefresh.events) != 1 ||
+		aRefresh.events[0].Kind != "refresh" || aRefresh.events[0].Model != "gpt-6.1-terra" || aRefresh.events[0].Effort != "medium" {
+		t.Fatalf("refresh effort not logged: %+v (%v)", aRefresh.events, err)
 	}
 }

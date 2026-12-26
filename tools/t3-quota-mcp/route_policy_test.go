@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,30 +23,100 @@ func TestRouteGroupsAndBoundaryTies(t *testing.T) {
 		own, session, other, third pyFloat
 		want                       string
 	}{
-		{20, 51, 10, -20, "claude"},
-		{21, 50, 11, -20, "claude"},
-		{21, 51, 11, -20, "codex"},
-		{21, 0, 11, -20, "codex"},
-		// The own plan also joins when it is more than 10 points above the best other one (ADR 0013).
+		{20, 51, 15, -20, "claude"}, // ownPace is > 20 and ownLead is > 5
+		{21, 50, 16, -20, "claude"},
+		{21, 51, 16, -20, "codex"},
+		{21, 0, 16, -20, "codex"},
+		// The own plan also joins when it is more than 5 points above the best other one (ADR 0013, ADR 0016).
 		{-1, 51, -14.9, -20, "codex"},
 		{-1, 0, -14.9, -20, "codex"},
 		{-1, 50, -14.9, -20, "claude"},
-		{-8, 51, -14, -20, "claude"},
-		{-5, 51, -15, -20, "claude"}, // exactly 10 is not enough
-		{-4.9, 51, -15, -20, "codex"},
-		{-1, 51, -20, -9, gemini},     // the best other plan counts
+		{-10, 51, -15, -20, "claude"}, // exactly 5 is not enough
+		{-9.9, 51, -15, -20, "codex"}, // more than 5 wins
+		{-9, 51, -14, -20, "claude"},  // exactly 5 is not enough
+		{-8.9, 51, -14, -20, "codex"}, // more than 5 wins
+		{-8, 51, -14, -20, "codex"},   // 6 points ahead now wins with ownLead=5
+		{-1, 51, -20, -6, gemini},     // the best other plan counts (lead is 5, not > 5)
 		{-1, 50, -15.1, -20, "codex"}, // no other plan is at -15 or higher
 		{-15, 50, -16, -16, "codex"},
-		{-40, 50, -25, -16, "claude"}, // both inside the band, row order
-		{-40, 50, -27, -16, gemini},
-		{0, 60, 6.1, 16.1, "claude"}, // the edge of the band counts
+		{-40, 50, -19, -16, "claude"}, // both inside band 3, row order
+		{-40, 50, -20, -16, gemini},   // 4 points apart, outside band 3
+		{-40, 50, -25, -16, gemini},   // 9 points apart, outside band 3
+		{0, 60, 13.1, 16.1, "claude"}, // the edge of band 3 counts
+		{0, 60, 13.0, 16.1, gemini},   // 3.1 apart is outside band 3
 	} {
 		s := routeState{own: "codex", quota: map[string]targetState{
 			"codex": plan(tc.own, tc.session), "claude": plan(tc.other, 80), gemini: plan(tc.third, 80),
 		}}
 		c := chooseRoute(job{kind: "lead"}, s)
-		if c.Plan != tc.want || c.Plan == "claude" && len(c.Routes) != 2 {
+		if c.Plan != tc.want || len(c.Routes) != 1 {
 			t.Errorf("%+v got %+v", tc, c)
+		}
+	}
+}
+
+// ADR 0016: band is 3 points. Two plans 4 to 9 points apart pick the better pace even when it has more threads.
+func TestRouteBandThreeBeatsThreadCount(t *testing.T) {
+	plan := func(pace pyFloat) targetState {
+		return targetState{state: "ok", target: DispatchTarget{WeeklyPace: &pace}}
+	}
+	for _, gap := range []pyFloat{3.1, 4, 6, 9} {
+		s := routeState{
+			own:     "codex",
+			quota:   map[string]targetState{"claude": plan(20 - gap), gemini: plan(20)},
+			started: map[string]int{"claude": 0, gemini: 10},
+		}
+		if c := chooseRoute(job{kind: "lead"}, s); c.Plan != gemini {
+			t.Errorf("gap %.1f: better pace should win even with more threads, got %+v", gap, c)
+		}
+	}
+	// Exactly 3 points apart stays inside the band, so fewer threads wins.
+	s := routeState{
+		own:     "codex",
+		quota:   map[string]targetState{"claude": plan(17), gemini: plan(20)},
+		started: map[string]int{"claude": 0, gemini: 10},
+	}
+	if c := chooseRoute(job{kind: "lead"}, s); c.Plan != "claude" {
+		t.Errorf("gap 3.0: fewer threads should win inside band 3, got %+v", c)
+	}
+}
+
+// ADR 0016: verify updated routing rows and no sol@max anywhere.
+func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
+	if slices.Contains(policy.Models["sol"].Efforts, "max") {
+		t.Fatal("sol@max must be removed from sol efforts")
+	}
+	for kind, row := range policy.Rows {
+		for _, r := range row.Routes {
+			if r == "sol@max" {
+				t.Errorf("row %s still lists sol@max", kind)
+			}
+		}
+	}
+	if m, eff := selection(map[string]any{
+		"providerInstanceId": "codex",
+		"model":              "gpt-6.2-sol",
+		"options":            map[string]any{"reasoningEffort": "max"},
+	}); m.Model != "" || eff != "" {
+		t.Errorf("selection accepted sol@max: %+v %q", m, eff)
+	}
+	wantRows := map[string][]string{
+		"coordinator":     {"opus@medium", "sol@high", "neon@medium"},
+		"lead":            {"astra@medium", "sonnet@high", "helium@xhigh"},
+		"hard-lead":       {"opus@medium", "astra@medium", "neon@high"},
+		"build":           {"m5-flash@max", "glm@high", "deepseek@high", "helium@medium", "haiku@high"},
+		"explore":         {"m5-flash@high", "deepseek@high", "grok@medium", "helium@medium"},
+		"docs":            {"m5-flash@high", "large4@medium", "terra@medium", "sonnet@medium"},
+		"research":        {"helium@xhigh", "m5-flash@high", "deepseek@high", "grok@medium", "sonnet@medium", "sol@high"},
+		"review":          {"sol@high", "helium@xhigh", "sonnet@high"},
+		"hard-review":     {"astra@high", "neon@high", "opus@high"},
+		"second":          {"m5-flash@max", "glm@high", "deepseek@high", "grok@medium"},
+		"security-verify": {"sol@high", "opus@high"},
+		"opinion":         {"opus@medium", "sol@high", "neon@medium", "m5-flash@high", "glm@high", "deepseek@high", "grok@medium"},
+	}
+	for kind, want := range wantRows {
+		if !slices.Equal(policy.Rows[kind].Routes, want) {
+			t.Errorf("row %s = %v, want %v", kind, policy.Rows[kind].Routes, want)
 		}
 	}
 }
@@ -54,16 +125,16 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 	ok := targetState{state: "ok"}
 	s := routeState{own: "codex", quota: map[string]targetState{"claude": ok, "mistral-vibe": ok, "cursor": ok}}
 	for line, count := range map[string]int{
-		"JOB: build; risk=normal":                     4,
+		"JOB: build; risk=normal":                     3,
 		"JOB: build; risk=critical":                   0,
 		"JOB: review; risk=normal; authors=Anthropic": 0,
 		"JOB: review; risk=normal; authors=none":      1,
 		"JOB: second; risk=critical; authors=Mistral": 2,
-		"JOB: second; risk=critical; authors=none":    4,
+		"JOB: second; risk=critical; authors=none":    3,
 		"JOB: opinion; risk=normal; seat=grok":        1,
 		"JOB: opinion; risk=normal; seat=m5-flash":    1,
 		// m5-flash and m5-nano get no hole that is not fixed yet (ADR 0012).
-		"JOB: second; risk=security; authors=none":   3,
+		"JOB: second; risk=security; authors=none":   2,
 		"JOB: docs; risk=security":                   1,
 		"JOB: bulk; risk=security":                   1,
 		"JOB: opinion; risk=security; seat=m5-flash": 0,
@@ -83,8 +154,8 @@ func TestRouteDataOverflowAndMaker(t *testing.T) {
 	}
 	old := policy.Overflow
 	defer func() { policy.Overflow = old }()
-	policy.Overflow = []string{"haiku", "glm", "deepseek", "m5-flash", "large4"}
-	if c := chooseRoute(job{kind: "build"}, s); len(c.Routes) != 4 {
+	policy.Overflow = []string{"haiku", "glm", "deepseek", "m5-flash"}
+	if c := chooseRoute(job{kind: "build"}, s); len(c.Routes) != 3 {
 		t.Errorf("all overflow routes: %+v", c)
 	}
 	delete(s.quota, "mistral-vibe")
@@ -196,7 +267,7 @@ func TestRouteThreadIsCountedOnce(t *testing.T) {
 			booked(2)
 			runs(t, queued)
 			booked(2)
-			checkRoute(t, "claude", solJob(leadLine), true, "full")
+			checkRoute(t, "claude", leadJob(leadLine), true, "full")
 		}
 	}
 	// Two other threads hold both slots, so a job here would be a third one.
@@ -228,7 +299,7 @@ func TestRouteOverrideIsSingleUseAndExpires(t *testing.T) {
 	job := launch(leadLine, "claudeAgent", "claude-sonnet-5-6", "effort", "high")
 	checkRoute(t, "vibe", launch(leadLine, "claudeAgent", "claude-haiku-5-5", "effort", "high"), true)
 	checkRoute(t, "vibe", job, false)
-	checkRoute(t, "vibe", job, true, "gpt-6.2-sol")
+	checkRoute(t, "vibe", job, true, "gpt-6.3-astra")
 }
 
 func TestRouteVersionsAndTimeout(t *testing.T) {
@@ -272,20 +343,65 @@ func TestRouteRiskAndOpinion(t *testing.T) {
 			t.Errorf("unsafe build: %+v", c)
 		}
 	}
-	for _, seat := range []string{"opus", "astra", "neon"} {
+	for _, seat := range []string{"opus", "neon"} {
 		c := chooseRoute(job{kind: "opinion", risk: "normal", seat: seat}, s)
 		if len(c.Routes) != 2 || c.Routes[0].Effort != "medium" || c.Routes[1].Effort != "high" {
 			t.Errorf("%s efforts: %+v", seat, c)
 		}
 	}
-	s.running["mistral-vibe"] = 2
-	j := job{kind: "opinion", seat: "glm"}
-	if chooseRoute(j, s).Plan != "mistral-vibe" || chooseRoute(job{kind: "council-extra", seat: "glm"}, s).Plan != "" {
-		t.Error("third slot is for opinions only")
+	// ADR 0016: OpenAI opinion seat is sol@high; council-core keeps astra@high.
+	if j, err := parseJob("JOB: opinion; risk=normal; seat=sol"); err != nil {
+		t.Fatalf("opinion seat=sol rejected: %v", err)
+	} else if c := chooseRoute(j, s); c.Plan != "codex" || len(c.Routes) != 1 || c.Routes[0].Model != "gpt-6.2-sol" || c.Routes[0].Effort != "high" {
+		t.Errorf("opinion seat=sol got %+v", c)
 	}
-	s.running["mistral-vibe"]++
-	if chooseRoute(j, s).Plan != "" {
-		t.Error("fourth seat")
+	if _, err := parseJob("JOB: opinion; risk=normal; seat=astra"); err == nil {
+		t.Error("opinion seat=astra should be rejected")
+	}
+	if j, err := parseJob("JOB: council-core; risk=high; authors=Google; seat=astra"); err != nil {
+		t.Fatalf("council-core seat=astra rejected: %v", err)
+	} else if c := chooseRoute(j, s); c.Plan != "codex" || len(c.Routes) != 1 || c.Routes[0].Model != "gpt-6.3-astra" || c.Routes[0].Effort != "high" {
+		t.Errorf("council-core seat=astra got %+v", c)
+	}
+	// ADR 0016: Mistral Vibe and Grok (cursor) allow three slots for every job.
+	s.running["mistral-vibe"] = 2
+	for _, j := range []job{
+		{kind: "opinion", seat: "glm"},
+		{kind: "council-extra", seat: "glm"},
+		{kind: "build", risk: "normal"},
+	} {
+		if c := chooseRoute(j, s); c.Plan != "mistral-vibe" {
+			t.Errorf("third mistral-vibe slot refused for %+v: %+v", j, c)
+		}
+	}
+	s.running["mistral-vibe"] = 3
+	for _, j := range []job{
+		{kind: "opinion", seat: "glm"},
+		{kind: "council-extra", seat: "glm"},
+	} {
+		if c := chooseRoute(j, s); c.Plan != "" {
+			t.Errorf("fourth mistral-vibe slot allowed for %+v: %+v", j, c)
+		}
+	}
+	s.own = "claude"
+	s.running["cursor"] = 2
+	for _, j := range []job{
+		{kind: "opinion", seat: "grok"},
+		{kind: "council-extra", seat: "grok"},
+		{kind: "news", risk: "low"},
+	} {
+		if c := chooseRoute(j, s); c.Plan != "cursor" {
+			t.Errorf("third cursor slot refused for %+v: %+v", j, c)
+		}
+	}
+	s.running["cursor"] = 3
+	for _, j := range []job{
+		{kind: "opinion", seat: "grok"},
+		{kind: "council-extra", seat: "grok"},
+	} {
+		if c := chooseRoute(j, s); c.Plan != "" {
+			t.Errorf("fourth cursor slot allowed for %+v: %+v", j, c)
+		}
 	}
 }
 
@@ -319,14 +435,15 @@ func TestRouteMakerException(t *testing.T) {
 	}
 }
 
-// ADR 0012. Nobody checks their own finding, so there is no same-maker exception here.
+// ADR 0012, ADR 0016. Nobody checks their own finding, so there is no same-maker exception here.
 func TestRouteSecurityJobs(t *testing.T) {
 	ok := targetState{state: "ok"}
-	s := routeState{own: "claude", quota: map[string]targetState{"codex": ok, "mistral-vibe": ok, "cursor": ok}}
+	s := routeState{own: "claude", quota: map[string]targetState{"codex": ok, "claude": ok, "mistral-vibe": ok, "cursor": ok}}
 	for line, want := range map[string]string{
-		"JOB: security-search; risk=security":                       "mistral-vibe",
-		"JOB: security-verify; risk=security; authors=DeepSeek,xAI": "codex",
-		"JOB: security-verify; risk=security; authors=OpenAI":       "",
+		"JOB: security-search; risk=security":                           "mistral-vibe",
+		"JOB: security-verify; risk=security; authors=DeepSeek,xAI":     "codex",
+		"JOB: security-verify; risk=security; authors=OpenAI":           "claude",
+		"JOB: security-verify; risk=security; authors=OpenAI,Anthropic": "",
 	} {
 		j, err := parseJob(line)
 		if err != nil {
@@ -345,8 +462,8 @@ func TestRouteSecurityJobs(t *testing.T) {
 }
 
 func TestRouteNoFittingRoute(t *testing.T) {
-	s := routeState{own: "claude", quota: map[string]targetState{"codex": {state: "ok"}}}
-	c := chooseRoute(job{kind: "security-verify", risk: "security", authors: []string{"OpenAI"}}, s)
+	s := routeState{own: "claude", quota: map[string]targetState{"codex": {state: "ok"}, "claude": {state: "ok"}}}
+	c := chooseRoute(job{kind: "security-verify", risk: "security", authors: []string{"OpenAI", "Anthropic"}}, s)
 	if c.Plan != "" || !strings.Contains(c.Reason, "Ask the owner") || strings.Contains(c.Reason, "council") {
 		t.Errorf("security check: %+v", c)
 	}
@@ -364,7 +481,7 @@ func TestRouteOverflowNoticeAndLowReset(t *testing.T) {
 	}
 	low := targetState{state: "low", target: DispatchTarget{EligibleAgainAt: &reset}}
 	s.quota["mistral-vibe"], s.quota[gemini] = low, low
-	s.running = map[string]int{"mistral-vibe": 2, gemini: 2}
+	s.running = map[string]int{"mistral-vibe": 3, gemini: 2}
 	if c := chooseRoute(job{kind: "build", risk: "normal"}, s); !strings.Contains(c.Reason, "claude") || c.Free == "" {
 		t.Errorf("want the overflow hint, and the reset of a plan that is low and full: %+v", c)
 	}

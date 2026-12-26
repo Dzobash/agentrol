@@ -3,6 +3,8 @@
 Status: Accepted by the owner on 2026-12-24
 
 Changes the default, the own-plan rule, and the reservations of [ADR 0011](0011-the-program-chooses-the-route.md).
+Changed in part by [ADR 0016](0016-use-every-plan-evenly.md): the caller's own plan now joins the first group when its
+pace is more than 5 points above the best other plan (instead of 10).
 
 ## Context
 

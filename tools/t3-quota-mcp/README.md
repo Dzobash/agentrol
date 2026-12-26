@@ -168,7 +168,7 @@ Otherwise send one new agent on the plan's smallest listed model exactly
   `choose_route`, align different builds and restart T3 Code.
 - **Owner only. Agents must never run `t3-quota-mcp override PLAN`.** One otherwise eligible start for 15 minutes.
   A shell cannot distinguish an agent from the owner. Grants and uses appear in `routes.log` next to the cache.
-  The log keeps fingerprints and decisions without task text, titles or paths. It is not automatically trimmed.
+  The log keeps fingerprints, decisions, and the model and effort used when a start names one, without task text, titles or paths ([ADR 0016](../../docs/adr/0016-use-every-plan-evenly.md)). It is not automatically trimmed.
 
 ### Mistral numbers
 

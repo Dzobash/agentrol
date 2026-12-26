@@ -33,6 +33,7 @@ type routeEvent struct {
 	Chosen   string    `json:"chosen"`
 	Used     string    `json:"used"`
 	Model    string    `json:"model,omitempty"`
+	Effort   string    `json:"effort,omitempty"`
 	Allowed  bool      `json:"allowed"`
 	Reason   string    `json:"reason"`
 	Evidence string    `json:"authors,omitempty"`

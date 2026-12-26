@@ -146,12 +146,8 @@ func (s routeState) isOwn(plan string) bool {
 	return plan == s.own || strings.HasPrefix(plan, s.own+":")
 }
 
-func (s routeState) full(plan string, j job) bool {
-	n := s.running[plan]
-	if j.kind == "opinion" && plan == "mistral-vibe" {
-		return n >= 3
-	}
-	return n >= policy.Limits[plan]
+func (s routeState) full(plan string) bool {
+	return s.running[plan] >= policy.Limits[plan]
 }
 
 // row returns the row that the kind and the risk select.
@@ -227,7 +223,7 @@ func pickRoute(j job, s routeState) choice {
 			}
 			continue
 		}
-		if q.state == "low" || s.full(plan, j) {
+		if q.state == "low" || s.full(plan) {
 			reason := "low"
 			if q.state == "ok" {
 				reason, fullIndependent = "full", plan
@@ -308,7 +304,7 @@ func pickRoute(j job, s routeState) choice {
 		switch {
 		case c.pace < policy.MinPace:
 			c.group = 3
-		case own(c.plan) && !(c.roomy && (c.pace > policy.OwnPace || others && round1(c.pace-other) > policy.OwnLead)): // ADR 0013
+		case own(c.plan) && !(c.roomy && (c.pace > policy.OwnPace || others && round1(c.pace-other) > policy.OwnLead)): // ADR 0013, ADR 0016
 			c.group = 2
 		default:
 			c.group = 1

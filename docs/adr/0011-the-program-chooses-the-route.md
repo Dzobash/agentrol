@@ -4,6 +4,8 @@ Status: Accepted
 
 Changed in part by [ADR 0013](0013-route-check-switched-on.md): the shared hook now uses the route check, the caller's
 own plan can also win by a lead of more than 10 points, and nobody reserves plans any more.
+Changed in part by [ADR 0016](0016-use-every-plan-evenly.md): Mistral Vibe and Grok take three slots for all jobs
+(removing the opinion-seat special case), the pace band is 3 points, and `routes.log` also records the effort used.
 
 ## Context
 

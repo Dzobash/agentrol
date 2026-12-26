@@ -473,14 +473,25 @@ def check_routes(text: str, policy: dict) -> list[str]:
 
     try:
         rules = text.split("### Choosing a plan\n", 1)[1].split("\n### ", 1)[0]
-        limits = {plan: 1 if plan == "antigravity:claude-gpt" else 2 for plan in policy["limits"]}
-        expected = ("already runs two tasks", "`antigravity:claude-gpt` takes one", f"of {policy['minPace']} or higher",
-                    f"is {policy['minPace']} or higher", f"plans below {policy['minPace']}",
-                    f"more than {policy['ownSession']}% of its 5-hour window", f"above +{policy['ownPace']} or",
-                    f"more than {policy['ownLead']} points above the best other plan",
-                    f"within {policy['band']} points", "an overflow route (" + ", ".join(
-                        f"`{name}`" for name in policy["overflow"]) + ")")
-        if limits != policy["limits"] or not all(phrase in rules.replace("−", "-") for phrase in expected):
+        one = [plan for plan, limit in policy["limits"].items() if limit == 1]
+        three = [plan for plan, limit in policy["limits"].items() if limit == 3]
+        two = [plan for plan, limit in policy["limits"].items() if limit == 2]
+        if len(one) + len(two) + len(three) != len(policy["limits"]):
+            return ["plan limits, pace or overflow differ from routing.md"]
+        limit_parts = []
+        if one:
+            limit_parts.append("one on " + " and ".join(f"`{plan}`" for plan in one))
+        if three:
+            limit_parts.append("three on " + " and ".join(f"`{plan}`" for plan in three))
+        if two:
+            limit_parts.append("and two on the other plans")
+        expected = [": " + ", ".join(limit_parts) + ";",
+                    f"of {policy['minPace']} or higher", f"is {policy['minPace']} or higher",
+                    f"plans below {policy['minPace']}", f"more than {policy['ownSession']}% of its 5-hour window",
+                    f"above +{policy['ownPace']} or", f"more than {policy['ownLead']} points above the best other plan",
+                    f"within {policy['band']} points",
+                    "an overflow route (" + ", ".join(f"`{name}`" for name in policy["overflow"]) + ")"]
+        if not all(phrase in rules.replace("−", "-") for phrase in expected):
             return ["plan limits, pace or overflow differ from routing.md"]
         if " and ".join(f"`{name}`" for name in policy["noSecurity"]) + " also get no security hole" not in text:
             return ["routes without security work differ from routing.md"]

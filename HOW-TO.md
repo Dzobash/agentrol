@@ -20,13 +20,13 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
    > Ask the quota tool with `choose_route` for `JOB: coordinator; risk=normal`. Which plan does it choose?
 
-2. **Start a new thread** on that plan, with effort `medium`:
+2. **Start a new thread** on that plan, with the model and effort from the table:
 
-   | Plan | Coordinator model |
-   |---|---|
-   | Claude | Claude Opus 5.6 |
-   | Codex | GPT-6.3 Astra |
-   | Google (Antigravity) | Gemini 4 Neon |
+   | Plan | Coordinator model | Effort |
+   |---|---|---|
+   | Claude | Claude Opus 5.6 | `medium` |
+   | Codex | GPT-6.2 Sol | `high` |
+   | Google (Antigravity) | Gemini 4 Neon | `medium` |
 
    Mistral and Grok do the smaller jobs. They cannot be coordinators.
 
@@ -141,7 +141,7 @@ You don't have to remember these. When one clearly fits, the coordinator suggest
 
 > full send: fix issue #123.
 
-"small council" asks only the three big models and saves quota. "high" makes them think harder.
+"small council" asks only the `opus`, `sol`, and `neon` seats and saves quota. "high" sets `opus` and `neon` to `high` effort too.
 
 For reviews, "council, only the big three" saves quota, "council 9" asks for a score of 9 instead of 8, and "council, up to 7 rounds" changes the limit.
 
@@ -151,7 +151,7 @@ For reviews, "council, only the big three" saves quota, "council 9" asks for a s
 
 1. The first review always reads the whole change.
 2. After a fix, the reviewer normally reads only the fix and what it affects. This saves quota.
-3. If a risky change, such as security, permissions, or agent rules, was edited after the first review, it gets another full review before it is approved.
+3. If a risky change, such as security, permissions, or agent rules, was edited after the first review, it gets another full review by a fresh session before it is approved (a small fix may go straight to that fresh full review).
 
 ## Sub-agent or separate thread?
 

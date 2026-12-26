@@ -3,6 +3,8 @@
 Status: Accepted by the owner on 2026-12-24
 
 Changes the data scope and the council seats of [ADR 0011](0011-the-program-chooses-the-route.md).
+Changed in part by [ADR 0016](0016-use-every-plan-evenly.md): `security-verify` now uses `sol@high` and `opus@high`,
+`opinion` uses `sol@high` instead of `astra@medium`, and `second` puts `m5-flash@max` first without `large4@high`.
 
 ## Context
 

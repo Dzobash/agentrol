@@ -183,10 +183,13 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		}
 	case strings.TrimSpace(w.Text) == refreshText && !w.Several && !w.Extra && thread == "" && !w.Message:
 		e.Kind, e.Reason = "refresh", plan+" "+quotaHint(plan, q)
-		if a.full(plan, j) {
+		if a.full(plan) {
 			e.Reason = plan + " is full. Wait for a slot before refreshing."
 		} else if q == "unknown" && m.Plan == plan && m.Model == policy.Models[policy.Refresh[plan]].Model {
 			_, e.Allowed = bookRefresh(plan, func() float64 { return float64(time.Now().Unix()) })
+			if e.Allowed {
+				e.Model, e.Effort = m.Model, effort
+			}
 			e.Thread, e.Ticket = plan, a.count[plan]+1
 		}
 		return
@@ -209,7 +212,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, e *ro
 		return
 	}
 	if c.Plan == plan && slices.Contains(c.Routes, routeOption{m.Provider, m.Model, m.Option, effort}) {
-		e.Model, e.Allowed, e.Reason, e.Override = m.Model, true, c.Reason, c.UsedKey
+		e.Model, e.Effort, e.Allowed, e.Reason, e.Override = m.Model, effort, true, c.Reason, c.UsedKey
 		note := strings.TrimSpace(c.notice)
 		if c.sameMaker {
 			note = c.Reason

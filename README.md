@@ -12,6 +12,26 @@
   My rules, model routing, and skills for AI coding agents that share the work and check each other.
 </p>
 
+## Why this project exists
+
+T3 Code works great when you have large AI plans. But on smaller, budget subscriptions
+it is hard to squeeze maximum utilization out of each plan without burning one dry
+while the others sit half-unused.
+
+agentrol exists to solve that: smarter routing and quota guardrails so you pull the
+most real work out of the plans you already pay for.
+
+From my own experience on entry-level plans, here is how I rank value for money:
+
+1. **Anthropic (Claude)** — top overall quality.
+2. **Google (Gemini / Antigravity)** — strong balance of capability and quota.
+3. **Mistral (Mistral Vibe)** — best budget workhorse: for the lowest price, it delivers
+   far more everyday coding, docs, and exploration mileage.
+
+OpenAI (Codex) at the lowest tier has strong models (great for reviews), but on the
+entry-level plan it runs out too fast to be a daily coding workhorse. On a small budget,
+Mistral gives much better value as a workhorse.
+
 ## Why
 
 I pay for several small AI subscriptions. One long session could empty one of them
@@ -45,9 +65,15 @@ You
 - **Even use.** At every start, the quota tool compares the quota left with the time left in
   the week and picks a plan that would otherwise go to waste.
 - **A reserve for you.** No new task starts on a plan with 15% or less of its 5-hour
-  limit left, or 10% or less of its weekly limit. Work that is already running may finish.
+  limit left, or 10% or less of its weekly limit. At 40% or less of the 5-hour window,
+  one agent runs per plan at a time. Work that is already running may finish. You can
+  tune these limits yourself with `t3-quota-mcp status`, `floor`, `cap`, and
+  `override weekly`.
 - **The right model for the job.** Small tasks go to small models, risky ones to the
-  strongest.
+  strongest. High-risk work pairs a standard lead with a premium review; only critical
+  and security changes need a premium lead.
+- **Settled threads stay closed.** A settled thread cannot start new sub-agents. Unsettle
+  it or start a new thread.
 - **You decide.** Agents show a plan first, and ask before they publish anything.
 
 ## What is in here
@@ -106,7 +132,7 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Subscription | Main job |
 |---|---|
 | Claude | Coordinator, hard engineering, reviews |
-| Codex | Coordinator, standard and hard engineering, reviews |
+| Codex | Standard and hard engineering, reviews |
 | Google Antigravity | Coordinator, long tasks, reviews |
 | Mistral Vibe | Small tasks, writing, second opinions |
 | Grok, through a Cursor subscription | Research, looking for security holes, second opinions |
@@ -119,7 +145,7 @@ subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
 1. Install the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code. Without it, the
    [quota check](.agents/hooks/README.md) refuses only the start types it recognises by name.
 2. Make your own copy of this repository. That copy is your master. Make it
-   [list only the plans you have](#list-only-your-own-plans), run `make check`, and commit. Bring the
+   [list only the plans you have](#customizing-plans--routes), run `make check`, and commit. Bring the
    change to `main` of your copy and push it, because `make copy` takes `origin/main`. Without a
    remote, add `REF=main` to that command. Then install the tool again and restart T3 Code.
 3. In each project, create a branch, copy `AGENTS.md` there, and rewrite only its Section 9. Add
@@ -134,7 +160,20 @@ Privacy Mode in Cursor. Do both [settings](HOW-TO.md#one-time-setup) before the 
 too, but once `make setup` has turned them on, every push needs Betterleaks. [CONTRIBUTING.md](CONTRIBUTING.md)
 explains both.
 
-### List only your own plans
+## Limits
+
+- This is young, and there is no release yet. The routing tables describe one
+  person's plans, and the model list needs an update about once a month.
+- The rules are instructions for AI agents. Agents normally follow them, but only the quota limit and
+  the choice of plan and model are enforced technically, and [not in every AI tool](.agents/hooks/README.md).
+- The quota tool reads files that T3 Code and the AI tools keep on your computer.
+  An update of those programs can break it. Some plans, such as Mistral, report no quota.
+- Tested on Linux only. The quota tool also builds and runs on macOS and Windows, but file
+  locking there works only within one process.
+
+---
+
+## Customizing plans & routes
 
 Edit the same things in two files. `make check` compares them and names the part that differs.
 
@@ -167,16 +206,6 @@ collects quota for its five built-in plans only, so a different provider needs c
   yours, such as `sol@high`), `build` and `bulk` have only Haiku, and `news` has only Codex.
   `security-verify` has both `sol@high` and `opus@high`, and `authors=` removes the searcher's maker.
   These jobs wait when that plan is low or full.
-
-## Limits
-
-- This is young, and there is no release yet. The routing tables describe one
-  person's plans, and the model list needs an update about once a month.
-- The rules are instructions for AI agents. Agents normally follow them, but only the quota limit and
-  the choice of plan and model are enforced technically, and [not in every AI tool](.agents/hooks/README.md).
-- The quota tool reads files that T3 Code and the AI tools keep on your computer.
-  An update of those programs can break it. Some plans, such as Mistral, report no quota.
-- Tested on Linux only.
 
 ## More
 

@@ -31,7 +31,9 @@ To install Go, follow the [official instructions](https://go.dev/doc/install).
 
 ---
 
-## Option A: run it as a script (no build step)
+## Quick start
+
+**Option A: run it as a script (no build step)**
 
 ```bash
 ./t3-quota-mcp.sh                         # all providers, pretty JSON
@@ -49,7 +51,7 @@ The launcher uses `bin/t3-quota-mcp` if it exists and is newer than the sources.
 runs `go run`. **The first `go run` takes about 30–60s** while the SQLite driver compiles into Go's build
 cache. After that, each start takes about 0.3s.
 
-## Option B: compile a binary
+**Option B: compile a binary**
 
 ```bash
 make build                 # → ./bin/t3-quota-mcp (static, about 7 MB, stripped)
@@ -64,6 +66,48 @@ GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o t3-quota-mcp-mac .
 ```
 
 The binary is self-contained, so you can copy it to any machine with the same OS and architecture.
+
+---
+
+## Owner controls
+
+Only the owner may change these settings. Run changes yourself in a terminal.
+The tool refuses changes when `T3CODE_THREAD_ID` is nonempty and logs requests in `routes.log`
+next to the quota cache. The MCP server can only tighten these controls, never loosen them.
+
+| Command | Effect |
+|---|---|
+| `t3-quota-mcp status` | One human-readable overview per plan: 5h and weekly remaining % and resets, weekly pace, effective floors and cap with sources, override expiry, running slots and settings path. `Unknown` means missing and `N/A` means unsupported |
+| `t3-quota-mcp override weekly <plan>` | Lifts the weekly floor for `<plan>` until its next known weekly reset (for Mistral Vibe, the reset date entered with `t3-quota-mcp mistral`), so its remaining weekly percent can be spent. Never lifts 0% weekly, an active usage-limit lockout, or the 5-hour session floor. `t3-quota-mcp override weekly <plan> clear` removes it immediately |
+| `t3-quota-mcp floor <global or plan> <5h or weekly> <pct>` | Sets that soft-stop floor to `<pct>` percent, in [0, 100). `reset` instead of `<pct>` restores inheritance. Setting `global` clears the matching per-plan values |
+| `t3-quota-mcp cap <global or plan> <5h%> <max>` | Low-session slot cap: with `<5h>%` or less of the 5-hour window left, at most `<max>` agents run on that plan at once. Use `off` or `reset` in place of both numbers to disable the cap or restore inheritance. The threshold must be above 0 and at most 100. The positive slot count cannot raise the normal limit. Plans without a 5-hour window (such as Cursor and Mistral Vibe) have no cap. Setting `global` clears the matching per-plan values |
+| `t3-quota-mcp mistral <used percent> <reset date YYYY-MM-DD>` | Enter the used percent and reset date that Mistral Vibe does not report. `t3-quota-mcp mistral` shows the entry and its age; `t3-quota-mcp mistral clear` removes it |
+
+`t3-quota-mcp override <plan>` is unchanged and separate: it prefers one otherwise eligible start
+on that plan for 15 minutes.
+
+```bash
+t3-quota-mcp status
+t3-quota-mcp override weekly codex          # spend the rest of codex's week before its reset
+t3-quota-mcp override weekly codex clear
+t3-quota-mcp floor global weekly 5          # weekly floor 5% for every plan
+t3-quota-mcp floor claude 5h 20             # 5-hour floor 20% for Claude only
+t3-quota-mcp floor claude 5h reset
+t3-quota-mcp cap global 40 1                # the default: at 40% or less, one agent per plan
+t3-quota-mcp cap codex 30 2
+t3-quota-mcp cap global off
+t3-quota-mcp mistral 45 2026-01-15          # 45% used, resets on 2026-01-15
+```
+
+A plan inherits the global value, then the built-in default. A global reset clears the matching
+plan values too. Granting a weekly override requires a fresh reading and a future reset.
+If several weekly windows apply, the first reset ends the override.
+
+Floors, caps and weekly overrides live in one versioned JSON file at
+`$XDG_CONFIG_HOME/t3-quota-mcp/settings.json` (fallback `~/.config/t3-quota-mcp/settings.json`),
+written atomically with mode 0600 and read fresh on every call, so a change applies without
+restarting T3 Code. A malformed file **blocks new starts** until it is fixed.
+`t3-quota-mcp doctor` prints the settings file's hash next to the build fingerprints.
 
 ---
 
@@ -193,15 +237,9 @@ Otherwise send one new agent on the plan's smallest listed model exactly
 
 ### Mistral numbers
 
-Mistral Vibe reports no quota. The owner reads two numbers on Mistral's page and enters them now and then:
-
-```bash
-t3-quota-mcp mistral <used percent> <reset date YYYY-MM-DD>
-t3-quota-mcp mistral          # shows the entry and its age
-t3-quota-mcp mistral clear
-```
-
-They stay on this computer, in `mistral.json` next to the quota cache. Dispatch and both start checks use them
+Mistral Vibe reports no quota. The owner reads two numbers on Mistral's page and enters them now and then
+(see [Owner controls](#owner-controls) for the `mistral` command). They stay on this computer, in `mistral.json`
+next to the quota cache. Dispatch and both start checks use them
 ([ADR 0022](../../docs/adr/0022-owner-configurable-quota-controls.md)). The pace is % left minus % of the month
 left, counted as 30 days up to the end of the reset date. At or below the weekly floor the plan counts as low. An entry that is
 missing, older than 7 days or past its reset date changes nothing: pace 0, with usage-limit lockouts still enforced. `choose_route` then says so
@@ -221,44 +259,6 @@ the week left**:
 Pace is advice and never blocks a target. Targets without a known weekly reset have no entry.
 
 Try it: `./t3-quota-mcp.sh --dispatch` or `./t3-quota-mcp.sh --dispatch --detail --provider antigravity`.
-
-## Owner controls
-
-Only the owner may change these settings. Run changes yourself in a terminal.
-The tool refuses changes when `T3CODE_THREAD_ID` is nonempty and logs requests in `routes.log`
-next to the quota cache. The MCP server can only tighten these controls, never loosen them.
-
-| Command | Effect |
-|---|---|
-| `t3-quota-mcp status` | One human-readable overview per plan: 5h and weekly remaining % and resets, weekly pace, effective floors and cap with sources, override expiry, running slots and settings path. `Unknown` means missing and `N/A` means unsupported |
-| `t3-quota-mcp override weekly <plan>` | Lifts the weekly floor for `<plan>` until its next known weekly reset (for Mistral Vibe, the reset date entered with `t3-quota-mcp mistral`), so its remaining weekly percent can be spent. Never lifts 0% weekly, an active usage-limit lockout, or the 5-hour session floor. `t3-quota-mcp override weekly <plan> clear` removes it immediately |
-| `t3-quota-mcp floor <global or plan> <5h or weekly> <pct>` | Sets that soft-stop floor to `<pct>` percent, in [0, 100). `reset` instead of `<pct>` restores inheritance. Setting `global` clears the matching per-plan values |
-| `t3-quota-mcp cap <global or plan> <5h%> <max>` | Low-session slot cap: with `<5h>%` or less of the 5-hour window left, at most `<max>` agents run on that plan at once. Use `off` or `reset` in place of both numbers to disable the cap or restore inheritance. The threshold must be above 0 and at most 100. The positive slot count cannot raise the normal limit. Plans without a 5-hour window (such as Cursor and Mistral Vibe) have no cap. Setting `global` clears the matching per-plan values |
-
-`t3-quota-mcp override <plan>` is unchanged and separate: it prefers one otherwise eligible start
-on that plan for 15 minutes.
-
-```bash
-t3-quota-mcp status
-t3-quota-mcp override weekly codex          # spend the rest of codex's week before its reset
-t3-quota-mcp override weekly codex clear
-t3-quota-mcp floor global weekly 5          # weekly floor 5% for every plan
-t3-quota-mcp floor claude 5h 20             # 5-hour floor 20% for Claude only
-t3-quota-mcp floor claude 5h reset
-t3-quota-mcp cap global 40 1                # the default: at 40% or less, one agent per plan
-t3-quota-mcp cap codex 30 2
-t3-quota-mcp cap global off
-```
-
-A plan inherits the global value, then the built-in default. A global reset clears the matching
-plan values too. Granting a weekly override requires a fresh reading and a future reset.
-If several weekly windows apply, the first reset ends the override.
-
-Floors, caps and weekly overrides live in one versioned JSON file at
-`$XDG_CONFIG_HOME/t3-quota-mcp/settings.json` (fallback `~/.config/t3-quota-mcp/settings.json`),
-written atomically with mode 0600 and read fresh on every call, so a change applies without
-restarting T3 Code. A malformed file **blocks new starts** until it is fixed.
-`t3-quota-mcp doctor` prints the settings file's hash next to the build fingerprints.
 
 ## Registering as an MCP server
 

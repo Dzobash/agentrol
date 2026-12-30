@@ -16,7 +16,8 @@ of each block is what is still left. Plans are never at the same level, so the c
 gives the next task to the plan with the most left.
 
 It shares the rounded tile, the 100-unit grid, the 4.5 stroke, and the Space Grotesk
-wordmark with its sister projects, and the accent ring with Apptrol and mustertrol. The
+wordmark with its sister projects, and the accent ring with
+[Apptrol](https://github.com/Dzobash/apptrol) and [mustertrol](https://github.com/Dzobash/mustertrol). The
 colours are its own: plum, next to three blue sisters. The palette follows the spirit of
 Sanzō Wada's *A Dictionary of Color Combinations*: one deep tone, one light tone, and one
 accent. It is not copied from the book.

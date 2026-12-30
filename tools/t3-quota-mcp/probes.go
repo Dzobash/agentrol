@@ -195,7 +195,7 @@ func probeAntigravityCLI(now float64) ([]Window, string) {
 				continue
 			}
 			var remPct any
-			if f, ok := toFloat(bucket["remaining_fraction"]); ok && bucket["remaining_fraction"] != nil {
+			if f, ok := toFinite(bucket["remaining_fraction"]); ok {
 				remPct = f * 100.0
 			}
 			bID := groupName

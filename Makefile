@@ -6,6 +6,7 @@ check-docs: ## Links, private data, logo files, and the tests of the checks
 	python3 tools/test_check.py
 	python3 tools/test_copy_shared.py
 	python3 tools/test_quota_hooks.py
+	python3 tools/test_wizard.py
 	python3 tools/test_install_betterleaks.py
 	python3 tools/check.py
 

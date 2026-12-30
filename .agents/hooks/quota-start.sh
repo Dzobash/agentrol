@@ -3,7 +3,8 @@
 # The decision and the limits are in that tool (tools/t3-quota-mcp in agentrol, ADR 0009, 0011, and 0013).
 # Usage, from the settings of an agent tool: quota-start.sh <claude|codex|antigravity|vibe|cursor|grok|muse>
 #
-# If the quota tool is missing, fails, or hangs, every start is refused. Other tool calls still work.
+# If the quota tool is missing, fails, or hangs, the starts the fallback below recognises are
+# refused (a start tool it does not know passes). Other tool calls still work.
 
 tool=$1
 input=$(cat)

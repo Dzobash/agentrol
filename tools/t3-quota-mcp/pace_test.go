@@ -1243,7 +1243,7 @@ func TestWindowBeatsTieOrder(t *testing.T) {
 			{"B then A", []observation{observed([]Window{tc.winB}, ptr(tc.epochB), "t3_cache"), observed([]Window{tc.winA}, ptr(tc.epochA), "t3_cache")}},
 		} {
 			t.Run(tc.name+"/"+order.name, func(t *testing.T) {
-				wins, _, _ := newestPerWindow(obsOrEmpty(order.obs)...)
+				wins, _, _ := newestPerWindow(order.obs...)
 				if len(wins) != 1 {
 					t.Fatalf("got %d windows: %+v", len(wins), wins)
 				}
@@ -1268,8 +1268,6 @@ func TestWindowBeatsTieOrder(t *testing.T) {
 		t.Errorf("equal-epoch source depends on order: %q vs %q", s1, s2)
 	}
 }
-
-func obsOrEmpty(in []observation) []observation { return in }
 
 func TestCodexLocalLogsEqualTimeTies(t *testing.T) {
 	t.Run("lower remaining wins in both file orders", func(t *testing.T) {

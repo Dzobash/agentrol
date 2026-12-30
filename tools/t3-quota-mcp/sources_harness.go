@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -306,18 +305,18 @@ func scanCodex(home string, now float64, countTokens bool) codexLocal {
 				if t, ok := parseTimestamp(evt["timestamp"]); ok {
 					ep = t
 				}
+				// A future-dated event is skipped before it can clear a window's pending
+				// search or become its best reading: kept, it would shadow every valid
+				// reading until the future arrives.
+				if ep > now+skew.Seconds() {
+					return true
+				}
 				for s, spec := range codexLimitSpecs {
 					if !pending[s] {
 						continue
 					}
 					win, ok := asMap(rl[spec.key])
-					if !ok || win["used_percent"] == nil {
-						continue
-					}
-					if _, isBool := win["used_percent"].(bool); isBool {
-						continue
-					}
-					if f, ok := toFloat(win["used_percent"]); !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+					if !ok {
 						continue
 					}
 					mins := spec.mins

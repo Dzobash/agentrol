@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ".agents/skills/"
@@ -39,11 +39,11 @@ class Stop(Exception):
     """A reason not to copy. Nothing has been written yet."""
 
 
-def git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
+def git(repo: Path, *args: str, data: bytes | None = None, fine: tuple[int, ...] = (0,)) -> bytes:
     # Hooks set GIT_DIR and similar, which would point every call at the wrong repository.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     run = subprocess.run(["git", *args], cwd=repo, env=env, input=data, capture_output=True)
-    if run.returncode:
+    if run.returncode not in fine:
         raise Stop(f"git {args[0]} failed in {repo.name}: {run.stderr.decode(errors='replace').strip()}")
     return run.stdout
 
@@ -206,6 +206,11 @@ def check_project(project: Path, root: Path) -> None:
             raise Stop(f"{name} is a link in the project")
     if git(project, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *SHARED, LINKS, *SETTINGS).strip():
         raise Stop("the project has uncommitted or ignored files in the shared places")
+    # The status above says nothing about files that Git was told not to look at.
+    listed = git(project, "ls-files", "-v", "-z", "--", *SHARED, LINKS, *SETTINGS).split(b"\0")
+    hidden = [os.fsdecode(entry[2:]) for entry in listed if entry[:1] == b"S" or entry[:1].islower()]
+    if hidden:
+        raise Stop(f"Git hides changes to {hidden[0]} (sparse checkout, skip-worktree, or assume-unchanged). Undo that first")
     for entry in git(project, "ls-files", "-s", "-z", "--", "AGENTS.md", *folders).split(b"\0"):
         meta, _, name = entry.partition(b"\t")
         place = os.fsdecode(name)
@@ -228,6 +233,30 @@ def check_targets(project: Path, names: list[str]) -> None:
                 raise Stop(f"{where} is another Git repository")
         if not name.endswith("/") and (path.is_symlink() or (path.exists() and not path.is_file())):
             raise Stop(f"{name} is not a normal file in the project")
+
+
+def check_ignored(project: Path, master: Master, mode: str) -> None:
+    """Git would leave out an ignored new file without a word, such as the script of the quota check."""
+    skills = [n for n in master.files if n.startswith(SKILLS) and n.count("/") > 2]
+    names = {"AGENTS.md", *master.files, *master.settings, RECORD}
+    names |= {f"{LINKS}/{s}" for s in master.skills} if mode == "links" else {f"{LINKS}/{n[len(SKILLS):]}" for n in skills}
+    # Git refuses to look behind a link, such as a skill that changes from a link to a copy. So it looks
+    # at a folder that holds only the .gitignore files. It names only files that it does not track yet.
+    with tempfile.TemporaryDirectory(prefix="copy-ignore-") as name:
+        folder = Path(name)
+        for parent in {p for n in names for p in PurePosixPath(n).parents}:
+            rules = project / parent / ".gitignore"
+            if rules.is_file() and not rules.is_symlink():
+                (folder / parent).mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(rules, folder / parent / ".gitignore")
+        where = os.fsdecode(git(project, "rev-parse", "--absolute-git-dir").removesuffix(b"\n"))
+        found = git(folder, f"--git-dir={where}", "--work-tree=.", "check-ignore", "-z", "--stdin",
+                    data=b"".join(os.fsencode(n) + b"\0" for n in sorted(names)), fine=(0, 1))  # 1: none is ignored
+    ignored = [os.fsdecode(n) for n in found.split(b"\0") if n]
+    if ignored:
+        more = f"\n  and {len(ignored) - 5} more" if len(ignored) > 5 else ""
+        raise Stop("Git ignores these places in the project, so a commit would miss them. Change its .gitignore first, "
+                   "or your own Git ignore file:\n  " + "\n  ".join(ignored[:5]) + more)
 
 
 def find_changes(master: Master, project: Path) -> tuple[list[str], list[Path]]:
@@ -281,11 +310,18 @@ def skills_mode(project: Path, master: Master, wanted: str | None) -> str:
 
 
 def write(path: Path, data: bytes, mode: int = 0o644) -> None:
+    """Replace the file in one step, so that a failure leaves the old one. The new file also means
+    that a hard link to another place is never written through."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.unlink(missing_ok=True)  # A new file, so that a hard link to another place is never written through.
-    path.touch(mode=0o600)
-    path.write_bytes(data)
-    path.chmod(mode)
+    handle, name = tempfile.mkstemp(prefix=".copy-", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(data)
+        os.chmod(name, mode)
+        os.replace(name, path)
+    except BaseException:
+        os.unlink(name)
+        raise
 
 
 def write_own(path: Path, data: bytes) -> None:
@@ -308,6 +344,7 @@ def copy(master: Master, project: Path, wanted: str | None) -> str:
     mode = skills_mode(project, master, wanted)
     # The skill folders in .claude/skills/ are replaced as a whole. find_changes() has checked their content.
     check_targets(project, ["AGENTS.md", *master.files, *master.settings, RECORD, LINKS + "/"])
+    check_ignored(project, master, mode)
     settings = {name: merge_settings(name, data, (project / name).read_bytes() if (project / name).exists() else None,
                                      master.versions[name])
                 for name, data in master.settings.items()}

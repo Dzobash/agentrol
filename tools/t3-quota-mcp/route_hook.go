@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +35,17 @@ func routeQuota(now time.Time, repair bool) (map[string]targetState, error) {
 	}
 	epoch := float64(now.Unix())
 	providers := []string{"claude", "codex", "antigravity", "cursor", "mistral-vibe"}
+	before := maps.Clone(cache.Snapshots)
 	refreshProviders(providers, &cache, false, epoch, false)
+	if busy {
+		var saved bool
+		cache, saved = saveLater(cache, epoch)
+		busy = !saved // A recovered lock means fresh readings, not a busy cache.
+	} else if repair { // under the lock
+		if err := saveReadings(before, cache, epoch); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not save the quota readings: %v\n", err)
+		}
+	}
 	report := &Report{GeneratedAt: epochToISO(epoch), Providers: newProviderMap()}
 	for _, p := range providers {
 		snap := cache.Snapshots[p]
@@ -59,6 +70,63 @@ func routeQuota(now time.Time, repair bool) (map[string]targetState, error) {
 		}
 	}
 	return states, err
+}
+
+// saveLater tries the lock once more after a check that found it busy. Another program may have
+// saved newer readings meanwhile, so it compares both. The sources are not read again, and a
+// lock that stays busy only costs this reading: neither may delay or refuse the start.
+// It returns the merged readings, or the seen ones when the lock or read failed, so that the
+// current start decision can use the newest readings too. The second result reports whether the
+// lock was acquired, the latest cache was read, and the merged readings were saved.
+func saveLater(seen cacheState, now float64) (cacheState, bool) {
+	unlock, err := lockFileWithin(filepath.Join(quotaDir(), "snapshots_v1.lock"), 500*time.Millisecond)
+	if err != nil || unlock == nil {
+		return seen, false
+	}
+	defer unlock()
+	latest, err := readCache(filepath.Join(quotaDir(), "snapshots_v1.json"), false)
+	if err != nil {
+		return seen, false
+	}
+	merged := latest
+	merged.Snapshots = map[string]Snapshot{}
+	for provider, snap := range seen.Snapshots {
+		other := latest.Snapshots[provider]
+		windows, observedAt, source := newestPerWindow(nonFutureObservations(append(earlierObservations(other), earlierObservations(snap)...), now)...)
+		snap.Windows, snap.ObservedAt, snap.Source = windows, epochToISOPtr(observedAt), source
+		snap.LockoutUntil = laterTime(snap.LockoutUntil, other.LockoutUntil) // the next complete read ends it
+		merged.Snapshots[provider] = snap
+	}
+	if err := saveReadings(latest.Snapshots, merged, now); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not save the quota readings: %v\n", err)
+		return merged, false
+	}
+	return merged, true
+}
+
+// saveReadings keeps the windows and lockouts that a route check saw, so that an older and better
+// reading cannot come back when their source disappears. Everything else stays as the last full
+// refresh left it. A route check counts no tokens, so its fetch time must not look like one.
+func saveReadings(before map[string]Snapshot, seen cacheState, now float64) error {
+	saved := cacheState{Snapshots: maps.Clone(before), Backoffs: seen.Backoffs, ProbeTimes: seen.ProbeTimes}
+	for provider, next := range seen.Snapshots {
+		snap, ok := before[provider]
+		if !ok { // No fetch time and no format: the next full refresh does not reuse it.
+			snap = Snapshot{Provider: provider, Source: next.Source, LocalUsageSource: "none", Notes: []string{}, Windows: []Window{}}
+		}
+		// A time in the future would hide every later reading, so future-dated observations are
+		// dropped before merging instead of skipping the whole provider: valid windows and the
+		// lockout of this reading are still kept, and ObservedAt is recomputed from kept windows.
+		nextObs := nonFutureObservations(earlierObservations(next), now)
+		if len(nextObs) > 0 {
+			candidates := append(nonFutureObservations(earlierObservations(snap), now), nextObs...)
+			windows, observedAt, source := newestPerWindow(candidates...)
+			snap.Windows, snap.ObservedAt, snap.Source = windows, epochToISOPtr(observedAt), source
+		}
+		snap.LockoutUntil = next.LockoutUntil
+		saved.Snapshots[provider] = snap
+	}
+	return writeCacheAtomic(filepath.Join(quotaDir(), "snapshots_v1.json"), &saved)
 }
 
 func threadTarget(id string) (map[string]any, string, string, error) {
@@ -124,7 +192,7 @@ func quotaHint(plan, state string) string {
 }
 
 func (a *activity) decide(w workStart, call hookCall, tool, thread string, now time.Time, e *routeEvent) {
-	j, _ := parseJob(w.Text)
+	j, jobErr := parseJob(w.Text)
 	if j.kind != "" {
 		e.Kind, e.Risk = j.kind, j.risk
 	}
@@ -165,7 +233,9 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 			e.Reason = "Use JOB for new or switched threads. For existing work on the same plan use FOLLOW-UP: <task>."
 			return
 		}
-		open := slices.ContainsFunc(takeoverTargets, func(p string) bool { return a.quota[p].state == "ok" })
+		open := slices.ContainsFunc(takeoverTargets, func(p string) bool {
+			return policy.Limits[p] > 0 && a.quota[p].state == "ok" // not a plan that this setup no longer has
+		})
 		e.Allowed = q != "low" || follow && !open
 		if !e.Allowed {
 			e.Reason = "Too little quota. Use another eligible plan or wait."
@@ -178,25 +248,37 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 		e.Reason = "Use delegate_task with an explicit target. " + jobHelp()
 		return
 	case call.Args["role"] == "review" || truthy(call.Args["reviewPullRequest"]):
-		if !j.authored() {
+		if jobErr == nil && !j.authored() {
 			e.Reason = "Provide a message with a review JOB and authors. " + jobHelp()
 			return
 		}
 	case strings.TrimSpace(w.Text) == refreshText && !w.Several && !w.Extra && thread == "" && !w.Message:
 		e.Kind, e.Reason = "refresh", plan+" "+quotaHint(plan, q)
-		if a.full(plan) {
+		if q == "ok" {
+			e.Reason = plan + " needs no refresh. Start your job with its JOB line."
+		} else if q == "low" {
+			e.Reason = plan + " is too low, and a refresh does not change that."
+			if reset := a.quota[plan].target.EligibleAgainAt; reset != nil {
+				e.Reason += " Wait until " + *reset + "."
+			}
+		} else if a.full(plan) {
 			e.Reason = plan + " is full. Wait for a slot before refreshing."
 		} else if q == "unknown" && m.Plan == plan && m.Model == policy.Models[policy.Refresh[plan]].Model {
-			_, e.Allowed = bookRefresh(plan, func() float64 { return float64(time.Now().Unix()) })
-			if e.Allowed {
-				e.Model, e.Effort = m.Model, effort
+			minutes, ok, err := bookRefresh(plan, func() float64 { return float64(time.Now().Unix()) })
+			if err != nil {
+				e.Reason = fmt.Sprintf("%s: cannot record the refresh task. Check the quota cache directory. Ask the owner.", plan)
+				return
 			}
-			e.Thread, e.Ticket = plan, a.count[plan]+1
+			if !ok {
+				e.Reason = fmt.Sprintf("%s already got a refresh task %d minutes ago. Wait for that one, then recheck. Only one may run per 10 minutes.", plan, minutes)
+				return
+			}
+			e.Allowed, e.Model, e.Effort, e.Thread, e.Ticket = true, m.Model, effort, plan, a.count[plan]+1
 		}
 		return
 	}
-	if j.kind == "" {
-		e.Reason = jobHelp()
+	if jobErr != nil {
+		e.Reason = jobErr.Error()
 		return
 	}
 	var err error

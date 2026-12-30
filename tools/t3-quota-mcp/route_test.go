@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -378,7 +379,14 @@ func TestRouteExistingAndExplicitTarget(t *testing.T) {
 func TestRouteLifecycle(t *testing.T) {
 	f := routeWorld(t, map[string]left{"codex": plenty, "claude": {80, 80, 61}})
 	const review = "JOB: review; risk=normal; authors=Google; base=abcdef1; head=abcdef2"
-	fakeCLI(t, f, "git", `[ "$3" != merge-base ]`)
+	// The fake git keeps --no-replace-objects first, refuses --no-lazy-fetch (needs Git 2.45),
+	// and demands GIT_ALLOW_PROTOCOL set but empty, so no transport can ever run. The subcommand
+	// is now $2, and merge-base must fail so the review falls back to the stated authors.
+	fakeCLI(t, f, "git", `echo "$*"
+[ "$1" = --no-replace-objects ] || { echo "missing --no-replace-objects" >&2; exit 1; }
+case " $* " in *" --no-lazy-fetch "*) echo "refused --no-lazy-fetch" >&2; exit 1 ;; esac
+[ "${GIT_ALLOW_PROTOCOL+set}" = set ] && [ -z "$GIT_ALLOW_PROTOCOL" ] || { echo "GIT_ALLOW_PROTOCOL not set empty" >&2; exit 1; }
+[ "$2" != merge-base ]`)
 	in := `{"id":1,"method":"tools/call","params":{"name":"choose_route","arguments":{"caller":"claude","job":"` + review + `"}}}`
 	var out bytes.Buffer
 	if err := serveMCPStdioWithProbe(strings.NewReader(in), &out, false); err != nil || !strings.Contains(out.String(), "gpt-6.2-sol") || !strings.Contains(out.String(), "stated authors") || !strings.Contains(out.String(), policyID) {
@@ -403,6 +411,28 @@ func TestRouteLifecycle(t *testing.T) {
 	}
 }
 
+// Only exit code 1 from merge-base means "not an ancestor"; every other error means
+// the range cannot be inspected safely.
+func TestRouteReviewMergeBaseExitCodes(t *testing.T) {
+	f := routeWorld(t, map[string]left{"codex": plenty, "claude": {80, 80, 61}})
+	fake := func(code string) {
+		t.Helper()
+		fakeCLI(t, f, "git", `case "$2" in
+	rev-parse) echo "$5" ;;
+	merge-base) exit `+code+` ;;
+	*) exit 0 ;;
+esac`)
+	}
+	// Exit 128 (a real error, not "not an ancestor"): refuse with the safe message.
+	fake("128")
+	checkRoute(t, "claude", solJob("JOB: review; risk=critical; authors=OpenAI; base=abcdef1; head=abcdef2"),
+		true, "Cannot inspect the review range safely")
+	// Exit 1: base is not an ancestor of head.
+	fake("1")
+	checkRoute(t, "claude", solJob("JOB: review; risk=critical; authors=OpenAI; base=abcdef1; head=abcdef2"),
+		true, "Use a base that is an ancestor of head")
+}
+
 func TestRouteRefresh(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": {80, 80, 61}, "claude": {80, 80, 61}})
 	checkRoute(t, "claude", solJob(leadLine), true, `\"`+refreshText+`\"`, "Usage -> Limits", "providerInstanceId=codex", "model=gpt-6.1-terra", "options.reasoningEffort=medium")
@@ -411,10 +441,20 @@ func TestRouteRefresh(t *testing.T) {
 	checkRoute(t, "claude", solJob(refreshText), true)
 	refresh["tool_input"].(m)["task"] = refreshText + "\n"
 	checkRoute(t, "claude", refresh, false)
-	checkRoute(t, "claude", refresh, true, "10 minutes")
+	checkRoute(t, "claude", refresh, true, "already got a refresh task 0 minutes ago")
+	if log, err := os.ReadFile(routeLog()); err != nil || bytes.Count(log, []byte(`"ticket"`)) != 1 {
+		t.Errorf("only the allowed refresh books a slot: %s (%v)", log, err)
+	}
 	runs(t, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,status) VALUES
 		('first',unixepoch(),'codex','running'),('second',unixepoch(),'codex','running')`)
 	checkRoute(t, "claude", refresh, true, "full")
+	// A refresh that cannot help gets the true reason, also with two running tasks.
+	routeWorld(t, map[string]left{"codex": {80, 80, 5}})
+	checkRoute(t, "claude", refresh, true, "codex needs no refresh")
+	routeWorld(t, map[string]left{"codex": {80, 5, 61}})
+	runs(t, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,status) VALUES
+		('first',unixepoch(),'codex','running'),('second',unixepoch(),'codex','running')`)
+	checkRoute(t, "claude", refresh, true, "codex is too low", "Wait until 20")
 }
 
 func TestRouteQueueTarget(t *testing.T) {
@@ -554,6 +594,292 @@ func TestRouteBusyCache(t *testing.T) {
 	}
 }
 
+// The lock is busy when the check starts, and free soon after. The concurrent lock-holder
+// saves a newer reading that crosses the quota threshold, and the start decision must use it.
+func TestRouteSavesAfterABusyLock(t *testing.T) {
+	f := routeWorld(t, map[string]left{"codex": {80, 80, 30}, "claude": {80, 80, 30}})
+	path := filepath.Join(quotaDir(), "snapshots_v1.json")
+	if _, err := collectQuotas(nil, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	read := func() cacheState {
+		state, err := readCache(path, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	now := time.Now().UTC()
+	at := func(minutes int) string { return epochToISO(float64(now.Unix() - int64(minutes)*60)) }
+	// This check sees 5% for Codex and 80% for Claude, both from 10 minutes ago.
+	writeJSON(t, filepath.Join(f.t3Home, "caches", "codex.json"), m{"instanceId": "codex", "usageLimits": m{"checkedAt": at(10), "windows": []m{
+		{"id": "primary", "remainingPercent": 5, "resetsAt": at(-180), "windowDurationMins": 300}}}})
+	writeJSON(t, filepath.Join(f.t3Home, "caches", "claudeAgent.json"), m{"instanceId": "claudeAgent", "usageLimits": m{"checkedAt": at(10), "windows": []m{
+		{"id": "primary", "remainingPercent": 80, "resetsAt": at(-180), "windowDurationMins": 300}}}})
+	unlock, err := lockFile(filepath.Join(quotaDir(), "snapshots_v1.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Meanwhile the owner of the lock saves a newer reading of Claude that crosses the threshold.
+	time.AfterFunc(350*time.Millisecond, func() {
+		defer unlock()
+		state, _ := readCache(path, false)
+		claude := state.Snapshots["claude"]
+		claude.Windows = slices.Clone(claude.Windows)
+		for i := range claude.Windows {
+			left, seen := pyFloat(3), float64(now.Unix()-60)
+			claude.Windows[i].RemainingPercent, claude.Windows[i].ObservedEpoch = &left, &seen
+		}
+		claude.LocalUsage5h = TokenCounters{Turns: 9}
+		state.Snapshots["claude"] = claude
+		if err := writeCacheAtomic(path, &state); err != nil {
+			t.Error(err)
+		}
+	})
+	states, err := routeQuota(now, true)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	// The start decision uses the newest merged readings: Claude is low, not ok.
+	if states["claude"].state != "low" {
+		t.Errorf("claude state = %q, want low (the newer 3%% reading must win)", states["claude"].state)
+	}
+	if states["codex"].state != "low" {
+		t.Errorf("codex state = %q, want low", states["codex"].state)
+	}
+	got := read().Snapshots
+	for plan, want := range map[string]pyFloat{"codex": 5, "claude": 3} {
+		if left := *got[plan].Windows[0].RemainingPercent; left != want {
+			t.Errorf("%s has %v%% left in the cache, want %v%%", plan, left, want)
+		}
+	}
+	if got["claude"].LocalUsage5h.Turns != 9 {
+		t.Error("the token count of the other program is lost")
+	}
+}
+
+// A future-dated window costs only itself: the valid windows and the lockout of the same
+// reading are still saved, and they keep deciding starts after the source disappears.
+func TestRouteKeepsValidWindowsBesideAFutureOne(t *testing.T) {
+	f := routeWorld(t, nil)
+	cache := func() (state cacheState) {
+		data, err := os.ReadFile(filepath.Join(quotaDir(), "snapshots_v1.json"))
+		if err != nil || json.Unmarshal(data, &state) != nil {
+			t.Fatal("cache", err)
+		}
+		return state
+	}
+	now := float64(time.Now().Unix())
+	// Two cache files for the same instance: a valid low weekly reading and a future-dated
+	// session reading. The windows of one file share its checkedAt, so two files give the
+	// provider windows with different observation times.
+	writeJSON(t, filepath.Join(f.t3Home, "caches", "codex.json"), m{"instanceId": "codex", "usageLimits": m{
+		"checkedAt": epochToISO(now - 60),
+		"windows":   []m{{"id": "secondary", "remainingPercent": 5, "resetsAt": epochToISO(now + 3*86400), "windowDurationMins": 10080}}}})
+	writeJSON(t, filepath.Join(f.t3Home, "caches", "codex-b.json"), m{"instanceId": "codex", "usageLimits": m{
+		"checkedAt": epochToISO(now + 600),
+		"windows":   []m{{"id": "primary", "remainingPercent": 80, "resetsAt": epochToISO(now + 3*3600), "windowDurationMins": 300}}}})
+	// A lockout that this reading saw, from T3 Code's own database.
+	runs(t, `UPDATE orchestration_v2_projection_threads SET payload_json='{"lastErrorClass":"usage_limit","usageLimitResetAt":"2099-01-01T00:00:00Z"}' WHERE thread_id='codex-thread'`)
+	checkRoute(t, "claude", leadJob(leadLine), true, "low")
+	got := cache().Snapshots["codex"]
+	if got.LockoutUntil == nil || *got.LockoutUntil != "2099-01-01T00:00:00Z" {
+		t.Errorf("the lockout of the reading was not saved: %v", got.LockoutUntil)
+	}
+	if len(got.Windows) != 1 {
+		t.Fatalf("want exactly the kept weekly window, got %+v", got.Windows)
+	}
+	w := got.Windows[0]
+	if w.ID != "secondary" || *w.RemainingPercent != 5 {
+		t.Errorf("the valid weekly window was not kept, or the future-dated one was saved: %+v", w)
+	}
+	if w.ObservedEpoch == nil || *w.ObservedEpoch > now+skew.Seconds() {
+		t.Errorf("the kept window has no valid observation time: %v", w.ObservedEpoch)
+	}
+	if at, ok := parseTimestamp(derefStr(got.ObservedAt)); !ok || at > now+skew.Seconds() {
+		t.Errorf("ObservedAt was not recomputed from the kept windows: %v", got.ObservedAt)
+	}
+	// The source disappears: the saved window and lockout still decide the next start.
+	for _, name := range []string{"codex.json", "codex-b.json"} {
+		if err := os.Remove(filepath.Join(f.t3Home, "caches", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkRoute(t, "claude", leadJob(leadLine), true, "low")
+	got = cache().Snapshots["codex"]
+	if len(got.Windows) != 1 || got.Windows[0].ID != "secondary" || got.Windows[0].RemainingPercent == nil ||
+		*got.Windows[0].RemainingPercent != 5 || got.LockoutUntil == nil {
+		t.Errorf("the saved reading did not survive its source: %+v", got)
+	}
+}
+
+// A future-dated reading never outranks a valid one for the same window: the valid
+// reading wins the merge, is saved, and keeps deciding starts after its sources disappear.
+func TestRouteFutureReadingNeverBeatsAValidOne(t *testing.T) {
+	cache := func() (state cacheState) {
+		data, err := os.ReadFile(filepath.Join(quotaDir(), "snapshots_v1.json"))
+		if err != nil || json.Unmarshal(data, &state) != nil {
+			t.Fatal("cache", err)
+		}
+		return state
+	}
+	primary := func(state cacheState) (Window, bool) {
+		for _, w := range state.Snapshots["codex"].Windows {
+			if w.ID == "primary" {
+				return w, true
+			}
+		}
+		return Window{}, false
+	}
+	source := func(f *fixture, name string, percent int, checkedAt float64) {
+		t.Helper()
+		writeJSON(t, filepath.Join(f.t3Home, "caches", name), m{"instanceId": "codex", "usageLimits": m{
+			"checkedAt": epochToISO(checkedAt),
+			"windows":   []m{{"id": "primary", "remainingPercent": percent, "resetsAt": epochToISO(checkedAt + 3*3600), "windowDurationMins": 300}}}})
+	}
+
+	// A cached 80% reading, a valid newer 5% reading, and a future-dated 90% reading
+	// of the same window. The windows of one cache file share its checkedAt, so two
+	// files give the window two observation times.
+	f := routeWorld(t, map[string]left{"codex": {80, 80, 30}})
+	if _, err := collectQuotas(nil, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	now := float64(time.Now().Unix())
+	source(f, "codex.json", 5, now-60)
+	source(f, "codex-b.json", 90, now+600)
+	// The valid 5% reading wins over the cached 80% and the future-dated 90%.
+	checkRoute(t, "claude", leadJob(leadLine), true, "low")
+	if w, ok := primary(cache()); !ok || w.RemainingPercent == nil || *w.RemainingPercent != 5 {
+		t.Errorf("the valid 5%% reading did not win and get saved: %+v", cache().Snapshots["codex"].Windows)
+	}
+	// The sources disappear: the saved 5% reading still decides the next start.
+	for _, name := range []string{"codex.json", "codex-b.json"} {
+		if err := os.Remove(filepath.Join(f.t3Home, "caches", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkRoute(t, "claude", leadJob(leadLine), true, "low")
+	if w, ok := primary(cache()); !ok || w.RemainingPercent == nil || *w.RemainingPercent != 5 {
+		t.Errorf("the saved reading did not survive its sources: %+v", cache().Snapshots["codex"].Windows)
+	}
+
+	// A cached snapshot whose ObservedAt lies in the future, with no per-window
+	// ObservedEpoch, is filtered out of the merge too: a valid source reading wins.
+	f = routeWorld(t, nil)
+	if _, err := cacheFilePath(); err != nil {
+		t.Fatal(err)
+	}
+	now = float64(time.Now().Unix())
+	future, left90, mins := now+600, pyFloat(90), int64(300)
+	resets := epochToISO(now + 3*3600)
+	poisoned := Snapshot{Provider: "codex", Status: "ok", Source: "t3_cache", ObservedAt: epochToISOPtr(&future),
+		Windows:      []Window{{ID: "primary", RemainingPercent: &left90, ResetsAt: &resets, WindowDurationMins: &mins}},
+		FetchedEpoch: &now, Format: snapshotFormat}
+	state := cacheState{Snapshots: map[string]Snapshot{"codex": poisoned}, Backoffs: map[string]float64{}, ProbeTimes: map[string]float64{}}
+	if err := writeCacheAtomic(filepath.Join(quotaDir(), "snapshots_v1.json"), &state); err != nil {
+		t.Fatal(err)
+	}
+	source(f, "codex.json", 5, now-60)
+	checkRoute(t, "claude", leadJob(leadLine), true, "low")
+	got := cache().Snapshots["codex"]
+	if w, ok := primary(cache()); !ok || w.RemainingPercent == nil || *w.RemainingPercent != 5 {
+		t.Errorf("the future ObservedAt was not filtered out: %+v", got.Windows)
+	}
+	if at, ok := parseTimestamp(derefStr(got.ObservedAt)); !ok || at > now+skew.Seconds() {
+		t.Errorf("the saved ObservedAt lies in the future: %v", got.ObservedAt)
+	}
+}
+
+// A future-dated rate_limits event in a Codex rollout log never shadows a valid
+// reading: the scan skips it before it can clear a window's search or become its
+// best, so the valid newer reading wins the merge, is saved, and decides the start.
+func TestRouteCodexLogFutureEventNeverShadowsValid(t *testing.T) {
+	read := func() (state cacheState) {
+		data, err := os.ReadFile(filepath.Join(quotaDir(), "snapshots_v1.json"))
+		if err != nil || json.Unmarshal(data, &state) != nil {
+			t.Fatal("cache", err)
+		}
+		return state
+	}
+	primary := func(state cacheState) (Window, bool) {
+		for _, w := range state.Snapshots["codex"].Windows {
+			if w.ID == "primary" {
+				return w, true
+			}
+		}
+		return Window{}, false
+	}
+	// The valid newer reading (5% left) and the future-dated one (90% left).
+	valid := func(now float64) string {
+		return codexLimitLine(now-60, map[string]any{"primary": map[string]any{
+			"used_percent": 95, "resets_at": epochToISO(now + 3*3600)}}, nil)
+	}
+	future := func(now float64) string {
+		return codexLimitLine(now+600, map[string]any{
+			"primary":   map[string]any{"used_percent": 10, "resets_at": epochToISO(now + 3*3600)},
+			"secondary": map[string]any{"used_percent": 10, "resets_at": epochToISO(now + 3*86400)}}, nil)
+	}
+	check := func(t *testing.T) {
+		t.Helper()
+		if _, err := cacheFilePath(); err != nil {
+			t.Fatal(err)
+		}
+		states, err := routeQuota(time.Now().UTC(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if states["codex"].state != "low" {
+			t.Errorf("codex state = %q, want low (the valid 5%% reading must win)", states["codex"].state)
+		}
+		state := read()
+		if w, ok := primary(state); !ok || w.RemainingPercent == nil || *w.RemainingPercent != 5 {
+			t.Errorf("the valid 5%% reading was not saved: %+v", state.Snapshots["codex"].Windows)
+		}
+	}
+
+	// The future-dated event sits in a newer log, which is scanned first.
+	t.Run("another log", func(t *testing.T) {
+		f := routeWorld(t, map[string]left{"codex": {80, 80, 30}})
+		now := float64(time.Now().Unix())
+		dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+		writeCodexRollout(t, dir, "valid", now-20, []string{valid(now)})
+		writeCodexRollout(t, dir, "future", now-10, []string{future(now)})
+		check(t)
+	})
+
+	// The future-dated event follows the valid one in the same log.
+	t.Run("same log", func(t *testing.T) {
+		f := routeWorld(t, map[string]left{"codex": {80, 80, 30}})
+		now := float64(time.Now().Unix())
+		dir := filepath.Join(f.home, ".codex", "sessions", "2027", "01", "15")
+		writeCodexRollout(t, dir, "both", now-10, []string{valid(now), future(now)})
+		check(t)
+	})
+}
+
+// A lock that recovers during the check means fresh readings were saved: a plan without
+// data stays unknown, it is not relabeled busy.
+func TestRouteRecoveredLockIsNotBusy(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": {80, 80, 61}})
+	if _, err := cacheFilePath(); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockFile(filepath.Join(quotaDir(), "snapshots_v1.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	timer := time.AfterFunc(350*time.Millisecond, unlock)
+	defer timer.Stop()
+	states, err := routeQuota(time.Now().UTC(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if states["claude"].state != "unknown" {
+		t.Errorf("claude state = %q, want unknown (a recovered lock is not busy)", states["claude"].state)
+	}
+}
+
 func TestRouteStaleIndependent(t *testing.T) {
 	old := left{80, 80, 61}
 	const review = "JOB: review; risk=critical; authors=OpenAI"
@@ -561,6 +887,92 @@ func TestRouteStaleIndependent(t *testing.T) {
 		routeWorld(t, map[string]left{"codex": plenty, "claude": old, gemini: other, hosted: other})
 		checkRoute(t, "vibe", launch(review, "codex", "gpt-6.3-astra", "reasoningEffort", "high"), true,
 			"claude", "owner", "Usage -> Limits")
+	}
+	// A plan that was too low stays too low until its reset, however old the reading is (ADR 0018).
+	low := left{80, 5, 61}
+	routeWorld(t, map[string]left{"codex": plenty, "claude": low, gemini: low})
+	checkRoute(t, "vibe", launch(review, "codex", "gpt-6.3-astra", "reasoningEffort", "high"), true, "No eligible route")
+	const normalReview = "JOB: review; risk=normal; authors=OpenAI"
+	checkRoute(t, "vibe", launch(normalReview, "codex", "gpt-6.2-sol", "reasoningEffort", "high"), false, "Same-maker exception")
+	checkRoute(t, "vibe", launch(refreshText, "antigravity", "gemini-helium", "thought_level", "medium"), true)
+}
+
+// A known limit stays in use when its source disappears, also when only a route check saw it.
+func TestRouteKeepsWhatItSaw(t *testing.T) {
+	f := routeWorld(t, map[string]left{"codex": {80, 80, 30}})
+	source := filepath.Join(f.t3Home, "caches", "codex.json")
+	cache := func() (state cacheState) {
+		data, err := os.ReadFile(filepath.Join(quotaDir(), "snapshots_v1.json"))
+		if err != nil || json.Unmarshal(data, &state) != nil {
+			t.Fatal("cache", err)
+		}
+		return state
+	}
+	setLeft := func(percent, minutes int) {
+		t.Helper()
+		now := float64(time.Now().Unix())
+		writeJSON(t, source, m{"instanceId": "codex", "usageLimits": m{"checkedAt": epochToISO(now - float64(minutes)*60), "windows": []m{
+			{"id": "primary", "remainingPercent": percent, "resetsAt": epochToISO(now + 3*3600), "windowDurationMins": 300}}}})
+	}
+	// The last full refresh counted tokens.
+	if _, err := collectQuotas(nil, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	state := cache()
+	old := state.Snapshots["codex"]
+	old.LocalUsage5h, old.LocalUsageSource, old.T3Usage5h = TokenCounters{Turns: 7}, "harness_logs", TokenCounters{Turns: 3}
+	fetched := *old.FetchedEpoch - 40
+	old.FetchedEpoch, old.Notes = &fetched, []string{"kept"}
+	state.Snapshots["codex"] = old
+	if err := writeCacheAtomic(filepath.Join(quotaDir(), "snapshots_v1.json"), &state); err != nil {
+		t.Fatal(err)
+	}
+
+	setLeft(5, 1)
+	previewRoute(m{"caller": "claude", "job": leadLine})
+	if *cache().Snapshots["codex"].Windows[0].RemainingPercent != 80 {
+		t.Error("the preview wrote without the lock")
+	}
+	checkRoute(t, "claude", leadJob(leadLine), true, "low")
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	checkRoute(t, "claude", leadJob(leadLine), true, "low")
+	got := cache().Snapshots["codex"]
+	if got.LocalUsage5h != old.LocalUsage5h || got.T3Usage5h != old.T3Usage5h || got.LocalUsageSource != "harness_logs" ||
+		*got.FetchedEpoch != fetched || got.Format != snapshotFormat || len(got.Notes) != 1 {
+		t.Errorf("more than the readings changed: %+v", got)
+	}
+	for _, w := range got.Windows {
+		if age := float64(time.Now().Unix()) - *w.ObservedEpoch; windowKind(w) == "session" && age < 60 || age > 31*60 {
+			t.Errorf("%s looks %v seconds old", w.ID, age)
+		}
+	}
+
+	// A reading from the future never enters the cache, where it would hide all later ones.
+	setLeft(80, -10)
+	checkRoute(t, "claude", leadJob(leadLine), true)
+	setLeft(60, 0)
+	checkRoute(t, "claude", leadJob(leadLine), false)
+
+	// Nothing was cached before: the result is not taken for a full refresh.
+	routeWorld(t, map[string]left{"codex": plenty})
+	checkRoute(t, "claude", leadJob(leadLine), false)
+	if got := cache().Snapshots["codex"]; len(got.Windows) != 2 || got.FetchedEpoch != nil || got.Format != 0 {
+		t.Errorf("a route check looks like a full refresh: %+v", got)
+	}
+	// A failed write refuses nothing.
+	if err := os.Chmod(quotaDir(), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(quotaDir(), 0o755)
+	checkRoute(t, "claude", leadJob(leadLine), false)
+
+	// The same for a lockout, when T3 Code's database cannot be read completely any more.
+	routeWorld(t, map[string]left{"codex": plenty})
+	for _, payload := range []string{`'{"lastErrorClass":"usage_limit","usageLimitResetAt":"2099-01-01T00:00:00Z"}'`, "NULL"} {
+		runs(t, "UPDATE orchestration_v2_projection_threads SET payload_json="+payload+" WHERE thread_id='codex-thread'")
+		checkRoute(t, "claude", leadJob(leadLine), true, "codex low")
 	}
 }
 
@@ -767,7 +1179,7 @@ func TestRouteLeadMakerHook(t *testing.T) {
 
 	// When git evidence raises risk to high (AGENTS.md), lead's maker is refused even though other makers are low.
 	f := routeWorld(t, map[string]left{"codex": {5, 50, 0}, gemini: {5, 50, 0}, "claude": plenty})
-	fakeCLI(t, f, "git", `case "$3" in log) ;; diff) printf 'AGENTS.md\0' ;; esac`)
+	fakeCLI(t, f, "git", `case "$*" in *rev-parse*) echo "$*" ;; *diff*) printf 'AGENTS.md\0' ;; esac`)
 	const withRange = "JOB: review; risk=normal; authors=Mistral; lead=Anthropic; base=abcdef1; head=abcdef2"
 	checkRoute(t, "vibe", launch(withRange, "claudeAgent", "claude-opus-5-6", "effort", "high"), true, "No eligible route")
 }

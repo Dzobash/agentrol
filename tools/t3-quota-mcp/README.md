@@ -97,10 +97,10 @@ It never says anything about running tasks. A task started above the threshold i
 | 5-hour session window (`window_duration_mins` 300) | new task only if **more than 15%** is left |
 | Weekly window (`window_duration_mins` 10080) | new task only if **more than 10%** is left |
 | Both windows | both must pass; a provider without a session window (Grok, Cursor) is checked on weekly only |
-| Window missing | counts as full (the pool hasn't been used since its reset) |
-| Window reset time already passed | counts as full (the window has started over) |
+| One window missing, the other known | the missing one counts as 100% remaining (nothing used since its reset), so it never blocks |
+| Window reset time already passed | counts as 100% remaining (the window has started over), so it never blocks |
 | Antigravity | gated per pool: `antigravity:gemini` and `antigravity:claude-gpt` |
-| No quota data at all (Mistral Vibe, OpenCode) | listed under `can_start_unknown_quota` (Antigravity: once per pool). Only Mistral Vibe may start like this. For Claude open Usage → Limits. For other stale plans see the refresh rule below |
+| No quota data at all (Mistral Vibe, OpenCode) | listed under `can_start_unknown_quota` (Antigravity: per pool, also when only the other pool has data). Only Mistral Vibe may start like this. For Claude open Usage → Limits. For other stale plans see the refresh rule below |
 | T3 Code usage-limit lockout | whole provider blocked until the lockout ends |
 
 The numbers are trusted as shown, without a margin for old data. `stale_data` lists providers with at least one
@@ -128,7 +128,8 @@ support it show them to every agent that has the tools.
 
 The agent tools run this before a tool call. It reads the call as JSON from stdin, and answers in the format of
 that agent tool. It reads every source again and never uses the cached result. A call that would start work on a target that is blocked, unknown, or whose data is missing or more than 60 minutes
-old is refused. The thread's subscription comes from `statev2.sqlite`. It always exits 0 with an
+old is refused. A reading that shows a low plan counts until the reset, also when it is older
+([ADR 0018](../../docs/adr/0018-review-before-going-public.md)). The thread's subscription comes from `statev2.sqlite`. It always exits 0 with an
 answer, because some agent tools let the call through when a hook fails. Refusals and used
 exceptions go to `starts.log` next to the quota cache, without task texts. `refreshes.json` there makes
 sure that a target gets only one refresh task in 10 minutes. See
@@ -155,7 +156,7 @@ JOB: review; risk=high; authors=Anthropic,Google; lead=Anthropic; base=abcdef1; 
 JOB: opinion; risk=low; seat=glm
 ```
 
-See [kinds and seats](routes.json). Councils need a seat. Reviews need `authors`, or `authors=none` if only a person
+See [kinds and seats](routes.json). A kind without a route in your setup is refused with that reason. Councils need a seat. Reviews need `authors`, or `authors=none` if only a person
 wrote the change, and accept optional `lead=<maker>` ([ADR 0017](../../docs/adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)):
 for low or normal risk, the lead's maker (when not in `authors`) is offered only in a new thread when every other maker's
 plan is too low or below −15 pace (never when merely full); for high, critical, or security risk, neither the lead's maker
@@ -211,21 +212,23 @@ Try it: `./t3-quota-mcp.sh --dispatch` or `./t3-quota-mcp.sh --dispatch --detail
 
 ## Registering as an MCP server
 
-Point your MCP client at the binary, or at the script launcher:
+Run `make install` and point your MCP client at the installed binary:
 
 ```json
 {
   "mcpServers": {
     "t3-agent-quotas": {
-      "command": "/absolute/path/to/t3_quota_mcp/bin/t3-quota-mcp",
+      "command": "/home/you/go/bin/t3-quota-mcp",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-Use the **compiled binary** for MCP. If you point the client at the launcher, the first slow `go run`
-compile can exceed the client's startup timeout.
+`make install` puts it into `$(go env GOPATH)/bin`, normally `~/go/bin`. The [quota check](../../.agents/hooks/README.md)
+looks for `~/go/bin/t3-quota-mcp` first, and then for `t3-quota-mcp` on your `PATH`. Use the same file for both, so that they
+always have the same version and the same routes. Do not register the script launcher: its first slow `go run` compile can
+exceed the client's startup timeout.
 
 The server accepts both newline-delimited JSON and `Content-Length` framing, and replies in
 the framing each request used.
@@ -243,12 +246,17 @@ the framing each request used.
 3. **Harness logs**: Codex `~/.codex/sessions/**/rollout-*.jsonl` (also rate limits, tracked per window across files by searching backwards with a time limit), Claude
    `~/.claude/projects/*/*.jsonl` (deduplicated by message id), OpenCode `opencode.db`
    (`session_v2`, read-only), and Mistral Vibe `~/.vibe/logs/**/meta.json`.
+   In the Codex logs the tool always takes `primary` as the 5-hour limit and `secondary` as the weekly one. It does not read
+   the length (`window_minutes`) there: a limit whose length changes would count twice, and the old reading would block starts.
 4. **Live CLI probes**, only when no windows are known or any kept window is more than 15 minutes stale: `agy usage --json`,
    `codex app-server` (`account/rateLimits/read`) and `muse usage`. There is a 5-second timeout, at least 5 minutes between probes, and a
    15-minute backoff after an error.
 
 The results are cached for 60s (except for the dispatch gate over MCP and the start check, which always read again) in `$XDG_CACHE_HOME/t3-quota-mcp/snapshots_v1.json`, protected by `flock`
 (written via temp file and rename; if writing fails, a warning goes to stderr and the in-memory result is still returned).
+A route check saves only the windows and lockouts that it saw there. It counts no tokens, so it leaves those and the fetch time alone.
+If another program holds the cache, the check goes on after 0.2 seconds with what is stored there, and tries for another half second to
+save at the end. If the cache is still locked then, this reading is not saved, and only a later check that still finds the source can save it.
 An unreadable existing cache returns an error without overwriting it; a corrupt cache is moved aside to
 `snapshots_v1.json.corrupt` (replacing any older backup) and returns an error once so the next call starts fresh.
 Snapshots written by an older cache format are refreshed first (dropping old notes while keeping known limits and lockouts).
@@ -287,9 +295,10 @@ make all       # vet + test + build
 | `route_history.go`, `route_hook.go` | Counts, bookings and enforcement |
 | `route_review.go`, `route_status.go` | Git evidence, diagnostics and preview |
 | `route_test.go`, `route_policy_test.go` | Synthetic start and policy tests |
+| `testdata/` | The fixed policy that all tests use instead of `routes.json`, and one with only two plans |
 | `sources_t3.go` | T3 caches and `statev2.sqlite`, read-only SQLite helper |
 | `sources_harness.go` | Codex, Claude, OpenCode and Vibe local logs |
-| `probes.go` | `agy` / `codex` one-shot probes |
+| `probes.go` | `agy` / `codex` / `muse` one-shot probes |
 | `mcp.go` | MCP stdio transport and tool handlers |
 | `model.go`, `util.go` | Types, JSON and timestamp helpers |
 | `lock_unix.go`, `lock_other.go` | `flock` and the non-Unix fallback |

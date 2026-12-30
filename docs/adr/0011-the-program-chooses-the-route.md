@@ -10,6 +10,9 @@ Changed in part by [ADR 0017](0017-trials-waiting-coordinator-and-lead-maker-rev
 slot on its own plan, starts since the current quota reading adjust within-group ranking, `lead=<maker>` governs
 lead-maker reviews, and high-risk, critical, and security reviews wait instead of using the same-maker exception.
 
+Changed in part by [ADR 0018](0018-review-before-going-public.md): a reading that shows a low plan counts until the
+reset, also when it is over 60 minutes old.
+
 ## Context
 
 Coordinators picked their own subscription, fixed a reviewer too early, or assigned long jobs to a small pool.

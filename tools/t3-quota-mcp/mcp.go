@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -27,6 +28,7 @@ const (
 	maxContentLength = 16 << 20
 )
 
+// Oldest first.
 var supportedProtocols = []string{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 
 func mcpTools() []any {
@@ -289,13 +291,11 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 	method := strOrEmpty(req.Method)
 	switch method {
 	case "initialize":
-		proto := "2024-11-05"
-		if client := strOrEmpty(params["protocolVersion"]); client != "" {
-			for _, s := range supportedProtocols {
-				if s == client {
-					proto = client
-				}
-			}
+		// For a version the server does not know, the specification asks for its latest one:
+		// https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation
+		proto := supportedProtocols[len(supportedProtocols)-1]
+		if client := strOrEmpty(params["protocolVersion"]); slices.Contains(supportedProtocols, client) {
+			proto = client
 		}
 		return rpcResult(req.ID, obj{
 			{"protocolVersion", proto},

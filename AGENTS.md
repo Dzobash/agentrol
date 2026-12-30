@@ -218,5 +218,6 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
   - Extra non-live targets: `make check-docs`, `make check-tool`
   - CI checks: `make check` and `Betterleaks`. Both become required when `main` is protected.
 - **Live-setup / hardware targets (require live-setup lock in [Section 5](#5-set-up--delegation)):** none. The tests of the quota tool use made-up data. Running the tool itself reads the owner's real usage data, so never copy its output into a commit, issue, or PR.
+- **Containers:** this repository has no container runner, so `make container-run` does not exist. Ask the owner if a task needs a container.
 - **Off-limits reference paths (never read, edit, or stage unless named in chat):** `design/` *(if present)*
-- **Active temporary gates:** The owner accepted [the known gaps](docs/known-gaps.md). Keep the repository private until a new full review after the CI change merges says `APPROVE`.
+- **Active temporary gates:** The owner accepted [the known gaps](docs/known-gaps.md). Keep the repository private until a new full review after the CI change merges says `APPROVE`. [ADR 0018](docs/adr/0018-review-before-going-public.md) says whose approval counts.

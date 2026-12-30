@@ -8,8 +8,8 @@ package main
 //   - session window (5h): new task only if remaining > sessionMin (default 15%)
 //   - weekly window:       new task only if remaining > weeklyMin  (default 10%)
 //   - both must pass; a pool without a session window is gated on weekly only
-//   - a window that is missing counts as full (pool unused since its reset)
-//   - a window whose reset time has passed counts as full (it has started over)
+//   - a window that is missing counts as 100% remaining (pool unused since its reset)
+//   - a window whose reset time has passed counts as 100% remaining (it has started over)
 //   - Antigravity is gated per pool (Gemini vs Claude/GPT)
 //   - providers with no quota data at all are allowed but reported as unknown
 //   - a T3 Code usage-limit lockout blocks the whole provider
@@ -32,8 +32,7 @@ const (
 )
 
 // knownPools lists the quota pools a provider is known to have. A pool with no
-// windows at all is treated as unused (full) as long as the provider reported
-// some quota data.
+// windows at all has unknown quota, also when another pool of the provider has some.
 var knownPools = map[string][]string{
 	"antigravity": {"gemini", "claude-gpt"},
 }
@@ -249,7 +248,7 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 		for _, p := range knownPools[provider] {
 			if _, seen := byPool[p]; !seen {
 				poolOrder = append(poolOrder, p)
-				byPool[p] = nil // no windows: unused since reset -> full
+				byPool[p] = nil
 			}
 		}
 
@@ -258,6 +257,9 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 				Target: targetName(provider, pool), Provider: provider, Pool: pool, PoolLabel: poolLabels[pool],
 				CanStart: true, Quota: "known", BlockedBy: []string{}, Stale: snap.Stale,
 				Windows: []DispatchWindow{}, headroom: 100,
+			}
+			if len(byPool[pool]) == 0 {
+				t.Quota, t.headroom = "unknown", -1
 			}
 			t.DataAgeSeconds = dataAge(byPool[pool], now)
 			var blockResets []*string
@@ -297,7 +299,7 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 					blockResets = append(blockResets, w.ResetsAt)
 				}
 			}
-			// A nil session/weekly percentage means "no such window": counts as full.
+			// A nil session/weekly percentage means "no such window": counts as 100% remaining.
 			if t.readingEpoch == nil && t.DataAgeSeconds != nil && !neverReports[t.Provider] {
 				ep := now - float64(*t.DataAgeSeconds)
 				t.readingEpoch = &ep

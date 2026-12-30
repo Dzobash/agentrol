@@ -273,7 +273,7 @@ func TestStartCheckBooksOneRefreshAtATime(t *testing.T) {
 	for i := range cap(results) {
 		go func() {
 			// Each agent reads the clock before the others have finished, and not in order.
-			_, ok := bookRefresh("codex", func() float64 { return 1000 - float64(i)/10 })
+			_, ok, _ := bookRefresh("codex", func() float64 { return 1000 - float64(i)/10 })
 			results <- ok
 		}()
 	}
@@ -286,11 +286,76 @@ func TestStartCheckBooksOneRefreshAtATime(t *testing.T) {
 	if booked != 1 {
 		t.Errorf("%d refresh tasks were booked, want 1", booked)
 	}
-	if _, ok := bookRefresh("claude", func() float64 { return 1000 }); !ok {
+	if _, ok, _ := bookRefresh("claude", func() float64 { return 1000 }); !ok {
 		t.Error("another target has its own refresh")
 	}
-	if _, ok := bookRefresh("codex", func() float64 { return 1000 + refreshPauseSec }); !ok {
+	if _, ok, _ := bookRefresh("codex", func() float64 { return 1000 + refreshPauseSec }); !ok {
 		t.Error("after the pause a new refresh may start")
+	}
+}
+
+// A storage or lock failure is not a recent refresh: it must not say "0 minutes ago".
+func TestBookRefreshStorageFailureIsNotARecentRefresh(t *testing.T) {
+	startWorld(t, world(left{session: 80, week: 80, age: 61}))
+	// A directory where the lock file should be makes every booking fail.
+	if _, err := cacheFilePath(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(quotaDir(), "refreshes.json.lock"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	minutes, ok, err := bookRefresh("codex", func() float64 { return 1000 })
+	if err == nil || ok || minutes != 0 {
+		t.Errorf("storage failure: minutes=%d ok=%v err=%v, want 0, false, and an error", minutes, ok, err)
+	}
+	refresh := call("delegate_task", m{"task": refreshText, "target": m{"providerInstanceId": "codex"}})
+	refused, answer := ask(t, "claude", refresh)
+	if !refused || !strings.Contains(answer, "Cannot record the refresh task") {
+		t.Errorf("storage failure not reported clearly: %s", answer)
+	}
+	if strings.Contains(answer, "already got a refresh task 0 minutes ago") {
+		t.Errorf("storage failure looks like a recent refresh: %s", answer)
+	}
+}
+
+// An unreadable ledger is an error, not an empty one: booking must not overwrite saved bookings.
+func TestBookRefreshUnreadableLedgerIsAnError(t *testing.T) {
+	startWorld(t, world(left{session: 80, week: 80, age: 61}))
+	if _, err := cacheFilePath(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(quotaDir(), "refreshes.json")
+	// A ledger that cannot be read but can be written: treated as empty, the old code booked
+	// over the saved bookings and destroyed them.
+	saved := []byte(`{"claude":900}`)
+	if err := os.WriteFile(path, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != 0 {
+		// Root reads a 0o200 file anyway, so the permission check only runs as a normal user.
+		if err := os.Chmod(path, 0o200); err != nil {
+			t.Fatal(err)
+		}
+		minutes, ok, err := bookRefresh("codex", func() float64 { return 1000 })
+		if err == nil || ok || minutes != 0 {
+			t.Errorf("unreadable ledger: minutes=%d ok=%v err=%v, want 0, false, and an error", minutes, ok, err)
+		}
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if data, rerr := os.ReadFile(path); rerr != nil || !bytes.Equal(data, saved) {
+			t.Errorf("the saved bookings were changed: %q (%v)", data, rerr)
+		}
+	}
+	// A directory at that path is unreadable too and must give an error, not an empty ledger.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if minutes, ok, err := bookRefresh("codex", func() float64 { return 1000 }); err == nil || ok || minutes != 0 {
+		t.Errorf("ledger is a directory: minutes=%d ok=%v err=%v, want 0, false, and an error", minutes, ok, err)
 	}
 }
 

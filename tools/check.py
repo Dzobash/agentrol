@@ -27,11 +27,13 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE_USERS = {"you", "user", "runner", "root"}
+# Accounts that systems create by default. As ordinary words they say nothing about a person.
+DEFAULT_NAMES = SAFE_USERS | {"admin", "administrator", "build", "builder", "debian", "docker", "fedora", "linux", "ubuntu", "vagrant"}
 SAFE_HOME_USERS = SAFE_USERS | {"public", "default"}
 FWD = r"(?:\\/|/|%2[fF])"
 WIN_SEP = r"(?:\\/|\\\\|\\|/|%2[fF]|%5[cC])"
 HOME_PATH = re.compile(
-    rf"(?:{FWD}(?:home|Users){FWD}|(?i:(?:[A-Za-z]:|{FWD}mnt{FWD}[A-Za-z]){WIN_SEP}users{WIN_SEP}))([A-Za-z0-9._-]+)"
+    rf"(?:{FWD}(?:home|Users){FWD}|(?i:(?:[A-Za-z]:|{FWD}mnt{FWD}[A-Za-z]){WIN_SEP}users{WIN_SEP}))([\w.-]+)"
 )
 SAFE_EMAIL = re.compile(
     r"^(noreply@.+|git@(github\.com|gitlab\.com|codeberg\.org)|.+@(.+\.)?(example\.(com|org|net)|users\.noreply\.github\.com))$"
@@ -254,7 +256,7 @@ def check_private(text: str) -> list[str]:
         errors.append("key or token")
     # The names of this computer and its user, without storing them anywhere.
     for name, what in ((getpass.getuser(), "your user name"), (socket.gethostname(), "this computer's name")):
-        if len(name) > 3 and name not in SAFE_USERS and re.search(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])", text, re.I):
+        if len(name) > 3 and name.lower() not in DEFAULT_NAMES and re.search(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])", text, re.I):
             errors.append(what)
     if PERSONAL.found_in(text):
         errors.append("personal pattern found")
@@ -471,6 +473,12 @@ def check_routes(text: str, policy: dict) -> list[str]:
     def codes(cell):
         return re.findall(r"`([^`]+)`", cell)
 
+    def named(sentence, body, known=None):
+        """The routes or plans in a sentence that only some setups need. Ones removed from routes.json are ignored."""
+        found = re.search(sentence, body)
+        keep = policy["models"] if known is None else known
+        return [name for name in codes(found[1]) if name in keep] if found else []
+
     try:
         rules = text.split("### Choosing a plan\n", 1)[1].split("\n### ", 1)[0]
         one = [plan for plan, limit in policy["limits"].items() if limit == 1]
@@ -478,26 +486,25 @@ def check_routes(text: str, policy: dict) -> list[str]:
         two = [plan for plan, limit in policy["limits"].items() if limit == 2]
         if len(one) + len(two) + len(three) != len(policy["limits"]):
             return ["plan limits, pace or overflow differ from routing.md"]
-        limit_parts = []
-        if one:
-            limit_parts.append("one on " + " and ".join(f"`{plan}`" for plan in one))
-        if three:
-            limit_parts.append("three on " + " and ".join(f"`{plan}`" for plan in three))
-        if two:
-            limit_parts.append("and two on the other plans")
-        expected = [": " + ", ".join(limit_parts) + ";",
-                    f"of {policy['minPace']} or higher", f"is {policy['minPace']} or higher",
+        expected = [f"of {policy['minPace']} or higher", f"is {policy['minPace']} or higher",
                     f"plans below {policy['minPace']}", f"more than {policy['ownSession']}% of its 5-hour window",
                     f"above +{policy['ownPace']} or", f"more than {policy['ownLead']} points above the best other plan",
                     f"by {policy['startPenalty']} points, at most {policy['maxStartPenalty']}",
-                    f"within {policy['band']} points",
-                    "an overflow route (" + ", ".join(f"`{name}`" for name in policy["overflow"]) + ")"]
-        if (not all(phrase in rules.replace("−", "-") for phrase in expected)
+                    f"within {policy['band']} points"]
+        if two:
+            expected.append("two on the other plans")
+        if (sorted(named(r"one on ((?:`[^`]+`(?:, | and )?)+)", rules, policy["limits"])) != sorted(one)
+                or sorted(named(r"three on ((?:`[^`]+`(?:, | and )?)+)", rules, policy["limits"])) != sorted(three)
+                or not all(phrase in rules.replace("−", "-") for phrase in expected)
+                or named(r"an overflow route \(([^)]*)\)", rules) != policy["overflow"]
                 or isinstance(policy["startPenalty"], bool) or isinstance(policy["maxStartPenalty"], bool)
                 or policy["startPenalty"] <= 0 or policy["maxStartPenalty"] < policy["startPenalty"]):
             return ["plan limits, pace or overflow differ from routing.md"]
-        if " and ".join(f"`{name}`" for name in policy["noSecurity"]) + " also get no security hole" not in text:
+        if named(r"((?:`[^`]+`(?:, | and )?)+) also gets? no security hole", text) != policy["noSecurity"]:
             return ["routes without security work differ from routing.md"]
+        for plan, name in policy["refresh"].items():
+            if plan not in policy["limits"] or policy["models"].get(name, {}).get("plan") != plan:
+                return [f"the refresh entry of {plan} in routes.json names no route of that plan"]
         plans = {route: codes(plan)[0] for _, plan, routes in table("Plan") for route in codes(routes)}
         models = {codes(name)[0]: (codes(model)[0], maker, next(iter(codes(trailer)), ""), plans[codes(name)[0]])
                   for name, model, maker, trailer in table("Route")}
@@ -615,12 +622,17 @@ def check_commit(sha: str, checked_entries: set[tuple[str, str, str]]) -> list[s
         if len(fields) < 5 or not fields[0].startswith(":") or not name:
             continue
         mode, new_sha, status = fields[1], fields[3], fields[4]
-        if status == "D" or mode == "160000":
+        if status == "D":
             continue
         key = (name, mode, new_sha)
         if key in checked_entries:
             continue
         checked_entries.add(key)
+        if mode == "160000":
+            # A submodule reference has no blob in this repository: only its path can leak.
+            label = safe_label(name)
+            errors += [f"commit {sha[:10]} {label}: {e}" for e in check_private(name)]
+            continue
         pending.append(key)
     blobs = read_blobs([new_sha for _, _, new_sha in pending])
     for name, mode, new_sha in pending:

@@ -10,7 +10,9 @@ Read [AGENTS.md](AGENTS.md) and the [decisions](docs/adr/README.md) first.
    Then run `make install-betterleaks` once (Linux on x64). It downloads the pinned release,
    compares its checksum, and puts the program in `~/.local/bin`, which must be in your
    `PATH`. Without exactly this version, every push is blocked. Run it again when the
-   version in `tools/betterleaks.json` changes.
+   version in `tools/betterleaks.json` changes. On another system, download that version from its
+   [release page](https://github.com/betterleaks/betterleaks/releases), compare it with the
+   `checksums.txt` there, and put the program in your `PATH` yourself.
 2. Work on a branch, never on `main`. Before committing, set your
    [GitHub noreply address](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
    for this clone. Keep personal addresses out of commit messages and trailers too.
@@ -23,6 +25,8 @@ Read [AGENTS.md](AGENTS.md) and the [decisions](docs/adr/README.md) first.
    - the logo files;
    - the quota tool (`gofmt`, `go vet`, and its tests).
 4. Get a review of the exact commit before a push, as [AGENTS.md](AGENTS.md#7-review) describes.
+   Without an AI reviewer, push to your fork and leave that part of the pull request empty. The
+   maintainer gets the review.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/),
 for example `fix: keep the weekly limit when a reading is incomplete`.

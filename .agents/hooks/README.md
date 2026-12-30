@@ -1,6 +1,6 @@
 # Quota check
 
-`quota-start.sh` runs before an agent's tool call. It refuses every start without a JOB line, and every start that is not on the plan and model the quota tool chooses. The rules are in [routing: Starting a job](../routing.md#starting-a-job). The limits and the decision are in the quota tool `t3-quota-mcp`, which must be installed on the computer. If it is missing, or too old to know `--route`, every start is refused, and in Grok also every call that is wrapped in another one, even `STOP`.
+`quota-start.sh` runs before an agent's tool call. It refuses every start without a JOB line, and every start that is not on the plan and model the quota tool chooses. The rules are in [routing: Starting a job](../routing.md#starting-a-job). The limits and the decision are in the quota tool `t3-quota-mcp`, which must be installed on the computer. If it is missing, or too old to know `--route`, or it fails, the fallback refuses the start types it recognises by name, not every possible start tool, and in Grok also every call that is wrapped in another one, even `STOP`.
 
 | Agent tool | Settings file | What the owner does once | Seen in a live test |
 |---|---|---|---|

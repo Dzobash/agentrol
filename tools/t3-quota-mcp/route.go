@@ -61,12 +61,25 @@ func jobHelp() string {
 		". For example: JOB: review; risk=normal; authors=Anthropic"
 }
 
+// noRoute answers for a row that is empty because its owner has no plan for it.
+func noRoute(kind string) string {
+	next := "Ask the owner."
+	if (job{kind: kind}).council() {
+		next = "Leave out these council seats."
+	}
+	return "This setup has no route for " + kind + ". " + next
+}
+
+// knownMakers can be authors although this setup has no model of them.
+var knownMakers = []string{"Anthropic", "OpenAI", "Google", "Mistral", "Z.ai", "DeepSeek", "xAI"}
+
 func parseJob(text string) (job, error) {
 	line, _, _ := strings.Cut(text, "\n")
 	fields := strings.Split(strings.TrimSuffix(line, "\r"), ";")
 	kind, ok := strings.CutPrefix(fields[0], "JOB: ")
 	bad := errors.New(jobHelp())
-	if !ok || len(policy.Rows[kind].Routes) == 0 {
+	row, known := policy.Rows[kind]
+	if !ok || !known {
 		return job{}, bad
 	}
 	values := map[string]string{}
@@ -81,7 +94,12 @@ func parseJob(text string) (job, error) {
 	if !slices.Contains([]string{"low", "normal", "high", "critical", "security"}, j.risk) {
 		return job{}, bad
 	}
-	if j.council() != (j.seat != "") || j.council() && !slices.ContainsFunc(policy.Rows[kind].Routes, func(r string) bool {
+	// The row the risk selects decides: an empty review or lead row does not reject a
+	// high-risk job whose hard-review or hard-lead row is populated.
+	if len(policy.Rows[j.row()].Routes) == 0 {
+		return job{}, errors.New(noRoute(j.row()))
+	}
+	if j.council() != (j.seat != "") || j.council() && !slices.ContainsFunc(row.Routes, func(r string) bool {
 		return strings.HasPrefix(r, j.seat+"@")
 	}) {
 		return job{}, bad
@@ -90,32 +108,32 @@ func parseJob(text string) (job, error) {
 		(!j.review() || !commitID.MatchString(j.base) || !commitID.MatchString(j.head)) {
 		return job{}, bad
 	}
+	findMaker := func(raw string) string {
+		known := slices.Clone(knownMakers)
+		for _, m := range policy.Models {
+			known = append(known, m.Maker)
+		}
+		if i := slices.IndexFunc(known, func(maker string) bool { return strings.EqualFold(maker, strings.TrimSpace(raw)) }); i >= 0 {
+			return known[i]
+		}
+		return ""
+	}
 	if values["lead"] != "" {
 		if !j.review() {
 			return job{}, bad
 		}
-		for _, m := range policy.Models {
-			if strings.EqualFold(m.Maker, strings.TrimSpace(values["lead"])) {
-				j.lead = m.Maker
-				break
-			}
-		}
+		j.lead = findMaker(values["lead"])
 		if j.lead == "" {
 			return job{}, bad
 		}
 	}
 	if j.authored() && values["authors"] != "none" {
 		for _, author := range strings.Split(values["authors"], ",") {
-			before := len(j.authors)
-			for _, m := range policy.Models {
-				if strings.EqualFold(m.Maker, strings.TrimSpace(author)) {
-					j.authors = append(j.authors, m.Maker)
-					break
-				}
-			}
-			if len(j.authors) == before {
+			maker := findMaker(author)
+			if maker == "" {
 				return job{}, bad
 			}
+			j.authors = append(j.authors, maker)
 		}
 	}
 	return j, nil
@@ -180,15 +198,22 @@ func (j job) hard() bool { return j.risk == "high" || j.risk == "critical" || j.
 // strictReview reports whether this review refuses both the lead's maker and the same-maker exception (ADR 0017).
 func (j job) strictReview() bool { return j.hard() || j.kind == "hard-review" }
 
+// makerIn reports whether list holds maker, ignoring case: a customized catalog
+// capitalization (such as "openai" for "OpenAI") must not bypass an exclusion.
+func makerIn(list []string, maker string) bool {
+	return slices.ContainsFunc(list, func(m string) bool { return strings.EqualFold(m, maker) })
+}
+
 // fits says whether the job may use a route at all, whatever the quota.
 func (j job) fits(route string) bool {
 	name, _, _ := strings.Cut(route, "@")
-	return !(j.kind == "build" && j.hard()) &&
+	model, ok := policy.Models[name]
+	return ok && !(j.kind == "build" && j.hard()) &&
 		!(j.risk != "low" && slices.Contains(policy.LowRiskOnly[j.row()], route)) &&
 		!(j.council() && j.seat != name && name != "hosted-opus") &&
 		!(j.risk == "security" && slices.Contains(policy.NoSecurity, name)) &&
-		!(!j.council() && slices.Contains(j.authors, policy.Models[name].Maker)) &&
-		!(!j.council() && j.strictReview() && j.lead != "" && policy.Models[name].Maker == j.lead)
+		!(!j.council() && makerIn(j.authors, model.Maker)) &&
+		!(!j.council() && j.strictReview() && j.lead != "" && strings.EqualFold(model.Maker, j.lead))
 }
 
 func chooseRoute(j job, s routeState) choice {
@@ -212,6 +237,9 @@ func pickRoute(j job, s routeState) choice {
 		return choice{Reason: "Use hard-lead for a high-risk, critical or security build."}
 	}
 	routes := policy.Rows[kind].Routes
+	if len(routes) == 0 {
+		return choice{Reason: noRoute(kind)}
+	}
 	if kind == "council-core" && j.seat == "opus" && !j.hard() && s.quota["claude"].state != "ok" {
 		routes = []string{"opus@high", "hosted-opus@high"}
 	}
@@ -253,7 +281,7 @@ func pickRoute(j job, s routeState) choice {
 	}
 	// Low- and normal-risk reviews hold back the lead's maker while any other maker is healthy, only full, or stale (ADR 0017).
 	leadMaker := ""
-	if j.review() && !j.council() && !j.strictReview() && j.lead != "" && !slices.Contains(j.authors, j.lead) {
+	if j.review() && !j.council() && !j.strictReview() && j.lead != "" && !makerIn(j.authors, j.lead) {
 		leadMaker = j.lead
 	}
 	own := s.isOwn
@@ -265,7 +293,7 @@ func pickRoute(j job, s routeState) choice {
 		if !j.fits(r) {
 			continue
 		}
-		isLead := leadMaker != "" && model.Maker == leadMaker
+		isLead := leadMaker != "" && strings.EqualFold(model.Maker, leadMaker)
 		b := &main
 		if isLead {
 			b = &lead
@@ -275,8 +303,9 @@ func pickRoute(j job, s routeState) choice {
 		if q.target.WeeklyPace != nil {
 			pace = float64(*q.target.WeeklyPace)
 		}
+		overflowOnly := slices.Contains(policy.Overflow, name) && plan != s.override
 		if q.state != "ok" && q.state != "low" {
-			if slices.Contains(policy.Overflow, name) {
+			if overflowOnly {
 				b.skippedOverflow = append(b.skippedOverflow, plan)
 			} else if !slices.Contains(b.skipped, plan) {
 				b.skipped = append(b.skipped, plan)
@@ -314,7 +343,7 @@ func pickRoute(j job, s routeState) choice {
 		}
 		session := q.target.SessionPercent
 		c.roomy = session == nil || float64(*session) > policy.OwnSession
-		if slices.Contains(policy.Overflow, name) {
+		if overflowOnly {
 			b.overflow = append(b.overflow, c)
 		} else {
 			b.candidates = append(b.candidates, c)

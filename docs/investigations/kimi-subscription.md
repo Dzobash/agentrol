@@ -18,12 +18,13 @@ are [already in use](../../.agents/routing.md), and some questions are still ope
 1. **Terms:** subscriptions are ["for personal interactive use only"](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html),
    not for "non-interactive automation". Third-party coding tools are allowed. We found nothing
    that says if tasks started by another agent count as interactive. Only Moonshot can answer that.
-2. **Benefit:** the opinion council already has models from six makers, and two more for public
-   material. Kimi scores well below the models we use for main reviews.
+2. **Benefit:** the opinion council already has models from seven makers. Kimi scores well below the models we use for main reviews.
 3. **Privacy:** Kimi's [general privacy policy](https://platform.kimi.ai/docs/agreement/userprivacy)
    allows training on prompts and files, with an opt-out on request. It does not name Kimi Code
    subscriptions used through other tools, so we could not confirm what applies there. Until that
-   is clear, we would give Kimi only public material.
+   is clear, we would give Kimi only public material. The quota tool no longer has routes for public
+   work only ([ADR 0012](../adr/0012-more-routes-security-jobs-and-a-mistral-pace.md)), so nothing
+   would enforce that.
 4. **Security:** for two published flaws, we could not confirm if the current version is
    affected or fixed (see below).
 5. **Quota:** [`t3-quota-mcp`](../../tools/t3-quota-mcp/README.md) does not support Kimi or

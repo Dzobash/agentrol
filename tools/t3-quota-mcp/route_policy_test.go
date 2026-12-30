@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -121,6 +123,32 @@ func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
 	}
 }
 
+// An empty review or lead row does not reject a high-risk job whose hard row is
+// populated: the risk selects the row (hard-review, hard-lead).
+func TestRouteEmptyRowFallsBackToTheHardRow(t *testing.T) {
+	full := policy
+	defer func() { policy = full }()
+	rows := maps.Clone(policy.Rows)
+	rows["review"] = struct{ Routes []string }{}
+	rows["lead"] = struct{ Routes []string }{}
+	policy.Rows = rows
+	if _, err := parseJob("JOB: review; risk=high; authors=Anthropic"); err != nil {
+		t.Errorf("high-risk review refused because the review row is empty: %v", err)
+	}
+	if _, err := parseJob("JOB: lead; risk=high"); err != nil {
+		t.Errorf("high-risk lead refused because the lead row is empty: %v", err)
+	}
+	// A job whose own row is empty still names that row.
+	if _, err := parseJob("JOB: review; risk=normal; authors=Anthropic"); err == nil || !strings.Contains(err.Error(), "no route for review") {
+		t.Errorf("normal-risk review with an empty review row: %v", err)
+	}
+	// An empty council row still says so instead of rejecting the JOB line.
+	rows["council-core"] = struct{ Routes []string }{}
+	if _, err := parseJob("JOB: council-core; risk=normal; authors=none; seat=opus"); err == nil || !strings.Contains(err.Error(), "no route for council-core") {
+		t.Errorf("empty council row: %v", err)
+	}
+}
+
 func TestRouteDataOverflowAndMaker(t *testing.T) {
 	ok := targetState{state: "ok"}
 	s := routeState{own: "codex", quota: map[string]targetState{"claude": ok, "mistral-vibe": ok, "cursor": ok}}
@@ -176,12 +204,16 @@ func TestRouteBuildOnVibe(t *testing.T) {
 func TestRouteReviewEvidence(t *testing.T) {
 	for path, risk := range map[string]string{
 		"AGENTS.md": "high", ".agents/routing.md": "high", ".github/workflows/test.yml": "high",
+		"gemini.md": "high", "GEMINI.md": "high",
 		".grok/a": "high", ".cursor/b": "high", "permissions.go": "high", ".agents/hooks/quota-start.sh": "critical", "tools/check.py": "critical",
+		"tools/copy_shared.py": "critical", "tools/test_copy_shared.py": "low",
+		"tools/install_betterleaks.py": "critical", "tools/betterleaks.json": "critical",
 		"tools/t3-quota-mcp/main.go": "critical", "docs/file.md": "low",
 		".githooks/pre-commit": "critical", ".claude/settings.json": "critical", ".codex/hooks.json": "critical",
 		".agents/hooks.json": "critical", ".vibe/hooks.toml": "critical", ".cursor/hooks.json": "critical",
 		".grok/hooks/quota-start.json": "critical", "docs/webhook.md": "low", "quota.txt": "low",
 		"docs/privacy.md": "low", "scanner_test.go": "low",
+		".agents/skills/wizard/template.sh": "critical",
 	} {
 		j := job{kind: "review", risk: "low", authors: []string{"Google"}}
 		evidence := applyEvidence(&j, policy.Models["astra"].Trailer+"\n"+policy.Models["hosted-opus"].Trailer+"\n"+policy.Models["grok"].Trailer, path+"\x00")
@@ -194,6 +226,140 @@ func TestRouteReviewEvidence(t *testing.T) {
 	applyEvidence(&j, "", "hooks/a")
 	if source, err := reviewEvidence(&j); err != nil || source != "stated only" || j.risk != "security" {
 		t.Errorf("unknown commits: %s %v", source, err)
+	}
+}
+
+// A customized catalog could capitalize the trailer address; the match ignores case.
+// DeepSeek's address is the only one of its domain, so nothing else can match the line.
+func TestRouteReviewTrailerAddressCaseInsensitive(t *testing.T) {
+	full := policy
+	defer func() { policy = full }()
+	models := maps.Clone(policy.Models)
+	model := models["deepseek"]
+	model.Trailer = "DeepSeek V4.1 Flash <noreply@DeepSeek.com>"
+	models["deepseek"] = model
+	policy.Models = models
+	j := job{kind: "review", risk: "low", authors: []string{"Google"}}
+	source := applyEvidence(&j, "DeepSeek V4.1 Flash <noreply@deepseek.com>\n", "")
+	if source == "stated only" || !slices.Contains(j.authors, "DeepSeek") {
+		t.Errorf("mixed-case trailer address not matched: %+v %q", j, source)
+	}
+}
+
+func TestRouteReviewOfNothing(t *testing.T) {
+	t.Chdir(t.TempDir())
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=x", "GIT_AUTHOR_EMAIL=x@example.com", "GIT_COMMITTER_NAME=x", "GIT_COMMITTER_EMAIL=x@example.com"}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "one")
+	one := git("rev-parse", "HEAD")
+	git("commit", "-q", "--allow-empty", "-m", "two")
+	two := git("rev-parse", "HEAD")
+	if _, err := reviewEvidence(&job{kind: "review", base: one, head: two[:12]}); err != nil {
+		t.Error(err)
+	}
+	if _, err := reviewEvidence(&job{kind: "review", base: two, head: two[:12]}); err == nil || !strings.Contains(err.Error(), "same commit") {
+		t.Errorf("a review of nothing: %v", err)
+	}
+	// Identical strings are refused before git runs, even when git cannot resolve them.
+	if _, err := reviewEvidence(&job{kind: "review", base: "aaaaaaa", head: "aaaaaaa"}); err == nil || !strings.Contains(err.Error(), "same commit") {
+		t.Errorf("identical base and head strings: %v", err)
+	}
+}
+
+// Each owner edits routes.json, so this checks only what the program itself needs from it.
+func TestEmbeddedPolicyIsUsable(t *testing.T) {
+	var p routingPolicy
+	if err := json.Unmarshal(policyJSON, &p); err != nil || len(p.Models) == 0 || len(p.Rows) == 0 {
+		t.Fatal("routes.json is empty or damaged", err)
+	}
+	for kind, row := range p.Rows {
+		for _, r := range row.Routes {
+			name, effort, _ := strings.Cut(r, "@")
+			if model := p.Models[name]; !slices.Contains(model.Efforts, effort) || p.Limits[model.Plan] == 0 {
+				t.Errorf("%s: %s has no known model, effort or plan", kind, r)
+			}
+		}
+	}
+}
+
+// Somebody with only Claude and Codex, set up as the README says.
+func TestRouteWithTwoPlans(t *testing.T) {
+	full := policy
+	defer func() { policy = full }()
+	policy = readPolicy("testdata/two-plans/routes.json")
+	ok, low := targetState{state: "ok"}, targetState{state: "low"}
+	s := routeState{own: "claude", quota: map[string]targetState{"claude": ok, "codex": ok}}
+	for line, want := range map[string]string{
+		"JOB: lead; risk=normal":                                    "codex",
+		"JOB: build; risk=normal":                                   "claude",
+		"JOB: review; risk=high; authors=Anthropic":                 "codex",
+		"JOB: review; risk=normal; authors=OpenAI":                  "claude",
+		"JOB: council-core; risk=normal; authors=OpenAI; seat=opus": "claude",
+		"JOB: opinion; risk=low; seat=sol":                          "codex",
+	} {
+		j, err := parseJob(line)
+		if err != nil {
+			t.Fatal(line, err)
+		}
+		if c := chooseRoute(j, s); c.Plan != want || strings.Contains(c.Reason, "Skipped") {
+			t.Errorf("%s got %+v", line, c)
+		}
+	}
+	// A row without any route says so, instead of explaining the JOB line.
+	for line, next := range map[string]string{
+		"JOB: second; risk=critical; authors=Anthropic":        "Ask the owner",
+		"JOB: security-search; risk=security":                  "Ask the owner",
+		"JOB: explore; risk=normal":                            "Ask the owner",
+		"JOB: council-extra; risk=low; authors=none; seat=glm": "Leave out these council seats",
+	} {
+		if _, err := parseJob(line); err == nil || !strings.Contains(err.Error(), "This setup has no route for ") || !strings.Contains(err.Error(), next) {
+			t.Errorf("%s got %v", line, err)
+		}
+	}
+	routeWorld(t, map[string]left{"claude": plenty, "codex": plenty})
+	review := solJob("JOB: second; risk=critical; authors=Anthropic")
+	review["tool_input"].(m)["role"] = "review"
+	raw, _ := json.Marshal(review)
+	if d := checkRoutes("claude", raw); d.Allow || !strings.Contains(d.Reason, "This setup has no route for second") {
+		t.Errorf("the hook hides the reason: %+v", d)
+	}
+	// Another maker can have written the change, although this setup has no model of it.
+	for _, author := range []string{"Google", "mistral", "Z.ai", "DeepSeek", "xAI"} {
+		j, err := parseJob("JOB: review; risk=high; authors=Anthropic," + author)
+		if err != nil || len(j.authors) != 2 || !strings.EqualFold(j.authors[1], author) || chooseRoute(j, s).Plan != "codex" {
+			t.Errorf("author %s got %+v %v", author, j, err)
+		}
+	}
+	if _, err := parseJob("JOB: review; risk=high; authors=Gogle"); err == nil {
+		t.Error("accepted a maker that does not exist")
+	}
+	// Old data of a plan that this setup no longer has keeps no follow-up from the low-quota exception.
+	low5 := left{5, 50, 0}
+	routeWorld(t, map[string]left{"claude": low5, "codex": low5, gemini: plenty})
+	runs(t, doneRun)
+	raw, _ = json.Marshal(send("codex-thread", "FOLLOW-UP: fix the finding"))
+	if d := checkRoutes("claude", raw); !d.Allow {
+		t.Errorf("a removed plan refuses the follow-up: %+v", d)
+	}
+	policy.Rows["hard-lead"] = struct{ Routes []string }{}
+	if c := chooseRoute(job{kind: "lead", risk: "high"}, s); !strings.Contains(c.Reason, "no route for hard-lead") {
+		t.Errorf("row chosen by the risk: %+v", c)
+	}
+	// The stand-in for a low Opus seat is on a plan that this setup does not have.
+	s.quota["claude"] = low
+	c := chooseRoute(job{kind: "council-core", risk: "normal", seat: "opus"}, s)
+	if c.Plan != "" || !strings.Contains(c.Reason, "claude low") || strings.Contains(c.Reason, "Skipped") {
+		t.Errorf("missing stand-in: %+v", c)
 	}
 }
 
@@ -300,6 +466,24 @@ func TestRouteOverrideIsSingleUseAndExpires(t *testing.T) {
 	checkRoute(t, "vibe", launch(leadLine, "claudeAgent", "claude-haiku-5-5", "effort", "high"), true)
 	checkRoute(t, "vibe", job, false)
 	checkRoute(t, "vibe", job, true, "gpt-6.3-astra")
+}
+
+// The only Claude route of these jobs is an overflow route.
+func TestRouteOverrideFindsAnOverflowRoute(t *testing.T) {
+	ok, low := targetState{state: "ok"}, targetState{state: "low"}
+	for _, kind := range []string{"build", "bulk"} {
+		for _, c := range []struct {
+			override string
+			claude   targetState
+			want     string
+		}{{"claude", ok, "claude"}, {"", ok, "mistral-vibe"}, {"codex", ok, "mistral-vibe"}, {"claude", low, "mistral-vibe"}} {
+			s := routeState{own: "codex", override: c.override, quota: map[string]targetState{"claude": c.claude, "mistral-vibe": ok}}
+			got := chooseRoute(job{kind: kind, risk: "normal"}, s)
+			if got.Plan != c.want || got.UsedKey != (c.want == "claude") {
+				t.Errorf("%s with override %q got %+v", kind, c.override, got)
+			}
+		}
+	}
 }
 
 func TestRouteVersionsAndTimeout(t *testing.T) {
@@ -745,5 +929,40 @@ func TestRouteLeadMakerReviews(t *testing.T) {
 	}
 	if c := chooseRoute(jOld, s); c.Plan != "claude" || c.newThread {
 		t.Errorf("brief without lead= should rank normally: %+v", c)
+	}
+}
+
+// A customized catalog capitalization must not bypass the author or lead exclusion.
+func TestRouteMakerCaseInsensitive(t *testing.T) {
+	full := policy
+	defer func() { policy = full }()
+	models := maps.Clone(policy.Models)
+	sol := models["sol"]
+	sol.Maker = "openai" // as a customized routes.json could spell it
+	models["sol"] = sol
+	policy.Models = models
+
+	pace := func(p pyFloat) targetState {
+		return targetState{state: "ok", target: DispatchTarget{WeeklyPace: &p}}
+	}
+	s := routeState{own: "mistral-vibe", quota: map[string]targetState{
+		"codex": pace(50), "claude": pace(10), gemini: pace(5),
+	}}
+	// The author's maker is excluded although the catalog spells it in lower case:
+	// sol (codex, best pace) must not win over sonnet (claude).
+	j, err := parseJob("JOB: review; risk=normal; authors=OpenAI")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := chooseRoute(j, s); c.Plan != "claude" {
+		t.Errorf("author exclusion bypassed by catalog capitalization: %+v", c)
+	}
+	// The lead's maker is held back although the catalog spells it in lower case.
+	j, err = parseJob("JOB: review; risk=normal; authors=Mistral; lead=OpenAI")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := chooseRoute(j, s); c.Plan != "claude" || c.newThread {
+		t.Errorf("lead exclusion bypassed by catalog capitalization: %+v", c)
 	}
 }

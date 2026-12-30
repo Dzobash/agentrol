@@ -497,6 +497,9 @@ func TestRouteToolRules(t *testing.T) {
 	checkRoute(t, "claude", page, false)
 	routeWorld(t, map[string]left{"claude": {10, 70, 0}})
 	checkRoute(t, "claude", page, true, "Too little quota")
+	// ADR 0021: the native page reader also needs a slot alongside its caller.
+	routeWorld(t, map[string]left{"claude": {40, 70, 0}})
+	checkRoute(t, "claude", page, true, "1 slot", "40%", "resets")
 	// Unknown Antigravity pool treats both pools as own plan: 4 points is above band 3 but not above ownLead 5, so codex wins.
 	routeWorld(t, map[string]left{"codex": {60, 43, 0}, gemini: {60, 47, 0}})
 	checkRoute(t, "antigravity", leadJob(leadLine), false)
@@ -1084,6 +1087,15 @@ func TestRouteLogRecordsEffortAndLoadsOldLines(t *testing.T) {
 		aRefresh.events[0].Kind != "refresh" || aRefresh.events[0].Model != "gpt-6.1-terra" || aRefresh.events[0].Effort != "medium" {
 		t.Fatalf("refresh effort not logged: %+v (%v)", aRefresh.events, err)
 	}
+}
+
+// ADR 0017, ADR 0021: only the waiting coordinator is exempt from the low-session cap.
+func TestLowSessionWaitingCoordinator(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": {40, 80, 0}})
+	runs(t, `INSERT INTO orchestration_v2_projection_threads VALUES ('coord','codex','codex','{"createdBy":"user","lineage":{"parentThreadId":null}}')`)
+	t.Setenv("T3CODE_THREAD_ID", "coord")
+	checkRoute(t, "codex", leadJob(leadLine), false)
+	checkRoute(t, "codex", leadJob(leadLine), true, "1 slot", "40%", "resets")
 }
 
 // ADR 0017: a waiting coordinator takes no slot on its own plan, while a lead or unclear caller still counts.

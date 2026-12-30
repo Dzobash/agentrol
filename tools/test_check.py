@@ -115,6 +115,7 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(check.check_routes(text, policy), [])
         for old, new in [(word, "changed") for word in ("one on `antigravity:claude-gpt`", "three on `mistral-vibe` and `cursor`", "two on the other plans", "−15", "+20", "50%", "more than 5 points", "by 2 points, at most 6", "within 3 points", "(`haiku`)")] + [
                          ("`claude-opus-5-6`", "`other`"), ("| Anthropic |", "| Google |"), ("Claude Opus 5.6", "Claude"),
+                         ("40% or less", "less than 40%"), ("including reviews", "excluding reviews"),
                          ("Grok 4.7 <noreply@x.ai>", "Grok"),
                          ("| `lead` |", "| `hard-lead` |"), ("| `opinion` |", "| `other` |"), ("`m5-flash` and `m5-nano` also", "`m5-nano` also"),
                          ("(`haiku`)", "(`haiku`, `sonnet`)"), ("`m5-flash` and `m5-nano` also", "`m5-flash`, `m5-nano` and `glm` also"),
@@ -132,7 +133,8 @@ class RouteTest(unittest.TestCase):
             bad["limits"][plan] = limit
             with self.subTest(plan=plan, limit=limit):
                 self.refused(text, bad)
-        for field, value in (("startPenalty", 3), ("maxStartPenalty", 8), ("lowRiskOnly", {"lead": ["m5-flash@max"]})):
+        for field, value in (("lowSession", 39), ("lowSession", "40"), ("startPenalty", 3),
+                             ("maxStartPenalty", 8), ("lowRiskOnly", {"lead": ["m5-flash@max"]})):
             bad = json.loads(json.dumps(policy))
             bad[field] = value
             with self.subTest(field=field, value=value):

@@ -3,6 +3,7 @@
   "ownPace": 20,
   "ownLead": 5,
   "ownSession": 50,
+  "lowSession": 40,
   "band": 3,
   "startPenalty": 2,
   "maxStartPenalty": 6,

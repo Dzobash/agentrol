@@ -156,7 +156,7 @@ JOB: review; risk=high; authors=Anthropic,Google; lead=Anthropic; base=abcdef1; 
 JOB: opinion; risk=low; seat=glm
 ```
 
-See [kinds and seats](routes.json). A kind without a route in your setup is refused with that reason. Councils need a seat. Reviews need `authors`, or `authors=none` if only a person
+See [kinds and seats](routes.json). `review` at `high`, `critical`, or `security` risk uses `hard-review`; `lead` uses `hard-lead` for `critical` or `security` risk and stays on `lead` for `high` risk (request `JOB: hard-lead` explicitly when a premium lead is needed; [ADR 0020](../../docs/adr/0020-tighter-high-risk-definition.md)). A kind without a route in your setup is refused with that reason. Councils need a seat. Reviews need `authors`, or `authors=none` if only a person
 wrote the change, and accept optional `lead=<maker>` ([ADR 0017](../../docs/adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)):
 for low or normal risk, the lead's maker (when not in `authors`) is offered only in a new thread when every other maker's
 plan is too low or below −15 pace (never when merely full); for high, critical, or security risk, neither the lead's maker

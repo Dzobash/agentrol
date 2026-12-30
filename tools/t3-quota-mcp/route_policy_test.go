@@ -51,7 +51,11 @@ func TestRouteGroupsAndBoundaryTies(t *testing.T) {
 			"codex": plan(tc.own, tc.session), "claude": plan(tc.other, 80), gemini: plan(tc.third, 80),
 		}}
 		c := chooseRoute(job{kind: "lead"}, s)
-		if c.Plan != tc.want || len(c.Routes) != 1 {
+		wantRoutes := 1
+		if tc.want == "codex" {
+			wantRoutes = 2 // astra@medium and sol@high (ADR 0020)
+		}
+		if c.Plan != tc.want || len(c.Routes) != wantRoutes {
 			t.Errorf("%+v got %+v", tc, c)
 		}
 	}
@@ -104,7 +108,7 @@ func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
 	}
 	wantRows := map[string][]string{
 		"coordinator":     {"opus@medium", "neon@medium"},
-		"lead":            {"astra@medium", "sonnet@high", "helium@xhigh", "m5-flash@max"},
+		"lead":            {"astra@medium", "sol@high", "sonnet@high", "helium@xhigh", "m5-flash@max"},
 		"hard-lead":       {"opus@medium", "astra@medium", "neon@high"},
 		"build":           {"m5-flash@max", "glm@high", "deepseek@high", "grok@medium", "helium@medium", "haiku@high"},
 		"explore":         {"m5-flash@high", "deepseek@high", "grok@medium", "helium@medium"},
@@ -144,8 +148,8 @@ func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
 	}
 }
 
-// An empty review or lead row does not reject a high-risk job whose hard row is
-// populated: the risk selects the row (hard-review, hard-lead).
+// An empty review or lead row does not reject a high-risk review or a critical/security
+// lead whose hard row is populated: the risk selects the row (hard-review, hard-lead; ADR 0020).
 func TestRouteEmptyRowFallsBackToTheHardRow(t *testing.T) {
 	full := policy
 	defer func() { policy = full }()
@@ -156,8 +160,14 @@ func TestRouteEmptyRowFallsBackToTheHardRow(t *testing.T) {
 	if _, err := parseJob("JOB: review; risk=high; authors=Anthropic"); err != nil {
 		t.Errorf("high-risk review refused because the review row is empty: %v", err)
 	}
-	if _, err := parseJob("JOB: lead; risk=high"); err != nil {
-		t.Errorf("high-risk lead refused because the lead row is empty: %v", err)
+	for _, risk := range []string{"critical", "security"} {
+		if _, err := parseJob("JOB: lead; risk=" + risk); err != nil {
+			t.Errorf("%s lead refused because the lead row is empty: %v", risk, err)
+		}
+	}
+	// A high-risk lead uses the lead row, so an empty lead row reports no route for lead.
+	if _, err := parseJob("JOB: lead; risk=high"); err == nil || !strings.Contains(err.Error(), "no route for lead") {
+		t.Errorf("high-risk lead with an empty lead row: %v", err)
 	}
 	// A job whose own row is empty still names that row.
 	if _, err := parseJob("JOB: review; risk=normal; authors=Anthropic"); err == nil || !strings.Contains(err.Error(), "no route for review") {
@@ -373,8 +383,11 @@ func TestRouteWithTwoPlans(t *testing.T) {
 		t.Errorf("a removed plan refuses the follow-up: %+v", d)
 	}
 	policy.Rows["hard-lead"] = struct{ Routes []string }{}
-	if c := chooseRoute(job{kind: "lead", risk: "high"}, s); !strings.Contains(c.Reason, "no route for hard-lead") {
-		t.Errorf("row chosen by the risk: %+v", c)
+	if c := chooseRoute(job{kind: "lead", risk: "high"}, s); c.Plan != "codex" {
+		t.Errorf("high-risk lead should stay on lead row when hard-lead is empty: %+v", c)
+	}
+	if c := chooseRoute(job{kind: "lead", risk: "critical"}, s); !strings.Contains(c.Reason, "no route for hard-lead") {
+		t.Errorf("critical lead should select hard-lead: %+v", c)
 	}
 	// The stand-in for a low Opus seat is on a plan that this setup does not have.
 	s.quota["claude"] = low

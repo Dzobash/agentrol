@@ -13,6 +13,41 @@ import (
 	"time"
 )
 
+// ADR 0021: a full plan is still independent, even when its one slot is a review.
+func TestLowSessionReviewSlots(t *testing.T) {
+	session := pyFloat(40)
+	reset := "2030-01-01T10:00:00Z"
+	q := targetState{state: "ok", target: DispatchTarget{SessionPercent: &session, Windows: []DispatchWindow{
+		{Kind: "weekly", ResetsAt: new(string)},
+		{Kind: "session", RemainingPercent: 40, ResetsAt: &reset},
+	}}}
+	s := routeState{own: "codex", running: map[string]int{"codex": 1}, quota: map[string]targetState{
+		"codex": q, "claude": q, gemini: {state: "low"},
+	}}
+	j, err := parseJob("JOB: review; risk=normal; authors=OpenAI; lead=OpenAI")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := chooseRoute(j, s); c.Plan != "claude" {
+		t.Fatalf("lead needs an independent reviewer: %+v", c)
+	}
+	s.running["claude"] = 1
+	if c := chooseRoute(j, s); c.Plan != "" || !strings.Contains(c.Reason, "1 slot") ||
+		!strings.Contains(c.Reason, "40%") || !strings.Contains(c.Reason, reset) {
+		t.Fatalf("second review should wait: %+v", c)
+	}
+	session = 40.1
+	if c := chooseRoute(j, s); c.Plan != "claude" {
+		t.Errorf("above cap threshold: %+v", c)
+	}
+	for _, plan := range []string{"cursor", "mistral-vibe"} {
+		s.running[plan] = 2
+		if s.full(plan) {
+			t.Errorf("%s lost its third slot without a session reading", plan)
+		}
+	}
+}
+
 func TestRouteGroupsAndBoundaryTies(t *testing.T) {
 	plan := func(pace, session pyFloat) targetState {
 		q := targetState{state: "ok", target: DispatchTarget{WeeklyPace: &pace}}

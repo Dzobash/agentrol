@@ -149,6 +149,11 @@ know the calling thread (so it counts the caller's own slot on the safe side; a 
 slot on its own plan at the actual start check). The hook checks again, including available commits in the current
 repository and the calling thread (`T3CODE_THREAD_ID`).
 
+With 40% or less of its 5-hour window left, a plan allows one agent at a time, including reviews.
+A waiting coordinator still takes no slot on its own plan. Running jobs continue. The quota gate
+(15% session, 10% weekly), weekly pace and plans without a known session percentage are unchanged.
+A refusal explains the limit and gives the session reset time when known.
+
 ```text
 JOB: <kind>; risk=<low|normal|high|critical|security>
 JOB: lead; risk=normal

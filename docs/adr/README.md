@@ -24,3 +24,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0016](0016-use-every-plan-evenly.md) | Use every plan evenly | Accepted |
 | [0017](0017-trials-waiting-coordinator-and-lead-maker-reviews.md) | Waiting coordinator slot, start penalty, low-risk trials, and lead-maker reviews | Accepted |
 | [0018](0018-review-before-going-public.md) | Who approves the review before going public, and how long a low reading counts | Accepted |
+| [0021](0021-low-session-one-slot-cap.md) | One slot when a 5-hour session runs low | Accepted |

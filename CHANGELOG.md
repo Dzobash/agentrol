@@ -97,6 +97,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - Copies of the shared files now carry agentrol's own MIT notice.
 - A template for pull requests.
 
+- With 40% or less of its 5-hour window left, a plan allows one agent at a time, including reviews.
+  Running jobs continue. Refusals explain the limit and show the session reset when known
+  ([ADR 0021](docs/adr/0021-low-session-one-slot-cap.md)).
 - The route check is switched on: every start needs a JOB line, and the quota tool chooses plan and model. Leads start
   their own reviewers, and nobody reserves plans or writes a `Start:` line. Install the quota tool again before you use
   this version ([ADR 0013](docs/adr/0013-route-check-switched-on.md)).

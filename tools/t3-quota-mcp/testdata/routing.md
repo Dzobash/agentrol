@@ -55,7 +55,7 @@ The tests use this file and `routes.json` next to it, never the real ones. So ch
 This explains what the tool does. **It first removes** every route in the row that:
 
 1. is on a plan that the quota gate blocks, or whose data is missing or older than 60 minutes;
-2. is on a plan that has no free slot, counting the caller (unless the caller is a waiting coordinator, a main thread started by the owner with no parent thread): one on `antigravity:claude-gpt`, three on `mistral-vibe` and `cursor`, and two on the other plans;
+2. is on a plan that has no free slot, counting the caller (unless the caller is a waiting coordinator, a main thread started by the owner with no parent thread): one on `antigravity:claude-gpt`, three on `mistral-vibe` and `cursor`, and two on the other plans. With 40% or less of its 5-hour window left, a plan has at most one slot, including reviews. Plans without a known session percentage keep their usual limits;
 3. for reviews: comes from a maker that wrote any part of the change, or for a security check: did the search; for high-risk, critical, or security reviews, also the maker in `lead=`;
 4. may not see security holes, if `risk=security`, or is a low-risk trial route when `risk` is not `low`;
 5. is an overflow route (`haiku`), unless nothing else in the row is left.

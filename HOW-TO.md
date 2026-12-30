@@ -16,7 +16,7 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
 ## Start a working session
 
-1. **Pick the plan for the coordinator.** Only Claude, Codex, and Google can do this job. Ask any open thread:
+1. **Pick the plan for the coordinator.** Only Claude and Google can do this job. Ask any open thread:
 
    > Ask the quota tool with `choose_route` for `JOB: coordinator; risk=normal`. Which plan does it choose?
 
@@ -25,10 +25,9 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
    | Plan | Coordinator model | Effort |
    |---|---|---|
    | Claude | Claude Opus 5.6 | `medium` |
-   | Codex | GPT-6.2 Sol | `high` |
    | Google (Antigravity) | Gemini 4 Neon | `medium` |
 
-   Mistral and Grok do the smaller jobs. They cannot be coordinators.
+   Codex, Mistral, and Grok do other jobs. They cannot be coordinators.
 
 3. **Say what you want.** You don't need to name models. The quota tool picks plan and model at every start, and [routing](.agents/routing.md#choosing-a-plan) explains how.
 

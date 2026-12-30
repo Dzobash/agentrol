@@ -32,17 +32,17 @@ The tests use this file and `routes.json` next to it, never the real ones. So ch
 
 | Kind | Task | Routes |
 |---|---|---|
-| `coordinator` | Coordinator (main thread) | `opus@medium`, `sol@high`, `neon@medium` |
+| `coordinator` | Coordinator (main thread) | `opus@medium`, `neon@medium` |
 | `lead` | Task lead for standard work | `astra@medium` (provisional), `sonnet@high`, `helium@xhigh`, `m5-flash@max` (low-risk trial) |
 | `hard-lead` | Task lead for architecture, hard debugging, concurrency, or risky refactors | `opus@medium`, `astra@medium`, `neon@high` |
 | `build` | Builder: bounded code, small fixes, scripts, or tests | `m5-flash@max`, `glm@high`, `deepseek@high`, `grok@medium` (low-risk trial), `helium@medium`, `haiku@high` |
 | `explore` | Codebase exploration or focused investigation | `m5-flash@high`, `deepseek@high`, `grok@medium`, `helium@medium` |
 | `docs` | Technical writing, docs, README | `m5-flash@high`, `large4@medium`, `terra@medium`, `sonnet@medium` |
-| `research` | Web or documentation research, long reports | `helium@xhigh`, `m5-flash@high` and `deepseek@high` (bounded topics), `grok@medium`, `sonnet@medium`, `sol@high` |
+| `research` | Web or documentation research, long reports | `m5-flash@high` (bounded topics), `helium@xhigh`, `deepseek@high` (bounded topics), `grok@medium`, `sonnet@medium`, `sol@high` |
 | `news` | Current news or X/social information | `grok@medium`, `sol@high` with web search |
 | `bulk` | Bulk extraction, classification, simple text edits | `m5-nano@low`, `glm-flash@low`, `haiku@medium` |
-| `visual` | Screenshots, UI, diagrams, visual checks | `terra@high`, `opus@medium`, `glm-flash@high` for documents and charts |
-| `browser` | Browser or computer use | `terra@high`, `opus@medium` |
+| `visual` | Screenshots, UI, diagrams, visual checks | `terra@high`, `opus@low`, `glm-flash@high` for documents and charts |
+| `browser` | Browser or computer use | `terra@high`, `opus@low` |
 | `translate` | Non-English text or translation | `large4@high`, `sol@high`, `sonnet@medium` |
 | `review` | Low-risk or normal main review | `sol@high`, `helium@xhigh`, `sonnet@high` |
 | `hard-review` | High-risk, critical, or security main review | `astra@high`, `neon@high`, `opus@high` |
@@ -77,7 +77,7 @@ This explains what the tool does. **It first removes** every route in the row th
 |---|---|---|
 | `council-core` | Review (`council`), core seats | `opus@high`, `astra@high`, `neon@high` |
 | `council-extra` | Review (`council`), extra seats | `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
-| `opinion` | Opinion (`council-opinion`) | `opus@medium`, `sol@high`, `neon@medium`, `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
+| `opinion` | Opinion (`council-opinion`) | `opus@low`, `sol@high`, `neon@medium`, `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
 
 ## Data
 

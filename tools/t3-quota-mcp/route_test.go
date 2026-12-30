@@ -1237,8 +1237,9 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 	checkRoute(t, "codex", m{"tool_name": "followup_task", "tool_input": m{"message": "Start a new task"}}, true, "already settled")
 	checkRoute(t, "codex", m{"tool_name": "followup_task", "tool_input": m{"message": "FOLLOW-UP: fix finding"}}, false)
 	checkRoute(t, "claude", launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium"), true, "already settled")
-	// STOP and FOLLOW-UP on an existing thread still work.
+	// STOP alone works, but STOP with outputSchema:{} is refused in route mode.
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP"}), false)
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP", "outputSchema": m{}}), true, "already settled")
 	// A running target refuses ordinary auto/omitted sends and schema-bearing steer sends from a settled caller, and requires explicit steer without outputSchema.
 	runs(t, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,status) VALUES ('codex-thread',unixepoch()-5,'codex','running')`)
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Check status"}), true, "already settled")
@@ -1323,6 +1324,9 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 	}
 	if out := runPlainHook(t, call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP"})); strings.Contains(out, `"deny"`) {
 		t.Errorf("plain start-check blocked STOP from settled thread: %s", out)
+	}
+	if out := runPlainHook(t, call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP", "outputSchema": m{}})); !strings.Contains(out, `"deny"`) || !strings.Contains(out, "already settled") {
+		t.Errorf("plain start-check allowed STOP with outputSchema:{} from settled thread: %s", out)
 	}
 	if out := runPlainHook(t, call("t3_thread_send", m{"threadId": "codex-thread", "message": "FOLLOW-UP: fix finding"})); strings.Contains(out, `"deny"`) {
 		t.Errorf("plain start-check blocked FOLLOW-UP from settled thread: %s", out)

@@ -349,7 +349,7 @@ func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart 
 		}
 		return s
 	}
-	extra := func(args map[string]any) bool { return truthy(args["attachments"]) || truthy(args["outputSchema"]) }
+	extra := func(args map[string]any) bool { return truthy(args["attachments"]) || hasArg(args, "outputSchema") }
 	toThread := func(text string) workStart {
 		id := strOrEmpty(a["threadId"])
 		if id == "" && a["threadId"] != nil {

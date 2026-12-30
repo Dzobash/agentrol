@@ -267,6 +267,52 @@ func TestRouteBuildOnVibe(t *testing.T) {
 	}
 }
 
+func TestRouteReviewDocumentation(t *testing.T) {
+	const tool = "tools/t3-quota-mcp/"
+	for paths, want := range map[string]string{
+		tool + "README.md":                         "normal",
+		tool + "docs/usage.txt":                    "normal",
+		tool + "AGENTS.md":                         "high",
+		tool + "route.go":                          "critical",
+		tool + "routes.json":                       "critical",
+		tool + "go.mod":                            "critical",
+		tool + "go.sum":                            "critical",
+		tool + "Makefile":                          "critical",
+		tool + "start.sh":                          "critical",
+		tool + "unknown":                           "critical",
+		tool + "testdata/routing.md":               "critical",
+		tool + "testdata/two-plans/input.txt":      "critical",
+		tool + "README.md\x00" + tool + "route.go": "critical",
+		"AGENTS.md":                                "high",
+		".agents/routing.md":                       "high",
+		".agents/publishing.md":                    "high",
+		".agents/dependencies.md":                  "high",
+		".agents/skills/council/SKILL.md":          "high",
+		".agents/hooks/README.md":                  "normal",
+		".githooks/README.md":                      "normal",
+		".agents/hooks/quota-start.sh":             "critical",
+		".githooks/pre-push":                       "critical",
+		".githooks/unknown.txt":                    "critical",
+		".claude/settings.json":                    "critical",
+		".github/README.md":                        "normal",
+		".github/pull_request_template.md":         "high",
+		".github/workflows/ci.yml":                 "high",
+	} {
+		j := job{kind: "review", risk: "normal"}
+		applyEvidence(&j, "", paths+"\x00")
+		if j.risk != want {
+			t.Errorf("%q got %s, want %s", paths, j.risk, want)
+		}
+	}
+
+	j := job{kind: "council-core", seat: "opus", risk: "normal", authors: []string{"OpenAI"}}
+	applyEvidence(&j, "", tool+"README.md\x00")
+	s := routeState{own: "codex", quota: map[string]targetState{"claude": {state: "low"}, hosted: {state: "ok"}}}
+	if c := chooseRoute(j, s); c.Plan != hosted {
+		t.Errorf("expected hosted Opus for a normal documentation review, got %+v", c)
+	}
+}
+
 func TestRouteReviewEvidence(t *testing.T) {
 	for path, risk := range map[string]string{
 		"AGENTS.md": "high", ".agents/routing.md": "high", ".github/workflows/test.yml": "high",

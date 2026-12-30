@@ -66,6 +66,13 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- Tightened the `high` risk definition in `AGENTS.md` Section 7 (serious damage that is hard to
+  notice or hard to undo, concrete high vs. normal examples, quick test, doubt defaults to `normal`,
+  no whole-task escalation, and plans name the concrete damage for `high` or above), clarified
+  handing safe parts of `hard-lead` tasks to `build` or `docs` jobs in `.agents/routing.md`
+  Section 4, and recorded three open architectural choices in
+  [Proposed ADR 0020](docs/adr/0020-tighter-high-risk-definition.md).
+
 - The `council` skill now follows the rule for the lead's maker too: it passes `lead=<maker>`, and for high-risk,
   critical, and security changes the approval of that maker does not count as the independent one
   ([ADR 0017](docs/adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)).

@@ -86,8 +86,8 @@ Owner
 
 - **Coordinator:** keeps the overview and stays small. It does not build large changes, read long logs, or manage review rounds. It gives research, on the web or through many files, to a sub-agent and gets back a short answer with sources. For a routine change that is quicker to make than to brief, it may act as the task lead itself, on a branch and with the same review; a coordinator that builds something itself starts nothing else on its own plan meanwhile.
   - When a [command](skills/README.md#commands) clearly fits, it may end its answer with one line, such as "This would be a good moment for `council`." It does so once for the same work, and never starts the command itself.
-- **Task lead:** owns one task and one branch until a review says `APPROVE`. For bounded low- or normal-risk parts that a test can check (such as tests, scripts, or small fixes), it hands them to a `build` job by default unless doing it directly is quicker; it builds the rest itself. It [starts its own builder and reviewer](#starting-a-job).
-- **Builder:** writes one bounded part, such as tests, scripts, or a small fix, in the lead's worktree. The lead edits nothing while the builder runs, then checks the result and commits it with the builder's trailer. That check is not the review, and the builder's maker counts as an author. One builder at a time.
+- **Task lead:** owns one task and one branch until a review says `APPROVE`. It hands bounded low- or normal-risk parts (tests, scripts, docs, or bounded edits) to `build` or `docs` jobs with each part's own true risk by default unless doing it directly is quicker; it builds the rest itself. This applies to `hard-lead` tasks too: the premium lead handles the risky part, hands safe parts (tests, docs, bounded edits) to `build` or `docs` jobs in its worktree with their own true risk (`low` or `normal`), and the review of that branch keeps the higher risk. Exception: work on an unfixed security hole stays `risk=security` throughout (never handed to `build` at a lower risk or sent to `m5-flash`/`m5-nano` under [Section 6](#6-hard-rules)). It [starts its own builder and reviewer](#starting-a-job).
+- **Builder (`build` or `docs`):** writes one bounded part, such as tests, scripts, docs, or a small edit, in the lead's worktree. The lead edits nothing while it runs, then checks the result and commits it with the child's trailer. That check is not the review, and the child's maker counts as an author. One writer at a time.
 - **Reviewer and helper:** read-only, one job each.
 - **Depth limit:** builders and helpers never start agents. A reviewer may start read-only helpers for its own review, each with its own JOB line, and works without one that is refused. It checks their results itself and gives one verdict. [Section 6](#6-hard-rules) applies to them too.
 
@@ -105,7 +105,7 @@ Every change has a lead and a review. Read-only work needs only a helper.
    JOB: council-core; risk=normal; authors=OpenAI; seat=astra
    ```
 
-   - `risk` is `low`, `normal`, `high`, `critical`, or `security`. **Work on a security hole always carries `risk=security`,** whatever the kind. A build of high risk or above is a `hard-lead` job.
+   - `risk` is `low`, `normal`, `high`, `critical`, or `security` (defined in [`AGENTS.md` Section 7](../AGENTS.md#7-review)). **Work on a security hole always carries `risk=security`,** whatever the kind. A build of high risk or above is a `hard-lead` job; for mixed tasks, either split the risky part onto its own small `hard-lead` branch and give independent safe work separate normal `lead` branches (each reviewed at its own risk), or have the `hard-lead` hand safe parts on its branch to `build` or `docs` jobs (one writer at a time) while the review of that branch keeps the higher risk.
    - `authors` names the makers of all models that wrote part of the change, or `none` if only a person did. For `security-verify` it names the makers that searched. Add `lead=<maker>` for every review of a change that had a task lead. Give `base` and `head` for every review of a commit: from them the tool adds missing makers and raises the risk itself.
    - State what is true, and never change it to get another route.
 2. **Get the route.** Call `choose_route` with this line and your own quota target as `caller`. Or start with any route from the row: if it is the wrong one, the refusal names the right one.
@@ -240,7 +240,7 @@ A lead whose own plan is too low still finishes its task. If its builder or revi
 ### Launching
 
 1. **Plan and get approval** as `AGENTS.md` requires. The plan lists:
-   - each job with its kind, risk, and isolation: the lead, its `build` job by default for normal work (so the lead can hand off bounded testable parts), and its reviews. Add the route that `choose_route` names now, as a preview. The OK covers whichever route the tool names at the start;
+   - each job with its kind, risk (naming the concrete damage for `high` or above), and isolation: the lead, any `build` or `docs` jobs by default for bounded safe parts (including on high-risk tasks), and its reviews. Add the route that `choose_route` names now, as a preview. The OK covers whichever route the tool names at the start;
    - what must wait for what, and which plans are blocked until when.
 2. **Launch everything that is ready together, name the plan of each start in your normal answer, and end the turn.** The tool keeps the log. T3 wakes the coordinator when a child finishes. Do not poll.
 3. **Keep wake-ups short:** record the result, launch what it unblocks, and end the turn. Tell the owner when a task is done or needs a decision.

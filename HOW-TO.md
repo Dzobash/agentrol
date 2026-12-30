@@ -181,15 +181,39 @@ The coordinator sets these. You only need them if you want something different.
 | `mode: async` | Runs in the background, and T3 wakes the parent | Always |
 | model and effort | Which model, and how hard it thinks | From the quota tool |
 
-**You want another plan?** Type this yourself in a terminal, for example `t3-quota-mcp override codex`. It prefers that plan for one start in the next 15 minutes, if the job has a route there and the plan is not too low or full. Agents may never run it. This also helps when a provider is down, because the tool cannot see that.
+**You want another plan?** Type this yourself in a terminal, for example `t3-quota-mcp override codex`. It prefers that plan for one start in the next 15 minutes, if the job has a route there and the plan is not too low or full. Agents may never run it. This also helps when a provider is down, because the tool cannot see that. To spend a plan's last weekly percent before its reset instead, see [Owner quota controls](#owner-quota-controls).
 
 **What was started, and why?** `t3-quota-mcp starts` shows the latest decisions.
 
+## Owner quota controls
+
+You set the quota tool's limits yourself, in a terminal. Only you may make changes.
+The tool refuses changes inside a T3 Code thread and logs change requests.
+
+- `t3-quota-mcp status` shows every plan's windows, remaining %, reset times, weekly pace,
+  floors and cap with their sources, override expiry, running slots and the settings path.
+  Missing readings show as `Unknown` and unsupported windows as `N/A`.
+- `t3-quota-mcp floor <global|plan> <5h|weekly> <pct>` changes a soft-stop floor (defaults: 15% of
+  the 5-hour window, 10% of the week). `reset` removes that setting. Setting `global` clears
+  the per-plan values for that window.
+- `t3-quota-mcp cap <global|plan> <5h%> <max>` changes the low-session slot cap (default: at 40% or
+  less of the 5-hour window left, one agent at a time). `off` disables it, `reset` removes the setting.
+  A global change clears all plan caps. Plans without a 5-hour window, such as Cursor and Mistral Vibe, have no cap.
+- `t3-quota-mcp override weekly <plan>` lets new starts spend that plan's remaining weekly percent
+  (still above 0%) until its next known reset, including the reset date you entered for Mistral
+  Vibe. It never bypasses 0% weekly, an active lockout, or the 5-hour floor, and
+  `t3-quota-mcp override weekly <plan> clear` removes it. This is separate from `t3-quota-mcp override <plan>` above, which prefers one start
+  for 15 minutes.
+
+The settings live in `~/.config/t3-quota-mcp/settings.json` (or `$XDG_CONFIG_HOME/t3-quota-mcp/`)
+and are read fresh on every call, so no restart is needed. A malformed file blocks new starts
+until you fix it. Full reference: [tools/t3-quota-mcp/README.md](tools/t3-quota-mcp/README.md#owner-controls).
+
 ## When a plan runs low
 
-Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week. If another plan reaches it, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
+Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week (built-in defaults; you can change them, see [Owner quota controls](#owner-quota-controls)). If another plan reaches it, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
 
-- Work that already started may finish, even below 15%. Nothing is cut off.
+- Work that already started may finish, even below the floor. Nothing is cut off.
 - The coordinator starts no **new** tasks. It writes a handoff file, tells you its name, and waits until the running tasks are finished.
 - Then it gives you a prompt for a new thread on another plan, like this:
 
@@ -217,7 +241,7 @@ Don't use it for code. In a small test its code was wrong while its own tests pa
 
 - [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents use Grok also in private projects, so tell them if you turn this off.
 - [ ] **Mistral, training:** Mistral may train on what its models see in Vibe, also in private projects, unless you turn that off. In Mistral's Admin panel, select **Vibe** under **Manage**. Under **Privacy**, turn off **Allow your interactions to be used to train our models** ([source](https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training)). Mistral Studio and the API have their own switch.
-- [ ] **Mistral, quota:** it reports no quota. Now and then, read the used percent and the reset date on Mistral's page and type `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>`. The choice of routes then uses it for 7 days.
+- [ ] **Mistral, quota:** it reports no quota. Now and then, read the used percent and the reset date on Mistral's page and type `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>`. Dispatch and routing use it for up to 7 days or until reset.
 - [ ] **Old skills:** if you installed the [tstack](https://github.com/t3dotgg/tstack) skills for yourself before, remove those personal copies. In Claude Code a personal skill wins over the project's skill with the same name, and the `full-send` from tstack merges by itself.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
 - [ ] **Quota check:** it refuses new work on a subscription that is too low, or on another plan or model than the quota tool chooses. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex, Mistral Vibe, and Grok, as [this table](.agents/hooks/README.md) shows. Codex and Grok need this in the main folder of every project. Vibe also needs `~/.t3/worktrees`, because agents often work there. Until then these three skip it.

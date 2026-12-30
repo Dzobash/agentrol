@@ -140,7 +140,7 @@ A refusal is final. Never look for a way around it, such as a shell command. Onl
 This explains what the tool does. **It first removes** every route in the row that:
 
 1. is on a plan that the [quota gate](#quota-gate) blocks, or whose data is missing or older than 60 minutes without already showing it as too low (an old reading that shows a low plan still counts as low until its reset, because quota does not grow back before the reset);
-2. is on a plan that has no free slot, counting the caller (unless the caller is a waiting coordinator, a main thread started by the owner with no parent thread): one on `antigravity:claude-gpt`, three on `mistral-vibe` and `cursor`, and two on the other plans. With 40% or less of its 5-hour window left, a plan has at most one slot, including reviews. Plans without a known session percentage keep their usual limits;
+2. is on a plan that has no free slot, counting the caller (unless the caller is a waiting coordinator, a main thread started by the owner with no parent thread): one on `antigravity:claude-gpt`, three on `mistral-vibe` and `cursor`, and two on the other plans. The default low-session cap works as follows. With 40% or less of its 5-hour window left, a plan has at most one slot, including reviews. The owner can change or disable this cap. Plans without a known session percentage keep their usual limits;
 3. for reviews: comes from a maker that wrote any part of the change, or for a security check: did the search; for high-risk, critical, or security reviews, also the maker in `lead=`. Only for low or normal risk, and only if the plan of every other maker is confirmed as too low, it then offers an author's maker ([Section 5](#5-exact-sha-reviews)). If one is only full, or its data is old or missing without already showing it as too low, the review waits. Council seats are exempt from this step, because all makers take part and the skill decides whose approval counts;
 4. may not see security holes, if `risk=security`, or is a low-risk trial route when `risk` is not `low`;
 5. is an overflow route (`haiku`), unless nothing else in the row is left.
@@ -200,7 +200,9 @@ Before launching a lead, builder, reviewer, or helper, look the task up here and
 
 ### Quota gate
 
-**Work starts only on a plan with more than 15% of its 5-hour window and more than 10% of its week left.** This holds for everyone, on any plan, and there is no "just this once".
+**Use the effective floors from the quota tool for every start.** By default, a plan needs more than 15% of its 5-hour window and more than 10% of its week left. Mistral uses its manual period for the weekly floor. Only the owner may change floors or caps, enter Mistral usage, or grant or clear an override. Never run these commands or edit settings yourself.
+
+A weekly override lasts until the recorded reset or until cleared. It never allows an empty window, a usage-limit lockout, or a start at or below the session floor. The separate one-start preference still requires an eligible plan. If settings cannot be read, start nothing and ask the owner to check `t3-quota-mcp doctor`.
 
 | This is a start | This is not a start |
 |---|---|
@@ -214,7 +216,7 @@ The check enforces this for every start it can see. **The coordinator also looks
 
 ### Coordinator stop
 
-The last 15% (5-hour) and 10% (weekly) belong to the owner's small questions and urgent work. This is a soft stop: work that has started may run below the limit, and nothing is interrupted.
+The configured reserves belong to the owner's small questions and urgent work. This is a soft stop: work that has started may run below the limit, and nothing is interrupted.
 
 When the **main coordinator's own** plan appears in `blocked`, the coordinator:
 

@@ -184,12 +184,20 @@ func (s routeState) isOwn(plan string) bool {
 
 // ADR 0021: only a known low session reduces the usual limit.
 func (s routeState) capped(plan string) bool {
-	session := s.quota[plan].target.SessionPercent
-	return policy.Limits[plan] > 1 && session != nil && float64(*session) <= policy.LowSession
+	return s.slotLimit(plan) < policy.Limits[plan]
+}
+
+func (s routeState) slotLimit(plan string) int {
+	t := s.quota[plan].target
+	c, _ := t.limits.capFor(plan)
+	if c.Max > 0 && t.SessionPercent != nil && float64(*t.SessionPercent) <= c.Percent {
+		return min(c.Max, policy.Limits[plan])
+	}
+	return policy.Limits[plan]
 }
 
 func (s routeState) full(plan string) bool {
-	return s.running[plan] >= policy.Limits[plan] || s.capped(plan) && s.running[plan] >= 1
+	return s.running[plan] >= s.slotLimit(plan)
 }
 
 func (s routeState) fullReason(plan string) string {
@@ -197,8 +205,13 @@ func (s routeState) fullReason(plan string) string {
 	if !s.capped(plan) {
 		return reason
 	}
-	reason += fmt.Sprintf(" Low 5-hour session (%g%% or less remaining) limits this plan to 1 slot.", policy.LowSession)
 	target := s.quota[plan].target
+	c, _ := target.limits.capFor(plan)
+	unit := "slots"
+	if c.Max == 1 {
+		unit = "slot"
+	}
+	reason += fmt.Sprintf(" Low 5-hour session (%g%% or less remaining) limits this plan to %d %s.", c.Percent, c.Max, unit)
 	for _, w := range target.Windows {
 		if w.Kind == "session" && !w.ResetPassed && w.RemainingPercent == *target.SessionPercent && w.ResetsAt != nil {
 			return reason + " Session resets at " + *w.ResetsAt + "."

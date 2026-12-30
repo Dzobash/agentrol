@@ -2,6 +2,9 @@
 
 Status: Accepted by the owner on 2026-12-26
 
+Decision 2 (`sol@high` as coordinator) and parts of decision 1 are replaced by
+[ADR 0019](0019-remove-sol-coordinator-settled-guard-and-route-updates.md).
+
 Changes parts of [ADR 0005](0005-shared-skills.md),
 [ADR 0011](0011-the-program-chooses-the-route.md),
 [ADR 0012](0012-more-routes-security-jobs-and-a-mistral-pace.md), and

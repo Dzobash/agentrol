@@ -191,11 +191,46 @@ func quotaHint(plan, state string) string {
 		m.Provider, m.Model, m.Option, m.Efforts[0], refreshText)
 }
 
+func hasArg(args map[string]any, key string) bool {
+	v, ok := args[key]
+	return ok && v != nil
+}
+
+// settledRefusal returns a refusal reason when the calling thread is settled or its
+// settled state cannot be verified, and the call is not a genuine continuation of
+// existing work (ADR 0019).
+func (a *activity) settledRefusal(w workStart, call hookCall, tool string) string {
+	if a.callerSettled == settledActive {
+		return ""
+	}
+	native := ownMessageTools[tool]
+	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
+	plan := targetName(w.Provider, w.Pool)
+	steer := w.Provider != "" && a.working == plan && call.Args["mode"] == "steer" && !hasArg(call.Args, "outputSchema")
+	follow := followUpLine.MatchString(w.Text)
+	if promote || (w.Message && !strings.HasPrefix(w.Text, "JOB:") && (follow || (!native && steer))) {
+		return ""
+	}
+	if a.callerSettled == settledYes {
+		return settledThreadReason
+	}
+	return settledUnknownReason
+}
+
 func (a *activity) decide(w workStart, call hookCall, tool, thread string, now time.Time, e *routeEvent) {
 	j, jobErr := parseJob(w.Text)
 	if j.kind != "" {
 		e.Kind, e.Risk = j.kind, j.risk
 	}
+	if reason := a.settledRefusal(w, call, tool); reason != "" {
+		if w.Provider != "" {
+			e.Used = targetName(w.Provider, w.Pool)
+		}
+		e.Reason = reason
+		return
+	}
+	native := ownMessageTools[tool]
+	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
 	if w.Problem != "" || w.Provider == "" {
 		e.Reason = "Unknown target or invalid call. " + jobHelp()
 		if w.Problem == otherMachine {
@@ -214,8 +249,6 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 		}
 	}
 	m, effort := selection(w.Selection)
-	native := ownMessageTools[tool]
-	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
 	switch {
 	case tool == "Agent" && e.Tool == "claude" && call.Args["subagent_type"] == "web-fetch":
 		e.Kind, e.Allowed, e.Reason = "web-fetch", q == "ok", "Page reader."
@@ -229,7 +262,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 		return
 	case native || promote || w.Message && !strings.HasPrefix(w.Text, "JOB:"):
 		e.Kind, e.Reason = "message", "Existing work."
-		active := a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
+		active := a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !hasArg(call.Args, "outputSchema")
 		follow := followUpLine.MatchString(w.Text)
 		if !native && !promote && (a.last != plan || !active && !follow) {
 			e.Reason = "Use JOB for new or switched threads. For existing work on the same plan use FOLLOW-UP: <task>."
@@ -386,6 +419,14 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread, callerThread)
 	key := callKey(harness, tool, call)
 	if d := a.answered(key, now); d != nil && loadErr == nil {
+		if d.Allow && a.callerSettled != settledActive {
+			for _, w := range starts {
+				if reason := a.settledRefusal(w, call, tool); reason != "" {
+					target := cmp.Or(targetName(w.Provider, w.Pool), "unknown")
+					return startDecision{Target: target, Reason: reason}
+				}
+			}
+		}
 		return *d
 	}
 	a.quota, err = routeQuota(now, true)

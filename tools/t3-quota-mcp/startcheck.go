@@ -82,10 +82,11 @@ type startDecision struct {
 
 // startChecker holds what the check needs from outside, so that tests can replace it.
 type startChecker struct {
-	collect   func(providers []string) (*Report, error)
-	thread    func(id string) (provider, model string, err error)
-	scheduled func(id string) (provider, model string, err error)
-	refresh   func(target string) (minutesAgo int, ok bool, err error) // books the one refresh task
+	collect       func(providers []string) (*Report, error)
+	thread        func(id string) (provider, model string, err error)
+	scheduled     func(id string) (provider, model string, err error)
+	refresh       func(target string) (minutesAgo int, ok bool, err error) // books the one refresh task
+	callerSettled func() (settledState, error)                             // active, settled, or unknown for the calling thread
 }
 
 // ---------------------------------------------------------------------------
@@ -348,7 +349,7 @@ func (c *startChecker) localStartsOf(call hookCall, harness string) []workStart 
 		}
 		return s
 	}
-	extra := func(args map[string]any) bool { return truthy(args["attachments"]) || truthy(args["outputSchema"]) }
+	extra := func(args map[string]any) bool { return truthy(args["attachments"]) || hasArg(args, "outputSchema") }
 	toThread := func(text string) workStart {
 		id := strOrEmpty(a["threadId"])
 		if id == "" && a["threadId"] != nil {
@@ -560,6 +561,23 @@ func (c *startChecker) decide(s workStart) startDecision {
 	if s.Message && !s.Extra && stopMessage.MatchString(text) {
 		d.Kind, d.Allow = "stop", true
 		return d
+	}
+	if c.callerSettled != nil {
+		continuation := s.Message && followUpLine.MatchString(text)
+		if !continuation {
+			state, err := c.callerSettled()
+			if err != nil || state != settledActive {
+				if d.Target == "" {
+					d.Target = "unknown"
+				}
+				if err == nil && state == settledYes {
+					d.Reason = settledThreadReason
+				} else {
+					d.Reason = settledUnknownReason
+				}
+				return d
+			}
+		}
 	}
 	if s.Problem != "" || s.Provider == "" {
 		if s.Problem == "" {
@@ -906,12 +924,14 @@ func bookRefresh(target string, clock func() float64) (minutesAgo int, ok bool, 
 // some agent tools let the call through when a hook fails.
 func runStartCheck(harness string, in io.Reader, out io.Writer, allowLiveProbe bool) int {
 	clock := func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
+	callerThread := strings.TrimSpace(os.Getenv("T3CODE_THREAD_ID"))
 	c := &startChecker{
 		// Never the cached result: the quota may have dropped since the last look.
-		collect:   func(p []string) (*Report, error) { return collectQuotasWithin(p, allowLiveProbe, nil, 0) },
-		thread:    t3Thread,
-		scheduled: t3ScheduledTask,
-		refresh:   func(target string) (int, bool, error) { return bookRefresh(target, clock) },
+		collect:       func(p []string) (*Report, error) { return collectQuotasWithin(p, allowLiveProbe, nil, 0) },
+		thread:        t3Thread,
+		scheduled:     t3ScheduledTask,
+		refresh:       func(target string) (int, bool, error) { return bookRefresh(target, clock) },
+		callerSettled: func() (settledState, error) { return t3ThreadSettledState(callerThread) },
 	}
 	raw, err := io.ReadAll(io.LimitReader(in, maxContentLength))
 	if err != nil {

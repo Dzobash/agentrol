@@ -1239,12 +1239,13 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 	checkRoute(t, "claude", launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium"), true, "already settled")
 	// STOP and FOLLOW-UP on an existing thread still work.
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP"}), false)
-	// A running target refuses ordinary auto/omitted sends from a settled caller, and requires explicit steer.
+	// A running target refuses ordinary auto/omitted sends and schema-bearing steer sends from a settled caller, and requires explicit steer without outputSchema.
 	runs(t, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,status) VALUES ('codex-thread',unixepoch()-5,'codex','running')`)
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Check status"}), true, "already settled")
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Check status", "mode": "auto"}), true, "already settled")
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Check status", "mode": "steer", "outputSchema": m{}}), true, "already settled")
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Check status", "mode": "steer"}), false)
-	runs(t, doneRun)
+	runs(t, `UPDATE orchestration_v2_projection_runs SET status='completed', completed_at=unixepoch() WHERE thread_id='codex-thread'`)
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "FOLLOW-UP: fix finding"}), false)
 
 	// Cached Cursor approval must not bypass newly settled or missing caller state, and must not double-book.

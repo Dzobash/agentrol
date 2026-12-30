@@ -191,6 +191,11 @@ func quotaHint(plan, state string) string {
 		m.Provider, m.Model, m.Option, m.Efforts[0], refreshText)
 }
 
+func hasArg(args map[string]any, key string) bool {
+	v, ok := args[key]
+	return ok && v != nil
+}
+
 // settledRefusal returns a refusal reason when the calling thread is settled or its
 // settled state cannot be verified, and the call is not a genuine continuation of
 // existing work (ADR 0019).
@@ -201,7 +206,7 @@ func (a *activity) settledRefusal(w workStart, call hookCall, tool string) strin
 	native := ownMessageTools[tool]
 	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
 	plan := targetName(w.Provider, w.Pool)
-	steer := w.Provider != "" && a.working == plan && call.Args["mode"] == "steer" && !truthy(call.Args["outputSchema"])
+	steer := w.Provider != "" && a.working == plan && call.Args["mode"] == "steer" && !hasArg(call.Args, "outputSchema")
 	follow := followUpLine.MatchString(w.Text)
 	if promote || (w.Message && !strings.HasPrefix(w.Text, "JOB:") && (follow || (!native && steer))) {
 		return ""
@@ -255,7 +260,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 		return
 	case native || promote || w.Message && !strings.HasPrefix(w.Text, "JOB:"):
 		e.Kind, e.Reason = "message", "Existing work."
-		active := a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
+		active := a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !hasArg(call.Args, "outputSchema")
 		follow := followUpLine.MatchString(w.Text)
 		if !native && !promote && (a.last != plan || !active && !follow) {
 			e.Reason = "Use JOB for new or switched threads. For existing work on the same plan use FOLLOW-UP: <task>."

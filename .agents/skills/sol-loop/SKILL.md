@@ -40,7 +40,7 @@ Make all fixes of a round, run `make check`, then put them in one commit. Every 
 
 ## Next rounds
 
-Continue the same reviewer with `t3_thread_send`. The message begins with `FOLLOW-UP: review of <branch>`. If it is refused, start another reviewer with a JOB line. Send the new SHA, what you fixed, and what you dispute. Ask for a fix review. For a high-risk change, the same premium reviewer may give `APPROVE` in a fix review for a small fix (within the reviewed design, touching only named findings); larger or design-changing high-risk fixes and all critical or security changes need a full review by a fresh session (a small critical or security fix may skip the fix review and go straight to that fresh full review; otherwise it runs after `FIX VERIFIED`, `AGENTS.md` Section 7).
+Continue the same reviewer with `t3_thread_send`. The message begins with `FOLLOW-UP: review of <branch>`. Send the new SHA, what you fixed, and what you dispute, and ask for a fix review. If `FOLLOW-UP:` is refused, start another reviewer with a `JOB:` line for a **full review from the original base** (a replacement reviewer cannot grant a fix-review approval). For a high-risk change whose effective whole-change risk from the original base is still `high` (not raised to `critical` or `security` by changed files), the same premium reviewer may give `APPROVE` in a fix review for a small fix (within the reviewed design, touching only named findings); larger or design-changing high-risk fixes and all critical or security changes need a full review by a fresh session (a small critical or security fix may skip the fix review and go straight to that fresh full review; otherwise it runs after `FIX VERIFIED`, `AGENTS.md` Section 7).
 
 ## Finish
 

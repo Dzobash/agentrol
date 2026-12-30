@@ -63,7 +63,7 @@ Settle disputes before you fix anything else from that round.
 
 Two cases need one more step, once everything else under [Finish](#finish) is true:
 
-- A critical or security change got a new commit after round 1, or a high-risk change got a larger or design-changing fix after round 1 (a small high-risk fix within the reviewed design touching only named findings may be approved in the fix review under `AGENTS.md` Section 7).
+- A change whose effective whole-change risk is critical or security got a new commit after round 1, or a high-risk change got a larger or design-changing fix after round 1 (a small high-risk fix within the reviewed design touching only named findings may be approved in the fix review by the same core seats only when the effective whole-change risk stays `high`, under `AGENTS.md` Section 7).
 - No core seat from an independent maker says `APPROVE` for the final SHA, for example because the owner rejected its finding.
 
 Launch a new session for a full review of the final SHA, as a `JOB: review` with the risk, authors, `lead=<maker>` (if there was a task lead), and commits. It must come from an independent maker, so do not use the tool's exception for an author's maker here. This does not count as a round. Settle its disputed findings first, then:

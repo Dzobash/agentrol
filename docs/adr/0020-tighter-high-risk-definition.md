@@ -36,8 +36,8 @@ All five parts of Issue #30 are accepted and implemented:
 4. **Add `sol@high` provisionally to `lead` (Choice 2: Option 2A accepted).**
    - `sol@high` joins `astra@medium` provisionally in the `lead` row (`routes.json`, `.agents/routing.md`, `testdata/`, and `route_policy_test.go`) for the [ADR 0016](0016-use-every-plan-evenly.md) comparison (~4 real leads each on `astra@medium` and `sol@high`), then keep only the stronger/more efficient OpenAI route (or neither if Codex quota is better reserved for reviews).
 5. **Fix review may approve a small fix on `risk=high` (Choice 3: Option 3A accepted).**
-   - For `risk=high` only, the same premium reviewer (`FOLLOW-UP:`) may give `APPROVE` in a fix review when the fix is small (within the reviewed design, touching only named findings, in an unbroken chain from a full review).
-   - Larger or design-changing `high`-risk fixes, and all `critical` and `security` changes, still require a fresh-session full review before `APPROVE` (`FIX VERIFIED` if a fix review runs first; a small `critical` or `security` fix may skip straight to that fresh full review).
+   - For `risk=high` only — and only after confirming the effective whole-change risk from the original base is still `high` (not raised to `critical` or `security` by changed files, since `FOLLOW-UP:` bypasses Git evidence inspection) — the same premium reviewer (`FOLLOW-UP:`) may give `APPROVE` in a fix review when the fix is small (within the reviewed design, touching only named findings, in an unbroken chain from a full review).
+   - If `FOLLOW-UP:` is refused, a replacement reviewer runs a full review from the original base. Larger or design-changing `high`-risk fixes, and all `critical` and `security` changes, still require a fresh-session full review before `APPROVE` (`FIX VERIFIED` if a fix review runs first; a small `critical` or `security` fix may skip straight to that fresh full review).
    - Updated in `AGENTS.md` Section 7, `.agents/routing.md` Section 5, `HOW-TO.md`, and the `sol-loop` and `council` skills.
 
 ## Other options

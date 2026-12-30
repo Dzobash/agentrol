@@ -80,6 +80,17 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- Pre-public agent-facing documentation refresh and `AGENTS.md` startup trim (#14):
+  - Documented the settled-thread guard, fail-closed `T3CODE_THREAD_ID` rule, and missing/failing-tool
+    fallback gap in `.agents/hooks/README.md`
+    ([ADR 0019](docs/adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)).
+  - Replaced `.agents/routing.md` Section 7 with a link to [docs/benchmarks.md](docs/benchmarks.md)
+    and trimmed duplicated task-handover and review prose without altering tables or policy phrases.
+  - Trimmed `AGENTS.md` from 23,858 to 22,082 bytes via pointer deduplication in the header and
+    Sections 2, 3, 5, 6, 8, and 9 (Authority and Sections 1, 4, and 7 untouched, with zero rule loss)
+    and clarified that `docs/requirements.md` and `.agents/skills/wrap-up/SKILL.md` are optional
+    per-project files.
+
 - Tightened `high` risk definition, safe-part handover, and routing refinements ([ADR 0020](docs/adr/0020-tighter-high-risk-definition.md)). Reinstall the quota tool and restart T3 Code to use it:
   - Tightened `high` risk in `AGENTS.md` Section 7 (agent rules stay at least `high`; otherwise serious damage that is hard to notice or hard to undo, concrete high vs. normal examples, quick test, doubt defaults to `normal`, no whole-task escalation, and plans name the concrete damage for `high` or above), and clarified handing safe parts of `high`-risk and `hard-lead` tasks to `build` or `docs` jobs in `.agents/routing.md` Section 4.
   - `JOB: lead; risk=high` now uses the standard `lead` row while `JOB: review; risk=high` still promotes to `hard-review` (only `critical` and `security` auto-promote `lead` to `hard-lead`; coordinators may still request `JOB: hard-lead` explicitly, and `build` remains refused for `high` or above). Aligned `lead` and `hard-lead` row titles in `routes.json` and `.agents/routing.md`.

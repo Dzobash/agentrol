@@ -86,7 +86,7 @@ Owner
 
 - **Coordinator:** keeps the overview and stays small. It does not build large changes, read long logs, or manage review rounds. It gives research, on the web or through many files, to a sub-agent and gets back a short answer with sources. For a routine change that is quicker to make than to brief, it may act as the task lead itself, on a branch and with the same review; a coordinator that builds something itself starts nothing else on its own plan meanwhile.
   - When a [command](skills/README.md#commands) clearly fits, it may end its answer with one line, such as "This would be a good moment for `council`." It does so once for the same work, and never starts the command itself.
-- **Task lead:** owns one task and one branch until a review says `APPROVE`. By default, unless doing it directly is quicker, it hands bounded low- or normal-risk parts that a test can check (such as tests, scripts, or small fixes) to `build` jobs, and bounded docs (checked by `make check` and reading the diff) to `docs` jobs, with each part's own true risk; it builds the rest itself. This applies to `high`-risk and `hard-lead` tasks too: the lead handles the risky part, hands safe parts to `build` or `docs` jobs in its worktree with their own true risk (`low` or `normal`), and the review of that branch keeps the higher risk. Before handing over another part, verify that at least one independent maker stays free for the required review. Exception: work on an unfixed security hole stays `risk=security` throughout (never handed to `build` at a lower risk or sent to `m5-flash`/`m5-nano` under [Section 6](#6-hard-rules)). It [starts its own builder and reviewer](#starting-a-job).
+- **Task lead:** owns one task and one branch until a review says `APPROVE`. By default, unless doing it directly is quicker, it hands bounded low- or normal-risk parts in its worktree to `build` (testable code, tests, scripts, or small fixes) or `docs` (checked by `make check` and reading the diff) jobs at each part's true risk (`low` or `normal`), including safe parts of `high`-risk and `hard-lead` tasks; the lead handles the risky part and builds the rest itself, and the branch review keeps the higher risk. Before handing over another part, verify that at least one independent maker stays free for the required review. Exception: work on an unfixed security hole stays `risk=security` throughout (never handed to `build` at a lower risk or sent to `m5-flash`/`m5-nano` under [Section 6](#6-hard-rules)). It [starts its own builder and reviewer](#starting-a-job).
 - **Builder (`build` or `docs`):** writes one bounded part—testable code, tests, scripts, or small fixes (`build`), or bounded docs (`docs`)—in the lead's worktree. The lead edits nothing while it runs, then checks the result (tests for `build`; `make check` and reading the diff for `docs`) and commits it with the child's trailer. That check is not the review, and the child's maker counts as an author. One writer at a time.
 - **Reviewer and helper:** read-only, one job each.
 - **Depth limit:** builders and helpers never start agents. A reviewer may start read-only helpers for its own review, each with its own JOB line, and works without one that is refused. It checks their results itself and gives one verdict. [Section 6](#6-hard-rules) applies to them too.
@@ -105,7 +105,7 @@ Every change has a lead and a review. Read-only work needs only a helper.
    JOB: council-core; risk=normal; authors=OpenAI; seat=astra
    ```
 
-   - `risk` is `low`, `normal`, `high`, `critical`, or `security` (defined in [`AGENTS.md` Section 7](../AGENTS.md#7-review)). **Work on a security hole always carries `risk=security`,** whatever the kind. A `lead` with `risk=high` uses the `lead` row (request `JOB: hard-lead` explicitly when the design needs a premium lead) and is reviewed by `hard-review`; `critical` and `security` builds use `hard-lead`, and `build` is refused for `high` or above. For mixed tasks, either split the risky part onto its own small `lead` or `hard-lead` branch and give independent safe work separate normal `lead` branches (each reviewed at its own risk), or have the lead hand safe parts on its branch to `build` or `docs` jobs (one writer at a time) while the review of that branch keeps the higher risk.
+   - `risk` is `low`, `normal`, `high`, `critical`, or `security` (defined in [`AGENTS.md` Section 7](../AGENTS.md#7-review)). **Work on a security hole always carries `risk=security`,** whatever the kind. A `lead` with `risk=high` uses the `lead` row (request `JOB: hard-lead` explicitly when the design needs a premium lead) and is reviewed by `hard-review`; `critical` and `security` builds use `hard-lead`, and `build` is refused for `high` or above. For mixed tasks, either split risky and independent safe work onto separate branches (each reviewed at its own risk), or hand safe parts to `build` or `docs` jobs as in [Roles](#roles) (one writer at a time; branch review keeps the higher risk).
    - `authors` names the makers of all models that wrote part of the change, or `none` if only a person did. For `security-verify` it names the makers that searched. Add `lead=<maker>` for every review of a change that had a task lead. Give `base` and `head` for every review of a commit: from them the tool adds missing makers and raises the risk itself.
    - State what is true, and never change it to get another route.
 2. **Get the route.** Call `choose_route` with this line and your own quota target as `caller`. Or start with any route from the row: if it is the wrong one, the refusal names the right one.
@@ -278,7 +278,7 @@ A lead whose own plan is too low still finishes its task. If its builder or revi
 
 - **Select by risk and maker.** `AGENTS.md` Section 7 defines the risk levels. For `JOB: review`, the tool takes the row `hard-review` if the risk is high or above. **Critical and security changes** also need a `JOB: second`.
 - **Establish independence.** The reviewer's maker must differ from the maker of every model that wrote part of the change, regardless of hosting. The [catalog](#1-model-catalog) names the makers. Include `lead=<maker>` for every review of a change that had a task lead. If the lead wrote no code, its maker is never offered for high-risk, critical, or security reviews (a [council](skills/council/SKILL.md) seats it, but does not count its approval as the independent one); for low or normal risk it is offered only in a fresh session when every other maker's plan is too low or below −15 pace (not merely full). For low or normal risk only, if the tool offers the author's maker because no other can review, use a fresh session with zero chat history and document why; high-risk, critical, and security reviews wait. Never show the second opinion the first reviewer's findings.
-- **Review one exact commit.** The first round is a full review that lists every problem it finds without stopping at the first blocker. Put all fixes of a round in one commit. Later rounds may be fix reviews, and for a `high`-risk change a small fix (within the reviewed design, touching only named findings, in an unbroken chain from a full review) may get `APPROVE` from the same premium reviewer in a fix review — only after confirming the effective whole-change risk from the original base is still `high` (not raised to `critical` or `security` by changed files, since `FOLLOW-UP:` skips the hook's Git check). Larger or design-changing `high`-risk fixes, and all `critical` or `security` changes, still need a full review of the final SHA by a fresh session to get `APPROVE` (a small `critical` or `security` fix may skip the fix review and go straight to that fresh full review). Name the scope and the starting SHA in the brief. For a fix review, continue the same reviewer thread with `FOLLOW-UP:`, because it already knows the change. If that is refused, start another reviewer with a `JOB:` line for a full review from the original base (a replacement reviewer has no prior chain and cannot grant the same-reviewer fix approval). Freeze the branch or review an immutable SHA. Any change starts a new round.
+- **Review one exact commit.** Scope rules (full vs. fix review, same-reviewer `high`-risk small-fix approval, fresh full review for larger `high`-risk fixes and all `critical`/`security` changes) are in [`AGENTS.md` Section 7](../AGENTS.md#7-review); note that `FOLLOW-UP:` skips the hook's Git check, so re-check the effective whole-change risk from the original base before allowing same-reviewer `high`-risk approval. Put each round's fixes in one commit and name the scope and starting SHA in the brief. For a fix review, continue the same reviewer with `FOLLOW-UP:`; if refused, start a new reviewer with a `JOB:` line for a full review from the original base (a replacement has no prior chain and cannot grant same-reviewer fix approval). Freeze the branch or review an immutable SHA; any change starts a new round.
 - **Report and close findings** in the `AGENTS.md` format. `APPROVE` requires zero blocking findings.
 - **Main reviews** come only from the rows `review` and `hard-review`, or from the core seats of a council.
 
@@ -295,38 +295,4 @@ These apply before plans, pace, or retries. The tool enforces only a part of the
 
 ## 7. Periodic Benchmark Reference
 
-For changing the tables, not for daily routing. Checked 2026-12-22, or as noted. API prices only hint at how fast a subscription drains.
-
-**[CursorBench 4.1](https://cursor.com/cursorbench)** (score, cost per task):
-
-| Route | Score | Cost | Route | Score | Cost |
-|---|---|---|---|---|---|
-| `neon@high` | 63.7% | $6.54 | `sonnet@high` | 53.7% | $1.57 |
-| `astra@high` | 62.1% | $4.27 | `sol@high` | 53.0% | $1.06 |
-| `opus@high` | 61.0% | $3.25 | `sonnet@medium` | 51.1% | $0.92 |
-| `opus@medium` | 58.6% | $2.56 | `terra@high` | 46.7% | $0.55 |
-| `neon@medium` | 57.7% | $3.07 | `helium@medium` | 45.3% | $0.78 |
-| `helium@xhigh` | 57.4% | $2.01 | `grok@medium` | 42.5% | $5.52 |
-| `astra@medium` | 56.5% | $1.86 | `haiku@high` / `haiku@medium` | 37.5% / 34.2% | $0.31 / $0.17 |
-| `hosted-opus@high` | 54.5% | $3.87 | | | |
-
-The benchmark has no Mistral, GLM, or DeepSeek rows. Small differences may be noise.
-
-**Artificial Analysis Intelligence Index v5.1:** Opus 5.6 medium 59 / high 61, Sonnet 5.6 medium 49 / high 54 ([source](https://artificialanalysis.ai/providers/anthropic)). Helium 55 at `xhigh` ([source](https://antigravity.google/blog/gemini-helium-in-google-antigravity/)). v5.1.1 on 2026-12-24 (corrected 2026-12-26): DeepSeek 1017 (our version) 31 at max (40 belongs to version 1214), `m5-flash` 37 at max, `m5-nano` 34 at max, Haiku 34 at max (we use `high` 26 and `medium` 22), Grok 34 at `xhigh`, Large 4 24.
-
-**Artificial Analysis Coding Agent Index v2.1** on 2026-12-25. Each score includes the agent tool it ran in, so compare them with care:
-
-| Model | Score | Ran in |
-|---|---|---|
-| Helium `xhigh` | 50 | Antigravity |
-| DeepSeek V4.1 Flash 1214 `max`, newer than our 1017 | 49 | DeepSeek's own tool |
-| `m5-flash@max` | 47, was 43 | Vibe ([source](https://artificialanalysis.ai/agents/coding-agents/mistral-vibe)) |
-| `m5-nano`, effort unknown | 42, was 31 | Vibe, as Mistral reports it |
-| Large 4 `high` | 41 | Vibe, probably before its update |
-| GLM-5.3 `max` | 40 | OpenCode ([source](https://artificialanalysis.ai/agents/coding-agents/comparisons)) |
-
-Both Mistral 5 scores rose with a Vibe update on 2026-12-24, not with new models ([report](https://i10x.ai/news/mistral-vibe-harness-update-boosts-mistral-5-nano-11-points), also for the rows without a source). No score was found for `m5-flash@high`.
-
-**[Cyber Index v1](https://artificialanalysis.ai/evaluations/artificial-analysis-cyber-index)** on 2026-12-24: DeepSeek and Grok lead in finding holes, the GPT models in judging a finding.
-
-**Recheck** when T3 lists a new model, and at least monthly.
+See [docs/benchmarks.md](../docs/benchmarks.md) for benchmark scores and API cost hints (rechecked when T3 lists a new model, and at least monthly).

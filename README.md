@@ -14,14 +14,22 @@
 
 ## Why this project exists
 
-T3 Code works great when you have large AI plans. But on smaller, budget subscriptions
-it is hard to squeeze maximum utilization out of each plan without burning one dry
-while the others sit half-unused.
+I use [T3 Code](https://github.com/pingdotgg/t3code) to code with AI agents. It works well
+when you have large AI plans, but on smaller, budget subscriptions one long session can
+empty a plan by noon while the others sit unused until their weekly reset.
 
-agentrol exists to solve that: smarter routing and quota guardrails so you pull the
-most real work out of the plans you already pay for.
+agentrol exists to spread the work evenly across the plans you already pay for, with
+routing and quota guardrails, so none runs dry mid-day and none resets half-unused.
+It also brings together rules and skills that every agent follows, whichever company
+made it:
 
-From my own experience on entry-level plans, here is how I rank value for money:
+- **Rules** that every agent follows, whichever company made it.
+- **Routing** that picks a model and a subscription for each task.
+- **Skills** for work that comes back often, many of them adapted from other people.
+- **A small tool** that shows agents how much quota is left.
+
+From my own experience on entry-level plans, here is how I rank the plans for quality
+and budget value:
 
 1. **Anthropic (Claude)** — top overall quality.
 2. **Google (Gemini / Antigravity)** — strong balance of capability and quota.
@@ -31,23 +39,6 @@ From my own experience on entry-level plans, here is how I rank value for money:
 OpenAI (Codex) at the lowest tier has strong models (great for reviews), but on the
 entry-level plan it runs out too fast to be a daily coding workhorse. On a small budget,
 Mistral gives much better value as a workhorse.
-
-## Why
-
-I pay for several small AI subscriptions. One long session could empty one of them
-by noon and leave nothing for a quick question, while the others sat unused until
-their weekly reset.
-
-Other people have also written good skills for AI agents: for reviews, finding bugs, or
-planning. But each collection comes with its own way of working, and some rules clash.
-
-agentrol brings this together. I copy its rules, routing, and skills into each of my projects, and install the
-tool once:
-
-- **Rules** that every agent follows, whichever company made it.
-- **Routing** that picks a model and a subscription for each task.
-- **Skills** for work that comes back often, many of them adapted from other people.
-- **A small tool** that shows agents how much quota is left.
 
 ## How it works
 
@@ -66,15 +57,15 @@ You
   the week and picks a plan that would otherwise go to waste.
 - **A reserve for you.** No new task starts on a plan with 15% or less of its 5-hour
   limit left, or 10% or less of its weekly limit. At 40% or less of the 5-hour window,
-  one agent runs per plan at a time. Work that is already running may finish. You can
-  tune these limits yourself with `t3-quota-mcp status`, `floor`, `cap`, and
-  `override weekly`.
-- **The right model for the job.** Small tasks go to small models, risky ones to the
-  strongest. High-risk work pairs a standard lead with a premium review; only critical
-  and security changes need a premium lead.
-- **Settled threads stay closed.** A settled thread cannot start new sub-agents. Unsettle
-  it or start a new thread.
+  one agent runs per plan at a time. Work that is already running may finish.
+- **The right model for the job.** Small tasks go to small models. High-risk work pairs
+  a standard lead with a premium review; only critical and security changes need a
+  premium lead.
 - **You decide.** Agents show a plan first, and ask before they publish anything.
+
+You can see these limits with `t3-quota-mcp status`, tune the floors and the low-session
+cap with `floor` and `cap`, and lift a plan's weekly floor until its reset with
+`override weekly`.
 
 ## What is in here
 
@@ -132,9 +123,9 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Subscription | Main job |
 |---|---|
 | Claude | Coordinator, hard engineering, reviews |
-| Codex | Standard and hard engineering, reviews |
+| Codex | Selective leads, hard reviews, research — drains too fast at the lowest tier for daily coding |
 | Google Antigravity | Coordinator, long tasks, reviews |
-| Mistral Vibe | Small tasks, writing, second opinions |
+| Mistral Vibe | Everyday coding and builds, docs, exploration, second opinions |
 | Grok, through a Cursor subscription | Research, looking for security holes, second opinions |
 
 ## Use it
@@ -168,8 +159,9 @@ explains both.
   the choice of plan and model are enforced technically, and [not in every AI tool](.agents/hooks/README.md).
 - The quota tool reads files that T3 Code and the AI tools keep on your computer.
   An update of those programs can break it. Some plans, such as Mistral, report no quota.
-- Tested on Linux only. The quota tool also builds and runs on macOS and Windows, but file
-  locking there works only within one process.
+- Agents inside a settled thread cannot start new work. Unsettle the thread or start a new one.
+- Tested on Linux only. The quota tool also builds and runs on macOS, though only Linux is
+  tested. On Windows, file locking works only within one process and route mode is off.
 
 ---
 

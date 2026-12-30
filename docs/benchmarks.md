@@ -19,7 +19,16 @@ API prices only hint at how fast a subscription drains. See
 
 The benchmark has no Mistral, GLM, or DeepSeek rows. Small differences may be noise.
 
-**Artificial Analysis Intelligence Index v5.1:** Opus 5.6 medium 59 / high 61, Sonnet 5.6 medium 49 / high 54 ([source](https://artificialanalysis.ai/providers/anthropic)). Helium 55 at `xhigh` ([source](https://antigravity.google/blog/gemini-helium-in-google-antigravity/)). v5.1.1 on 2026-12-24 (corrected 2026-12-26): DeepSeek 1017 (our version) 31 at max (40 belongs to version 1214), `m5-flash` 37 at max, `m5-nano` 34 at max, Haiku 34 at max (we use `high` 26 and `medium` 22), Grok 34 at `xhigh`, Large 4 24.
+**Artificial Analysis Intelligence Index:**
+
+- **v5.1:** Opus 5.6 medium 59 / high 61, Sonnet 5.6 medium 49 / high 54 ([source](https://artificialanalysis.ai/providers/anthropic)). Helium 55 at `xhigh` ([source](https://antigravity.google/blog/gemini-helium-in-google-antigravity/)).
+- **v5.1.1** on 2026-12-24 (corrected 2026-12-26):
+  - DeepSeek 1017 (our version): 31 at max (40 belongs to version 1214)
+  - `m5-flash`: 37 at max
+  - `m5-nano`: 34 at max
+  - Haiku: 34 at max (we use `high` 26 and `medium` 22)
+  - Grok: 34 at `xhigh`
+  - Large 4: 24
 
 **Artificial Analysis Coding Agent Index v2.1** on 2026-12-25. Each score includes the agent tool it ran in, so compare them with care:
 

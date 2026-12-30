@@ -2,13 +2,8 @@
 
 On 2026-12-24 the owner accepted all four missed cases, three false alarms, five quota
 tool limitations and the need to run `make setup` in each clone
-([ADR 0014](adr/0014-public-ci.md)). These limitations still apply.
-
-Since then, [ADR 0019](adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)
-(settled-thread guard), [ADR 0020](adr/0020-tighter-high-risk-definition.md) (tighter
-high-risk rules), [ADR 0021](adr/0021-low-session-one-slot-cap.md) (40% 5-hour one-slot
-cap), and [ADR 0022](adr/0022-owner-configurable-quota-controls.md) (owner-configurable
-quota controls) have been accepted and implemented. They are features, not gaps.
+([ADR 0014](adr/0014-public-ci.md)). These limitations still apply. Accepted decisions
+are listed in [docs/adr/README.md](adr/README.md).
 
 ## Private-data check (`tools/check.py`)
 

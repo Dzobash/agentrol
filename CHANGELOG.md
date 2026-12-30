@@ -6,6 +6,12 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Added
 
+- Pre-public human-facing documentation refresh: `README.md` and `tools/t3-quota-mcp/README.md`
+  restructured into a human-friendly upper part and a technical lower part, a new
+  [benchmark reference](docs/benchmarks.md), a "Why this project exists" origin story,
+  and `SECURITY.md` polished for public release. `HOW-TO.md` and `docs/known-gaps.md`
+  updated to match.
+
 - The quota tool now shows each plan's limits and usage with `status`. Owners can set
   session and weekly floors, change the low-session cap and lift a weekly floor until
   reset. Valid manual Mistral readings also count in dispatch and both start checks
@@ -30,7 +36,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - Two security jobs, `security-search` and `security-verify`, with a guide, `security-check`. The program names
   the guide in its answer ([ADR 0012](docs/adr/0012-more-routes-security-jobs-and-a-mistral-pace.md)).
 - `t3-quota-mcp mistral` stores the used percent and reset date that the owner reads on Mistral's page. The route
-  choice makes a pace from them. The quota check without `--route` does not use them.
+  choice makes a pace from them. Since [ADR 0022](docs/adr/0022-owner-configurable-quota-controls.md), `--start-check`
+  without `--route` also uses them.
 - `authors=none` in a JOB line, for a change that only a person wrote.
 
 - Shared agent rules (`AGENTS.md`) and model routing (`.agents/routing.md`), based on

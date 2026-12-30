@@ -2,8 +2,10 @@
 
 Keep details of a vulnerability out of issues, pull requests, and public discussions.
 
-**Report a vulnerability through Security → Report a vulnerability on GitHub**
-(private security advisory). This keeps the report private between you and the maintainers.
+- **While this repository is private**, report security issues directly to the repository
+  owner in a private message.
+- **Once it is public**, use **Security → Report a vulnerability** on GitHub
+  (private security advisory). This keeps the report private between you and the maintainers.
 
 ## Scope
 

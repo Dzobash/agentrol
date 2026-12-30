@@ -2,11 +2,7 @@
 
 A short guide for you, the owner. The rules for agents are in [AGENTS.md](AGENTS.md) and [.agents/routing.md](.agents/routing.md).
 
-agentrol exists to help you get the most real work out of smaller, budget AI subscriptions.
-T3 Code is great with large plans, but on entry-level tiers it is easy to burn one plan dry
-while others sit half-unused. The routing and quota guardrails here spread the work evenly
-so every plan you pay for pulls its weight. See [README.md](README.md#why-this-project-exists)
-for the full story.
+agentrol spreads work evenly across your AI subscriptions so none runs dry mid-day. See [README.md](README.md#why-this-project-exists) for why this project exists.
 
 ## The idea
 
@@ -176,7 +172,7 @@ The quota tool chooses the model there too. If you want a certain one, start the
 
 You can also keep **one coordinator per project**, each on a different plan. Avoid two coordinators in the same project, because they would edit the same files.
 
-**Settled threads.** When a thread is settled, no agent can start new sub-agents in it. The start check refuses them for every model. If you see this, unsettle the thread or start a new one.
+**Settled threads.** Agents inside a settled thread cannot start new work: no sub-agents, new threads, refreshes, or new-task sends. The start check refuses them for every model. If you see this, unsettle the thread, or start a new thread yourself.
 
 ## T3 delegation settings
 
@@ -205,13 +201,16 @@ The tool refuses changes inside a T3 Code thread and logs change requests.
   the 5-hour window, 10% of the week). `reset` removes that setting. Setting `global` clears
   the per-plan values for that window.
 - `t3-quota-mcp cap <global|plan> <5h%> <max>` changes the low-session slot cap (default: at 40% or
-  less of the 5-hour window left, one agent at a time). `off` disables it, `reset` removes the setting.
+  less of the 5-hour window left, one agent at a time, including reviews). `off` disables it, `reset` removes the setting.
   A global change clears all plan caps. Plans without a 5-hour window, such as Cursor and Mistral Vibe, have no cap.
 - `t3-quota-mcp override weekly <plan>` lets new starts spend that plan's remaining weekly percent
   (still above 0%) until its next known reset, including the reset date you entered for Mistral
   Vibe. It never bypasses 0% weekly, an active lockout, or the 5-hour floor, and
   `t3-quota-mcp override weekly <plan> clear` removes it. This is separate from `t3-quota-mcp override <plan>` above, which prefers one start
   for 15 minutes.
+- `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>` enters the used percent and reset date that
+  Mistral Vibe does not report. `t3-quota-mcp mistral` shows the entry and its age;
+  `t3-quota-mcp mistral clear` removes it.
 
 The settings live in `$XDG_CONFIG_HOME/t3-quota-mcp/settings.json` (fallback `~/.config/t3-quota-mcp/settings.json`)
 and are read fresh on every call, so no restart is needed. A malformed file blocks new starts
@@ -219,7 +218,7 @@ until you fix it. Full reference: [tools/t3-quota-mcp/README.md](tools/t3-quota-
 
 ## When a plan runs low
 
-Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week (built-in defaults; you can change them, see [Owner quota controls](#owner-quota-controls)). At **40% or less of the 5-hour window**, only one agent runs per plan at a time, including reviews (ADR 0021). If another plan reaches its soft stop, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
+Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week (built-in defaults; you can change them, see [Owner quota controls](#owner-quota-controls)). If another plan reaches its soft stop, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
 
 - Work that already started may finish, even below the floor. Nothing is cut off.
 - The coordinator starts no **new** tasks. It writes a handoff file, tells you its name, and waits until the running tasks are finished.

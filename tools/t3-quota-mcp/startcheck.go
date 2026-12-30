@@ -522,7 +522,7 @@ func (c *startChecker) states(providers []string) (map[string]targetState, error
 	out := map[string]targetState{}
 	dispatch := buildDispatchReport(report, 0, 0, true)
 	if dispatch.Error != "" {
-		return nil, errors.New(dispatch.Error)
+		return nil, errSettings
 	}
 	for _, t := range dispatch.Targets {
 		s := targetState{target: t, state: "ok"}
@@ -598,6 +598,9 @@ func (c *startChecker) decide(s workStart) startDecision {
 	states, err := c.states([]string{s.Provider})
 	if err != nil {
 		d.Reason = "the quota data cannot be read. Ask the owner."
+		if err == errSettings {
+			d.Reason = err.Error()
+		}
 		return d
 	}
 	pools := []string{s.Pool}

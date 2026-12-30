@@ -99,6 +99,7 @@ func (e mistralEntry) apply(t *DispatchTarget, now time.Time, floor float64) {
 func manualCommand(args []string) int {
 	unlock, err := routeLock()
 	if err != nil {
+		fmt.Fprintln(os.Stderr, "Cannot lock the routing log.")
 		return 1
 	}
 	defer unlock()
@@ -113,6 +114,7 @@ func manualCommand(args []string) int {
 		return 2
 	}
 	if writeEvents([]routeEvent{{Time: now, Tool: "cli", Kind: "settings", Used: "mistral-vibe", Reason: reason}}) != nil {
+		fmt.Fprintln(os.Stderr, "Cannot record the Mistral change in the routing log.")
 		return 1
 	}
 	return mistralCommand(args, now, os.Stdout)

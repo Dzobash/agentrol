@@ -75,8 +75,8 @@ The binary is self-contained, so you can copy it to any machine with the same OS
 | `--recommend` | off | Output a ranked routing recommendation instead of full snapshots |
 | `--min-remaining N` | `15` | Threshold, in remaining %, for `--recommend` |
 | `--dispatch` | off | Output the dispatch gate: which providers may start a NEW task (see below) |
-| `--session-min N` | `15` | `--dispatch`: new tasks need more than N % left in the 5-hour session window |
-| `--weekly-min N` | `10` | `--dispatch`: new tasks need more than N % left in the weekly window |
+| `--session-min N` | Owner floor | Can only raise the 5-hour floor for `--dispatch` |
+| `--weekly-min N` | Owner floor | Can only raise the weekly floor for `--dispatch` |
 | `--detail` | off | `--dispatch`: include per-target windows |
 | `--no-live-probe` | off | Strictly offline (CLI and `--mcp`): never runs `agy`/`codex`/`muse`, even if a request asks for it |
 | `--start-check TOOL` | off | Run as a hook before a tool call of `claude`, `codex`, `antigravity`, `vibe`, `cursor`, `grok` or `muse` (see below) |
@@ -324,7 +324,7 @@ trailing-data, or lockout-time errors) and no longer lists it.
 Error, probe, and unavailable-reason messages returned to MCP/CLI callers use fixed path-free text;
 raw diagnostics go to stderr only.
 
-Environment overrides: `T3_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `OPENCODE_DATA`, `VIBE_HOME`.
+Environment overrides: `T3_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `OPENCODE_DATA`, `VIBE_HOME`.
 
 ## Development
 
@@ -337,6 +337,8 @@ make all       # vet + test + build
 | File | Contents |
 |---|---|
 | `main.go` | CLI flags and entry point |
+| `settings.go`, `status.go` | Owner settings, weekly overrides and status table |
+| `settings_test.go` | Synthetic CLI, MCP and hook tests for owner controls |
 | `collect.go` | Snapshot assembly, cache, status, recommendation |
 | `dispatch.go` | Dispatch gate (`check_dispatch_eligibility`) |
 | `startcheck.go` | Start check for the agent tools (`--start-check`) |

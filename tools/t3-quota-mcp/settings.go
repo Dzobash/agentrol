@@ -31,6 +31,8 @@ type settings struct {
 	Expires map[string]time.Time  `json:"weekly_overrides"`
 }
 
+var errSettings = errors.New("Cannot read quota settings. Ask the owner to run doctor.")
+
 func settingsPath() string {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(dir) {
@@ -187,10 +189,14 @@ func weeklyReset(plan string, now time.Time) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	t := states[plan].target
+	return weeklyResetFor(states[plan].target, now)
+}
+
+func weeklyResetFor(t DispatchTarget, now time.Time) (time.Time, error) {
+	// Stale is a provider-wide warning. Start eligibility uses the pool's age.
 	var expiry time.Time
 	missing := errors.New("need a fresh weekly reading with a known future reset")
-	if t.Stale || t.DataAgeSeconds == nil || *t.DataAgeSeconds > maxReadingAgeSec && !neverReports[plan] {
+	if t.DataAgeSeconds == nil || *t.DataAgeSeconds > maxReadingAgeSec && !neverReports[t.Target] {
 		return expiry, missing
 	}
 	// Stop at the first reset if several weekly limits apply.

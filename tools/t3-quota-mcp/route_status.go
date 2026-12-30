@@ -132,6 +132,9 @@ func previewRoute(args map[string]any) choice {
 		return choice{Reason: "Cannot read T3 runs or routing log."}
 	}
 	a.quota, err = routeQuota(now, false)
+	if err == errSettings {
+		return choice{Reason: err.Error()}
+	}
 	if err != nil {
 		return choice{Reason: "Cannot read quota data."}
 	}

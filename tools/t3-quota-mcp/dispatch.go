@@ -204,7 +204,7 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 	}
 	cfg, err := loadSettings()
 	if err != nil {
-		return DispatchReport{GeneratedAt: report.GeneratedAt, Error: "Cannot read quota settings. Ask the owner to run doctor."}
+		return DispatchReport{GeneratedAt: report.GeneratedAt, Error: errSettings.Error()}
 	}
 	at := time.Unix(int64(now), 0)
 	globalSession, _ := resolve(cfg.Session, "global", defaultSessionMin)

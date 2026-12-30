@@ -74,6 +74,34 @@ func TestWeeklyOwnerControl(t *testing.T) {
 	}
 }
 
+func TestWeeklyPoolAgeAndResetStatus(t *testing.T) {
+	routeWorld(t, map[string]left{"codex": {80, 5, 30}})
+	ownerCLI(t, true, "override weekly codex")
+
+	now := time.Now().UTC().Truncate(time.Second)
+	expiry := now.Add(time.Hour)
+	future, past := expiry.Format(time.RFC3339), now.Add(-time.Hour).Format(time.RFC3339)
+	fresh, old := int64(60), int64(7200)
+	left := pyFloat(5)
+	pm := newProviderMap()
+	pm.Set("antigravity", Snapshot{Stale: true, Windows: []Window{
+		{ID: "gemini-weekly", RemainingPercent: &left, ResetsAt: &future, age: &fresh},
+		{ID: "gemini-5h", RemainingPercent: &left, ResetsAt: &past, age: &fresh},
+		{ID: "3p-weekly", RemainingPercent: &left, ResetsAt: &future, age: &old},
+	}})
+	d := buildDispatchReport(&Report{GeneratedAt: now.Format(time.RFC3339), Providers: pm}, 0, 0, true)
+	g := target(t, d, gemini)
+	if end, err := weeklyResetFor(g, now); err != nil || !end.Equal(expiry) {
+		t.Fatal("old sibling blocked a fresh pool", end, err)
+	}
+	if _, err := weeklyResetFor(target(t, d, hosted), now); err == nil {
+		t.Fatal("accepted old pool")
+	}
+	if got := reading(g, "session", g.SessionPercent); got != "100% / Unknown" {
+		t.Fatal("reset session displayed as", got)
+	}
+}
+
 func TestWeeklyOwnerLimits(t *testing.T) {
 	for name, q := range map[string]left{"empty": {80, 0, 0}, "session": {15, 5, 0}, "lockout": {80, 4, 0}} {
 		t.Run(name, func(t *testing.T) {
@@ -159,8 +187,11 @@ func TestOwnerGuardAndDamagedSettings(t *testing.T) {
 		ownerCLI(t, false, "status", "WARNING")
 		ownerCLI(t, false, "doctor", "WARNING")
 		ownerCLI(t, false, "cap global off")
-		if deny, _ := ask(t, "claude", leadJob(leadLine)); !deny {
-			t.Fatal("plain hook allowed corrupt settings")
+		if deny, msg := ask(t, "claude", leadJob(leadLine)); !deny || !strings.Contains(msg, "doctor") {
+			t.Fatal("plain hook should explain corrupt settings", msg)
+		}
+		if c := previewRoute(m{"caller": "claude", "job": leadLine}); c.Plan != "" || !strings.Contains(c.Reason, "doctor") {
+			t.Fatal("preview should explain corrupt settings", c)
 		}
 		checkRoute(t, "claude", leadJob(leadLine), true, "settings")
 	}

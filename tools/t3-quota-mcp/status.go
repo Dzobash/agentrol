@@ -24,7 +24,7 @@ func reading(t DispatchTarget, kind string, pct *pyFloat) string {
 			return fmt.Sprintf("%g%% / %s", *pct, reset)
 		}
 	}
-	return "Unknown"
+	return fmt.Sprintf("%g%% / Unknown", *pct)
 }
 
 func status(out io.Writer, cfg settings, now time.Time) int {
@@ -54,7 +54,7 @@ func status(out io.Writer, cfg settings, now time.Time) int {
 				capText = fmt.Sprintf("<=%g%% -> %d %s", c.Percent, c.Max, from)
 			}
 		}
-		if runsErr == nil {
+		if runsErr == nil && quotaErr == nil {
 			a.quota = states
 			slots = fmt.Sprintf("%d / %d", a.running[plan], a.slotLimit(plan))
 		}

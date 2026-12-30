@@ -416,7 +416,7 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread, callerThread)
 	cfg, err := loadSettings()
 	if err != nil {
-		return startDecision{Target: "unknown", Reason: "Cannot read quota settings. Ask the owner to run doctor."}
+		return startDecision{Target: "unknown", Reason: errSettings.Error()}
 	}
 	key := callKey(harness, tool, call)
 	if key != "" {

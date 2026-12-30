@@ -73,8 +73,23 @@ func routeCommand(args []string) int {
 		fmt.Println(e.Used, e.Reason)
 		return 0
 	}
-	a, err := loadActivity(time.Now().UTC(), "", "", "")
+	now := time.Now().UTC()
+	cfg, err := loadSettings()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "WARNING: quota settings unavailable. Starts blocked.", settingsPath(), err)
+		return 1
+	}
+	if args[0] == "status" {
+		return status(os.Stdout, cfg, now)
+	}
+	for _, plan := range slices.Sorted(maps.Keys(cfg.Expires)) {
+		if now.Before(cfg.Expires[plan]) {
+			fmt.Println("Weekly override", plan, "until", cfg.Expires[plan].Format(time.RFC3339))
+		}
+	}
+	a, err := loadActivity(now, "", "", "")
 	if args[0] == "doctor" {
+		fmt.Println("settings", cfg.hash())
 		for _, field := range health() {
 			fmt.Println(field.K, field.V)
 		}
@@ -96,6 +111,8 @@ func routeCommand(args []string) int {
 		action := "refused"
 		if e.Kind == "override" {
 			action = "granted"
+		} else if e.Kind == "settings" {
+			action = "requested"
 		} else if e.Allowed {
 			action = "allowed"
 		}
@@ -115,6 +132,9 @@ func previewRoute(args map[string]any) choice {
 		return choice{Reason: "Cannot read T3 runs or routing log."}
 	}
 	a.quota, err = routeQuota(now, false)
+	if err == errSettings {
+		return choice{Reason: err.Error()}
+	}
 	if err != nil {
 		return choice{Reason: "Cannot read quota data."}
 	}

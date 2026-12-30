@@ -520,13 +520,18 @@ func (c *startChecker) states(providers []string) (map[string]targetState, error
 		return nil, err
 	}
 	out := map[string]targetState{}
-	for _, t := range buildDispatchReport(report, defaultSessionMin, defaultWeeklyMin, true).Targets {
+	dispatch := buildDispatchReport(report, 0, 0, true)
+	if dispatch.Error != "" {
+		return nil, errSettings
+	}
+	for _, t := range dispatch.Targets {
 		s := targetState{target: t, state: "ok"}
 		age := t.DataAgeSeconds
 		switch {
 		case !t.CanStart: // Also with old data: quota never grows back before the reset.
 			s.state, s.why = "low", strings.Join(t.BlockedBy, "; ")
 		case neverReports[t.Provider]:
+			s.why = t.manualNote
 		// T3 Code leaves out a pool that has not been used yet. The first use brings its data.
 		case t.Quota != "known" || len(t.Windows) == 0:
 			s.state, s.why = "unknown", "there is no quota data"
@@ -593,6 +598,9 @@ func (c *startChecker) decide(s workStart) startDecision {
 	states, err := c.states([]string{s.Provider})
 	if err != nil {
 		d.Reason = "the quota data cannot be read. Ask the owner."
+		if err == errSettings {
+			d.Reason = err.Error()
+		}
 		return d
 	}
 	pools := []string{s.Pool}

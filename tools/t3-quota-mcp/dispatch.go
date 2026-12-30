@@ -70,6 +70,10 @@ type DispatchTarget struct {
 	Windows         []DispatchWindow `json:"windows"`
 	headroom        float64
 	readingEpoch    *float64
+	limits          settings
+	manualNote      string
+
+	Effective DispatchThresholds `json:"effective_thresholds"`
 }
 
 type BlockedSummary struct {
@@ -100,10 +104,13 @@ type DispatchReport struct {
 	Blocked      []BlockedSummary   `json:"blocked"`
 	StaleData    []string           `json:"stale_data"`
 	Targets      []DispatchTarget   `json:"targets,omitempty"`
+
+	Overrides map[string]time.Time `json:"weekly_overrides,omitempty"`
+	Error     string               `json:"error,omitempty"`
 }
 
 const dispatchRule = "Gate for NEW tasks only: never stop or interrupt a running task because of quota. " +
-	"Start new tasks only on targets in can_start, or on Mistral Vibe, which never reports quota. " +
+	"Start new tasks only on targets in can_start, or on Mistral Vibe when listed under can_start_unknown_quota. " +
 	refreshRule + "Your routing order decides between them. Prefer more headroom (can_start is sorted best first) " +
 	"only between otherwise equal options. Do not start tasks on blocked targets before eligible_again_at. " +
 	paceRule
@@ -195,9 +202,17 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 	if t, ok := parseTimestamp(report.GeneratedAt); ok {
 		now = t
 	}
+	cfg, err := loadSettings()
+	if err != nil {
+		return DispatchReport{GeneratedAt: report.GeneratedAt, Error: errSettings.Error()}
+	}
+	at := time.Unix(int64(now), 0)
+	globalSession, _ := resolve(cfg.Session, "global", defaultSessionMin)
+	globalWeekly, _ := resolve(cfg.Weekly, "global", defaultWeeklyMin)
 	out := DispatchReport{
+		Overrides:    map[string]time.Time{},
 		GeneratedAt:  report.GeneratedAt,
-		Thresholds:   DispatchThresholds{pyFloat(sessionMin), pyFloat(weeklyMin)},
+		Thresholds:   DispatchThresholds{pyFloat(max(sessionMin, globalSession)), pyFloat(max(weeklyMin, globalWeekly))},
 		CanStart:     []string{},
 		UnknownQuota: []string{},
 		Pace:         []PaceSummary{},
@@ -261,6 +276,8 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 			if len(byPool[pool]) == 0 {
 				t.Quota, t.headroom = "unknown", -1
 			}
+			sessionFloor, _ := resolve(cfg.Session, t.Target, defaultSessionMin)
+			weeklyFloor, _ := cfg.weekly(t.Target, at)
 			t.DataAgeSeconds = dataAge(byPool[pool], now)
 			var blockResets []*string
 			for _, w := range byPool[pool] {
@@ -271,9 +288,9 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 				rem = float64(*w.effectiveRemaining(now))
 				t.Windows = append(t.Windows, dw)
 
-				min, slot := weeklyMin, &t.WeeklyPercent
+				min, slot := max(weeklyFloor, weeklyMin), &t.WeeklyPercent
 				if kind == "session" {
-					min, slot = sessionMin, &t.SessionPercent
+					min, slot = max(sessionFloor, sessionMin), &t.SessionPercent
 				}
 				eff := pyFloat(rem)
 				if *slot == nil || eff < **slot {
@@ -316,6 +333,19 @@ func buildDispatchReport(report *Report, sessionMin, weeklyMin float64, detail b
 		}
 	}
 
+	for i := range targets {
+		t := &targets[i]
+		t.limits = cfg
+		session, _ := resolve(cfg.Session, t.Target, defaultSessionMin)
+		weekly, source := cfg.weekly(t.Target, at)
+		if source == "override" {
+			out.Overrides[t.Target] = cfg.Expires[t.Target]
+		}
+		t.Effective = DispatchThresholds{pyFloat(max(session, sessionMin)), pyFloat(max(weekly, weeklyMin))}
+		if t.Target == "mistral-vibe" {
+			readMistral().apply(t, at, float64(t.Effective.WeeklyMin))
+		}
+	}
 	sort.SliceStable(targets, func(i, j int) bool { return targets[i].headroom > targets[j].headroom })
 	for _, t := range targets {
 		switch {

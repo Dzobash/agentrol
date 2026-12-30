@@ -22,6 +22,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -32,11 +33,30 @@ func main() {
 }
 
 func run(argv []string) int {
-	if len(argv) > 0 && (argv[0] == "doctor" || argv[0] == "starts" || argv[0] == "override") {
-		return routeCommand(argv)
-	}
-	if len(argv) > 0 && argv[0] == "mistral" {
-		return mistralCommand(argv[1:], time.Now(), os.Stdout)
+	if len(argv) > 0 {
+		switch argv[0] {
+		case "status", "doctor", "starts":
+			return routeCommand(argv)
+		case "mistral", "override", "floor", "cap":
+			if argv[0] == "mistral" && len(argv) == 1 {
+				return mistralCommand(nil, time.Now(), os.Stdout)
+			}
+			if os.Getenv("T3CODE_THREAD_ID") != "" {
+				fmt.Fprintln(os.Stderr, "Owner only. Run this command outside T3 Code.")
+				return 2
+			}
+			if argv[0] == "override" && len(argv) == 2 {
+				return routeCommand(argv)
+			}
+			if argv[0] == "mistral" {
+				return manualCommand(argv[1:])
+			}
+			if err := settingsCommand(argv); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			return 0
+		}
 	}
 	fs := flag.NewFlagSet("t3-quota-mcp", flag.ContinueOnError)
 	fs.Usage = func() {
@@ -50,8 +70,8 @@ func run(argv []string) int {
 	recommend := fs.Bool("recommend", false, "Output ranked provider routing recommendation instead of full snapshot")
 	minRemaining := fs.Float64("min-remaining", defaultMinRemaining, "Minimum remaining % threshold for --recommend")
 	dispatch := fs.Bool("dispatch", false, "Output the dispatch gate (which providers may start a NEW task)")
-	sessionMin := fs.Float64("session-min", defaultSessionMin, "--dispatch: new tasks need MORE than this % left in the 5h session window")
-	weeklyMin := fs.Float64("weekly-min", defaultWeeklyMin, "--dispatch: new tasks need MORE than this % left in the weekly window")
+	sessionMin := fs.Float64("session-min", 0, "--dispatch: new tasks need MORE than this % left in the 5h session window")
+	weeklyMin := fs.Float64("weekly-min", 0, "--dispatch: new tasks need MORE than this % left in the weekly window")
 	detail := fs.Bool("detail", false, "--dispatch: include per-target window details")
 	startCheck := fs.String("start-check", "", "Run as a hook before a tool call of this agent tool (claude, codex, antigravity, vibe, cursor, grok, muse) and refuse a start on a subscription that is too low")
 	noLiveProbe := fs.Bool("no-live-probe", false, "Strictly offline: read local disk caches/SQLite only; never call vendor CLIs")
@@ -114,7 +134,16 @@ func run(argv []string) int {
 	var output any = report
 	switch {
 	case *dispatch:
-		output = buildDispatchReport(report, *sessionMin, *weeklyMin, *detail)
+		if math.IsNaN(*sessionMin) || math.IsNaN(*weeklyMin) || math.IsInf(*sessionMin, 0) || math.IsInf(*weeklyMin, 0) {
+			fmt.Fprintln(os.Stderr, "Invalid dispatch threshold.")
+			return 2
+		}
+		d := buildDispatchReport(report, *sessionMin, *weeklyMin, *detail)
+		if d.Error != "" {
+			fmt.Fprintln(os.Stderr, d.Error)
+			return 1
+		}
+		output = d
 	case *recommend:
 		output = buildRoutingRecommendation(report, *minRemaining)
 	}

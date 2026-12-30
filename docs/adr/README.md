@@ -26,3 +26,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0018](0018-review-before-going-public.md) | Who approves the review before going public, and how long a low reading counts | Accepted |
 | [0019](0019-remove-sol-coordinator-settled-guard-and-route-updates.md) | Remove Sol as coordinator, guard settled threads, and adjust Opus and Mistral 5 routes | Accepted |
 | [0021](0021-low-session-one-slot-cap.md) | One slot when a 5-hour session runs low | Accepted |
+| [0022](0022-owner-configurable-quota-controls.md) | Owner-configurable quota controls | Accepted |

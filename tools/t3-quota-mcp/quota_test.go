@@ -40,6 +40,8 @@ func TestMain(m *testing.M) {
 		os.Stderr.Write(out)
 		testBinary = ""
 	}
+	os.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	os.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -83,6 +85,7 @@ func newFixture(t *testing.T) *fixture {
 		}
 	}
 	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("T3_HOME", f.t3Home)
 	t.Setenv("XDG_CACHE_HOME", f.xdgCache)
 	t.Setenv("XDG_DATA_HOME", f.xdgData)

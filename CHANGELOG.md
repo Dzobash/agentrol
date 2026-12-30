@@ -87,7 +87,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   - Replaced `.agents/routing.md` Section 7 with a reference to [docs/benchmarks.md](docs/benchmarks.md)
     (avoiding a broken relative link in sister-project copies) and trimmed duplicated task-handover
     and review prose without altering tables or policy phrases.
-  - Trimmed `AGENTS.md` from 23,858 to 22,667 bytes via pointer deduplication in the header and
+  - Trimmed `AGENTS.md` from 23,858 to 22,702 bytes via pointer deduplication in the header and
     Sections 2, 3, 5, 6, 8, and 9 (Authority and Sections 1, 4, and 7 untouched, with zero rule loss)
     and clarified that `docs/requirements.md` and `.agents/skills/wrap-up/SKILL.md` are optional
     per-project files.

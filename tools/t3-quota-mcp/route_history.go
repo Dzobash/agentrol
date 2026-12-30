@@ -79,6 +79,7 @@ type activity struct {
 	firstStarts       map[string][]float64
 	bookedStarts      map[string][]float64
 	callerCoordinator bool
+	callerSettled     bool
 	last              string // plan of the thread's latest run
 	working           string // plan of its turn that is running right now
 	note              string
@@ -134,6 +135,90 @@ func emptyOptionalField(v any) bool {
 	return ok && strings.TrimSpace(s) == ""
 }
 
+const settledThreadReason = "This thread is already settled. Do not start new sub-agents here; open a new thread or unsettle this one first."
+
+func hasNonEmptyTimestamp(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case string:
+		return strings.TrimSpace(x) != ""
+	case json.Number:
+		n, err := x.Float64()
+		return err == nil && n > 0
+	case float64:
+		return x > 0
+	case int64:
+		return x > 0
+	case int:
+		return x > 0
+	default:
+		return false
+	}
+}
+
+// isSettledThread reports whether a T3 thread's database row marks it as settled (ADR 0019).
+// An explicit settledOverride="active" overrides settledAt/settled_at; settledOverride="settled",
+// a non-empty settledAt/settled_at timestamp, or settled=true marks the thread as settled.
+func isSettledThread(payloadRaw, settledCol any) bool {
+	if text := strings.TrimSpace(strOrEmpty(payloadRaw)); text != "" {
+		var decoded any
+		if decodeLooseStrict([]byte(text), &decoded) == nil {
+			if payload, ok := asMap(decoded); ok {
+				override := strings.TrimSpace(strOrEmpty(payload["settledOverride"]))
+				if strings.EqualFold(override, "active") {
+					return false
+				}
+				if strings.EqualFold(override, "settled") {
+					return true
+				}
+				if hasNonEmptyTimestamp(payload["settledAt"]) {
+					return true
+				}
+				if b, ok := payload["settled"].(bool); ok && b {
+					return true
+				}
+			}
+		}
+	}
+	return hasNonEmptyTimestamp(settledCol)
+}
+
+func readThreadState(db *sql.DB, threadID string) (payload, settledCol any, found bool, err error) {
+	cols, err := sqliteColumns(db, "orchestration_v2_projection_threads")
+	if err != nil {
+		return nil, nil, false, err
+	}
+	query := `SELECT payload_json, NULL FROM orchestration_v2_projection_threads WHERE thread_id=?`
+	if cols["settled_at"] {
+		query = `SELECT payload_json, settled_at FROM orchestration_v2_projection_threads WHERE thread_id=?`
+	}
+	err = db.QueryRow(query, threadID).Scan(&payload, &settledCol)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, false, nil
+	}
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return payload, settledCol, true, nil
+}
+
+func t3ThreadSettled(threadID string) (bool, error) {
+	if strings.TrimSpace(threadID) == "" {
+		return false, nil
+	}
+	db, err := openT3State()
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+	payload, settledCol, found, err := readThreadState(db, threadID)
+	if err != nil || !found {
+		return false, err
+	}
+	return isSettledThread(payload, settledCol), nil
+}
+
 // Count first runs per (thread, plan), and keep open runs only until a
 // subsequent completion in the same thread. Never compare timestamp strings.
 func loadActivity(now time.Time, own, thread, callerThread string) (activity, error) {
@@ -150,13 +235,13 @@ func loadActivity(now time.Time, own, thread, callerThread string) (activity, er
 	}
 	defer db.Close()
 	if callerThread != "" {
-		var payload any
-		err := db.QueryRow(`SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id=?`, callerThread).Scan(&payload)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		payload, settledCol, found, err := readThreadState(db, callerThread)
+		if err != nil {
 			return a, err
 		}
-		if err == nil {
+		if found {
 			a.callerCoordinator = isCoordinatorPayload(payload)
+			a.callerSettled = isSettledThread(payload, settledCol)
 		}
 	}
 	rows, err := db.Query(`SELECT coalesce(r.thread_id,''), r.requested_at, r.completed_at IS NULL,

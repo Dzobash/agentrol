@@ -31,7 +31,7 @@ The tool refuses every other model, also `claude-fable-5-2` (trailer `Claude Fab
 
 ## 2. Premium Routes and Plans
 
-**Premium routes** are `opus`, `astra`, and `neon` at every effort in Section 3. Only they lead hard work and review high-risk changes, with the efforts that each row lists. Only a route in the `coordinator` row coordinates: `sol@high` may coordinate, but it is not a premium route.
+**Premium routes** are `opus`, `astra`, and `neon` at every effort in Section 3. Only they lead hard work and review high-risk changes, with the efforts that each row lists. Only a route in the `coordinator` row coordinates.
 
 Each plan has its own limits. The quota tool uses these quota targets, also for `caller`:
 
@@ -50,17 +50,17 @@ Every route in a row is good enough for that row. The quota tool [picks one of t
 
 | Kind | Task | Routes |
 |---|---|---|
-| `coordinator` | Coordinator (main thread) | `opus@medium`, `sol@high`, `neon@medium` |
+| `coordinator` | Coordinator (main thread) | `opus@medium`, `neon@medium` |
 | `lead` | Task lead for standard work | `astra@medium` (provisional), `sonnet@high`, `helium@xhigh`, `m5-flash@max` (low-risk trial) |
 | `hard-lead` | Task lead for architecture, hard debugging, concurrency, or risky refactors | `opus@medium`, `astra@medium`, `neon@high` |
 | `build` | Builder: bounded code, small fixes, scripts, or tests | `m5-flash@max`, `glm@high`, `deepseek@high`, `grok@medium` (low-risk trial), `helium@medium`, `haiku@high` |
 | `explore` | Codebase exploration or focused investigation | `m5-flash@high`, `deepseek@high`, `grok@medium`, `helium@medium` |
 | `docs` | Technical writing, docs, README | `m5-flash@high`, `large4@medium`, `terra@medium`, `sonnet@medium` |
-| `research` | Web or documentation research, long reports | `helium@xhigh`, `m5-flash@high` and `deepseek@high` (bounded topics), `grok@medium`, `sonnet@medium`, `sol@high` |
+| `research` | Web or documentation research, long reports | `m5-flash@high` (bounded topics), `helium@xhigh`, `deepseek@high` (bounded topics), `grok@medium`, `sonnet@medium`, `sol@high` |
 | `news` | Current news or X/social information | `grok@medium`, `sol@high` with web search |
 | `bulk` | Bulk extraction, classification, simple text edits | `m5-nano@low`, `glm-flash@low`, `haiku@medium` |
-| `visual` | Screenshots, UI, diagrams, visual checks | `terra@high`, `opus@medium`, `glm-flash@high` for documents and charts |
-| `browser` | Browser or computer use | `terra@high`, `opus@medium` |
+| `visual` | Screenshots, UI, diagrams, visual checks | `terra@high`, `opus@low`, `glm-flash@high` for documents and charts |
+| `browser` | Browser or computer use | `terra@high`, `opus@low` |
 | `translate` | Non-English text or translation | `large4@high`, `sol@high`, `sonnet@medium` |
 | `review` | Low-risk or normal main review | `sol@high`, `helium@xhigh`, `sonnet@high` |
 | `hard-review` | High-risk, critical, or security main review | `astra@high`, `neon@high`, `opus@high` |
@@ -133,6 +133,7 @@ A refusal is final. Never look for a way around it, such as a shell command. Onl
 - **Idle, and this continues its task,** such as a fix for a review finding: begin with `FOLLOW-UP: <that task>`. If its plan is too low, start a new job with the branch, the SHA, and the open findings. The old thread then changes nothing more on that branch. Only when no other plan is free, the check lets the follow-up through.
 - **A new task or a new PR** needs a JOB line, normally with a new agent.
 - **To stop a thread,** use T3's own stop, or a message with only the word `STOP`. That always works. With anything else in it, the message can be refused.
+- **Settled threads:** a settled thread cannot start new sub-agents. The start check refuses them for every model. Open a new thread or unsettle the thread first.
 
 ### Choosing a plan
 
@@ -165,7 +166,7 @@ The owner starts a council with the [`council`](skills/council/SKILL.md) or [`co
 |---|---|---|
 | `council-core` | Review (`council`), core seats | `opus@high`, `astra@high`, `neon@high` |
 | `council-extra` | Review (`council`), extra seats | `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
-| `opinion` | Opinion (`council-opinion`) | `opus@medium`, `sol@high`, `neon@medium`, `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
+| `opinion` | Opinion (`council-opinion`) | `opus@low`, `sol@high`, `neon@medium`, `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium` |
 
 - **Refused seat:** if its plan is too low, leave the seat out and name it in the report. If its plan is full, it waits for a slot, and you tell the owner.
 - **Missing core seat:** `hosted-opus@high` may replace `opus@high`, for low and normal risk only. The tool then names it for `seat=opus`. The other two have no stand-in. With two core seats left, continue only if at least one is from an [independent maker](skills/council/SKILL.md#council). Otherwise, or with only one, use a normal review (`JOB: review`).
@@ -283,7 +284,7 @@ A lead whose own plan is too low still finishes its task. If its builder or revi
 
 These apply before plans, pace, or retries. The tool enforces only a part of them.
 
-- **Irreversible or external actions** (pushes, PRs or issues, deploys, payments, emails, production data, deleting unmerged resources) need explicit owner approval under `AGENTS.md`. Only the coordinator performs them, and only on a premium route from Section 2 or on `sol@high` when it coordinates. Leads, builders, reviewers, and helpers never do. If the coordinator is not on one of those routes, or has reached the coordinator stop, it pauses and gives the owner the exact action, the reviewed SHA, and the open gates.
+- **Irreversible or external actions** (pushes, PRs or issues, deploys, payments, emails, production data, deleting unmerged resources) need explicit owner approval under `AGENTS.md`. Only the coordinator performs them, and only on a premium route from Section 2. Leads, builders, reviewers, and helpers never do. If the coordinator is not on one of those routes, or has reached the coordinator stop, it pauses and gives the owner the exact action, the reviewed SHA, and the open gates.
 - **Vibe work stays bounded and easy to check.** No long autonomous runs, browser or computer use, external actions, or task-lead role, except the low-risk `m5-flash@max` trial below. Its routes may be builders, helpers, or second reviewers.
 - **Grok is read-only,** except the low-risk `grok@medium` build trial below. It may do current information, exploration, research, security search, and second opinions on trial. No main reviews, browser, or computer use. Use it only through the owner's Cursor account, only while Privacy Mode is on there (no training), and never through an API key.
 - **Trials (`risk=low` only, enforced by the tool):** `m5-flash@max` may lead up to 8 tasks (each at most 3 files and 150 changed lines); `grok@medium` may build up to 8 parts (each at most 2 files and 100 changed lines). Never for agent rules, CI, dependencies, or security. Main reviews stay with the review rows. Each trial stops at the third failure (takeover by another model, more than two review rounds, a false claim about tests, or a crossed boundary). Name every trial task and its result in the task report so the owner can count.

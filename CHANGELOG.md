@@ -66,6 +66,12 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- Coordinator routing, settled-thread guard, Opus `low` effort, and Mistral 5 research priority ([ADR 0019](docs/adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)). Reinstall the quota tool and restart T3 Code to use it:
+  - Removed `sol@high` from `coordinator` (only `opus@medium` and `neon@medium` coordinate; no OpenAI model coordinates), and removed the Section 6 external-action exception for Sol.
+  - Both `--start-check --route` and `--start-check` now refuse starting new sub-agents (including `JOB:` sends and refreshes) from an already-settled thread for every model, while still allowing `STOP` and `FOLLOW-UP:`.
+  - Switched `opus@medium` to `opus@low` in `visual`, `browser`, and `opinion` (`coordinator` keeps `opus@medium`).
+  - Placed `m5-flash@high` ahead of `helium@xhigh` in `research`.
+
 - The `council` skill now follows the rule for the lead's maker too: it passes `lead=<maker>`, and for high-risk,
   critical, and security changes the approval of that maker does not count as the independent one
   ([ADR 0017](docs/adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)).

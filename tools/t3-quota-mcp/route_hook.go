@@ -196,6 +196,13 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 	if j.kind != "" {
 		e.Kind, e.Risk = j.kind, j.risk
 	}
+	if a.callerSettled && (!w.Message || strings.HasPrefix(w.Text, "JOB:")) {
+		if w.Provider != "" {
+			e.Used = targetName(w.Provider, w.Pool)
+		}
+		e.Reason = settledThreadReason
+		return
+	}
 	if w.Problem != "" || w.Provider == "" {
 		e.Reason = "Unknown target or invalid call. " + jobHelp()
 		if w.Problem == otherMachine {

@@ -82,10 +82,11 @@ type startDecision struct {
 
 // startChecker holds what the check needs from outside, so that tests can replace it.
 type startChecker struct {
-	collect   func(providers []string) (*Report, error)
-	thread    func(id string) (provider, model string, err error)
-	scheduled func(id string) (provider, model string, err error)
-	refresh   func(target string) (minutesAgo int, ok bool, err error) // books the one refresh task
+	collect       func(providers []string) (*Report, error)
+	thread        func(id string) (provider, model string, err error)
+	scheduled     func(id string) (provider, model string, err error)
+	refresh       func(target string) (minutesAgo int, ok bool, err error) // books the one refresh task
+	callerSettled func() (bool, error)                                     // true when the calling thread is already settled
 }
 
 // ---------------------------------------------------------------------------
@@ -561,6 +562,15 @@ func (c *startChecker) decide(s workStart) startDecision {
 		d.Kind, d.Allow = "stop", true
 		return d
 	}
+	if c.callerSettled != nil && (!s.Message || strings.HasPrefix(text, "JOB:")) {
+		if settled, err := c.callerSettled(); err == nil && settled {
+			if d.Target == "" {
+				d.Target = "unknown"
+			}
+			d.Reason = settledThreadReason
+			return d
+		}
+	}
 	if s.Problem != "" || s.Provider == "" {
 		if s.Problem == "" {
 			s.Problem = "the subscription is unknown"
@@ -906,12 +916,14 @@ func bookRefresh(target string, clock func() float64) (minutesAgo int, ok bool, 
 // some agent tools let the call through when a hook fails.
 func runStartCheck(harness string, in io.Reader, out io.Writer, allowLiveProbe bool) int {
 	clock := func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
+	callerThread := strings.TrimSpace(os.Getenv("T3CODE_THREAD_ID"))
 	c := &startChecker{
 		// Never the cached result: the quota may have dropped since the last look.
-		collect:   func(p []string) (*Report, error) { return collectQuotasWithin(p, allowLiveProbe, nil, 0) },
-		thread:    t3Thread,
-		scheduled: t3ScheduledTask,
-		refresh:   func(target string) (int, bool, error) { return bookRefresh(target, clock) },
+		collect:       func(p []string) (*Report, error) { return collectQuotasWithin(p, allowLiveProbe, nil, 0) },
+		thread:        t3Thread,
+		scheduled:     t3ScheduledTask,
+		refresh:       func(target string) (int, bool, error) { return bookRefresh(target, clock) },
+		callerSettled: func() (bool, error) { return t3ThreadSettled(callerThread) },
 	}
 	raw, err := io.ReadAll(io.LimitReader(in, maxContentLength))
 	if err != nil {

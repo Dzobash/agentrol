@@ -1183,3 +1183,74 @@ func TestRouteLeadMakerHook(t *testing.T) {
 	const withRange = "JOB: review; risk=normal; authors=Mistral; lead=Anthropic; base=abcdef1; head=abcdef2"
 	checkRoute(t, "vibe", launch(withRange, "claudeAgent", "claude-opus-5-6", "effort", "high"), true, "No eligible route")
 }
+
+// ADR 0019: an already-settled thread cannot start new sub-agents on any model,
+// while STOP, FOLLOW-UP, and unsettled/active threads still work.
+func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
+	// Unit checks for isSettledThread.
+	for name, tc := range map[string]struct {
+		payload string
+		col     any
+		want    bool
+	}{
+		"empty":                  {`{}`, nil, false},
+		"null settledAt":         {`{"settledAt":null}`, nil, false},
+		"empty settledAt":        {`{"settledAt":""}`, nil, false},
+		"iso settledAt":          {`{"settledAt":"2026-12-30T02:22:56.975Z"}`, nil, true},
+		"numeric settledAt":      {`{"settledAt":1767061376975}`, nil, true},
+		"settled bool":           {`{"settled":true}`, nil, true},
+		"override settled":       {`{"settledOverride":"settled"}`, nil, true},
+		"override active wins":   {`{"settledAt":"2026-12-30T02:22:56.975Z","settledOverride":"active"}`, "2026-12-30T02:22:56.975Z", false},
+		"settled_at column only": {`{}`, "2026-12-30T02:22:56.975Z", true},
+		"broken json with col":   {`{`, "2026-12-30T02:22:56.975Z", true},
+	} {
+		if got := isSettledThread(tc.payload, tc.col); got != tc.want {
+			t.Errorf("isSettledThread(%s) = %v, want %v", name, got, tc.want)
+		}
+	}
+
+	// End-to-end route hook: every harness/model is refused when the calling thread is settled.
+	routeWorld(t, map[string]left{"codex": plenty, "claude": plenty, gemini: plenty})
+	runs(t,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('settled-coord','codex','codex','{"createdBy":"user","settledAt":"2026-12-30T02:22:56.975Z"}')`,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('active-coord','codex','codex','{"createdBy":"user","settledAt":"2026-12-30T02:22:56.975Z","settledOverride":"active"}')`,
+	)
+	t.Setenv("T3CODE_THREAD_ID", "settled-coord")
+	for _, harness := range []string{"claude", "codex", "antigravity", "vibe"} {
+		checkRoute(t, harness, leadJob(leadLine), true, "already settled")
+	}
+	// Native sub-agent, web-fetch, JOB send, and refresh are all refused from a settled thread.
+	checkRoute(t, "claude", m{"tool_name": "Agent", "tool_input": m{"subagent_type": "web-fetch"}}, true, "already settled")
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": leadLine}), true, "already settled")
+	checkRoute(t, "claude", launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium"), true, "already settled")
+	// STOP and FOLLOW-UP on an existing thread still work.
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP"}), false)
+	runs(t, doneRun)
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "FOLLOW-UP: fix finding"}), false)
+
+	// Explicitly unsettled thread (settledOverride=active) can start normally.
+	routeWorld(t, map[string]left{"codex": plenty})
+	runs(t,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('active-coord','codex','codex','{"createdBy":"user","settledAt":"2026-12-30T02:22:56.975Z","settledOverride":"active"}')`,
+	)
+	t.Setenv("T3CODE_THREAD_ID", "active-coord")
+	checkRoute(t, "claude", leadJob(leadLine), false)
+
+	// Also verify the settled_at column works when present in orchestration_v2_projection_threads.
+	runs(t,
+		`ALTER TABLE orchestration_v2_projection_threads ADD COLUMN settled_at TEXT`,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('settled-col','claudeAgent','claudeAgent','{"createdBy":"user"}','2026-12-30T02:22:56.975Z')`,
+	)
+	t.Setenv("T3CODE_THREAD_ID", "settled-col")
+	checkRoute(t, "claude", leadJob(leadLine), true, "already settled")
+
+	// Non-route --start-check also refuses new sub-agents when callerSettled is true.
+	sc := &startChecker{
+		collect:       func([]string) (*Report, error) { return &Report{Providers: newProviderMap()}, nil },
+		callerSettled: func() (bool, error) { return true, nil },
+	}
+	raw, _ := json.Marshal(leadJob(leadLine))
+	if d, _ := sc.check("claude", raw); d.Allow || !strings.Contains(d.Reason, "already settled") {
+		t.Errorf("non-route startCheck allowed settled thread: %+v", d)
+	}
+}

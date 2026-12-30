@@ -55,8 +55,9 @@ Codebase exploration and focused investigation. Read-only work that benefits fro
 fast models. Mistral 5 Flash leads for the same budget reasons as `build`.
 
 **`docs`** — `m5-flash@high`, `large4@medium`, `terra@medium`, `sonnet@medium`
-Technical writing, docs, README. Mistral 5 Flash handles most docs work; the other routes
-let a different maker review the docs work.
+Technical writing, docs, README. These routes write documentation; main reviewers always come
+from `review`, `hard-review`, or council core seats. The other makers in this row let a different
+maker review the docs work.
 
 **`research`** — `m5-flash@high` (bounded topics), `helium@xhigh`, `deepseek@high` (bounded topics), `grok@medium`, `sonnet@medium`, `sol@high`
 Web or documentation research. `m5-flash@high` was moved ahead of `helium@xhigh` ([ADR 0019](adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md))
@@ -128,6 +129,7 @@ Extra seats for broader perspective. They never give the main review, whatever t
 **`opinion`** — `opus@low`, `sol@high`, `neon@medium`, `m5-flash@high`, `glm@high`, `deepseek@high`, `grok@medium`
 Seats for `council-opinion`. `opus@low` replaced `opus@medium` here ([ADR 0019](adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md))
 because opinion seats do not need medium effort. `sol@high` replaced `astra@medium` ([ADR 0016](adr/0016-use-every-plan-evenly.md)).
+When the owner asks for `"high"`, `opus@high` and `neon@high` are also accepted ([ADR 0019](adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)).
 
 ### Quota guardrails that shape routing
 
@@ -178,8 +180,10 @@ in `.agents/routing.md`:
 - `limits` and `lowSession`: slot limits and the low-session cap. Must match the slot-limit
   descriptions in `.agents/routing.md` Section 4 (Choosing a plan).
 
-**Step 4: Run `make check`.** It verifies that `routes.json` and `.agents/routing.md` agree.
-Fix any mismatch it names, then commit.
+**Step 4: Run `make check`.** It validates the configured catalog and parity between the two
+files (not upstream provider availability). Fix any mismatch it names, then commit. After
+committing, the owner must reinstall `t3-quota-mcp` (`make -C tools/t3-quota-mcp build install`)
+and restart T3 Code for the embedded `routes.json` changes to take effect.
 
 **Common mistakes to avoid:**
 - **Do not put a model in a row its plan cannot serve.** The tool refuses the start.
@@ -212,6 +216,8 @@ This part is a reference for an AI agent helping a user customize or reason abou
 | `security` | `hard-lead` | refused | `hard-review` | `council-core` + `council-extra` |
 
 All risk levels seat every available core and extra seat unless the owner says "only the big three".
+All available seats participate in round 1; later rounds normally bring back only core seats and
+extra seats checking their own confirmed findings ([ADR 0007](adr/0007-bigger-councils.md)).
 Only independent core seats approve; extra seats advise but never give the main review.
 `hosted-opus@high` stands in for `opus@high` on `low`/`normal` risk only. `m5-flash` is excluded
 from `council-extra` when the subject is an unfixed security hole (`noSecurity`).
@@ -223,9 +229,11 @@ from `council-extra` when the subject is an unfixed security hole (`noSecurity`)
 ### Hard invariants enforced by `t3-quota-mcp` and `tools/check.py`
 
 **Maker independence:** The reviewer's maker must differ from the maker of every model that wrote
-part of the change. For `security-verify`, the makers that searched are excluded. For `high`,
-`critical`, and `security` reviews, the `lead=` maker is also excluded. The same-maker exception
-(low/normal risk only, fresh session, all other makers confirmed low) never applies at `high` or above.
+part of the change. For `security-verify`, the makers that searched are excluded, and `security-verify`
+never gets a same-maker exception at any risk level ([ADR 0012](adr/0012-more-routes-security-jobs-and-a-mistral-pace.md)).
+For `high`, `critical`, and `security` reviews, the `lead=` maker is also excluded. The same-maker
+exception (low/normal risk only, fresh session, all other makers confirmed low) never applies at
+`high` or above.
 
 **Council seats are exempt from maker filtering:** All makers participate in a council regardless
 of who authored the change. The `council` skill then withholds independent approval from
@@ -233,9 +241,10 @@ non-independent makers (including the `lead=` maker at `high`/`critical`/`securi
 seat from an author's maker can advise but cannot approve.
 
 **`lead=` rules (outside councils):** Review JOB lines must include `lead=<maker>` whenever a change
-had a task lead, and `base=<sha>; head=<sha>` for commit reviews. For `low`/`normal` risk when the
-lead's maker is not in `authors`, the lead's maker is offered only in a new thread when every
-independent maker's plan is too low, below −15 pace, **or has stale/missing data** (not just full).
+had a task lead, and `base=<sha>; head=<sha>` for commit reviews. For `low` or `normal` risk (when
+the lead's maker is not in `authors`), the lead's maker is offered in a new thread **only when every
+independent maker's plan is confirmed too low or below −15 pace**. A plan that is only full **or has
+stale or missing data** does **not** unlock the lead's maker — the review waits instead.
 For `high`/`critical`/`security`, the lead's maker is never offered.
 
 **`strictReview()`:** Applies to `high`, `critical`, and `security` reviews **and** to any explicit
@@ -248,14 +257,16 @@ no lead-maker exception.
 **`noSecurity`:** Routes listed here are excluded from every job with `risk=security`. Current
 entries: `m5-flash`, `m5-nano`.
 
-**`overflow`:** Routes listed here are used only when no other route in the row is available.
-Current entry: `haiku`.
+**`overflow`:** Routes listed here are skipped unless no non-overflow route in the row is eligible.
+Current entry: `haiku`. With an active owner `t3-quota-mcp override <plan>`, overflow filtering is
+bypassed for that plan, so an `overflow` route on that plan can be selected even when non-overflow
+routes on other plans are available.
 
 **Slot limits:** Each plan has a fixed concurrent-slot limit (`limits` in `routes.json`): 2 for
 `claude`, `codex`, `antigravity:gemini`; 1 for `antigravity:claude-gpt`; 3 for `mistral-vibe`,
 `cursor`. A waiting coordinator (owner-started main thread with no parent) takes no slot on its
 own plan. The owner can run `t3-quota-mcp override <plan>` to prefer one start on a plan for
-15 minutes, which can select an `overflow` route (such as `haiku`) when nothing else is available.
+15 minutes; this also bypasses overflow filtering for that plan (see `overflow` above).
 
 **`lowSession` cap:** With `lowSession`% (default 40) or less of the 5-hour window left, a plan
 allows at most one agent at a time, including reviews. The owner can change or disable this with
@@ -282,20 +293,25 @@ route mode) explicit `mode: "steer"` to a running target remain allowed.
 ### Safe customization checklist for an agent editing `routes.json` and `.agents/routing.md`
 
 `routes.json` is embedded into the `t3-quota-mcp` binary at compile time, so previewing with
-`choose_route` tests the **installed** policy, not your edited files. Follow these steps in order:
+`choose_route` tests the **installed** policy, not your edited files. Agents must never run
+`make install` (writes outside the repo) or restart T3 Code — those steps are owner-only.
 
+**Agent steps:**
 1. **Read both files first.** Understand the current model catalog, plan list, rows, and policy flags.
 2. **Edit both files together.** Every change in `routes.json` has a matching change in `.agents/routing.md`.
    Preserve maker diversity (at least two makers per row where possible), respect `noSecurity`,
    `lowRiskOnly`, and `overflow`, and never change risk definitions or review independence rules
    without a new ADR.
-3. **Run `make check`.** It catches unknown route names or efforts, parity mismatches between
+3. **Verify upstream model IDs** against your providers' current offerings (T3 Code's provider list).
+4. **Run `make check`.** It catches unknown route names or efforts, parity mismatches between
    `routes.json` and `.agents/routing.md`, and policy-flag mismatches. It does not verify upstream
    model IDs against providers.
-4. **Rebuild and reinstall** `t3-quota-mcp` (`make -C tools/t3-quota-mcp build install`) and restart
-   T3 Code, so the embedded policy matches your edited `routes.json`.
-5. **Verify upstream model IDs** against your providers' current offerings (T3 Code's provider list).
-6. **Preview with MCP `choose_route`**: ask any thread to call `choose_route` with your `caller`
+5. **Commit both files in one commit** so the parity check passes on every commit in history, and
+   get review as usual.
+
+**Owner-only steps (hand back to the owner):**
+6. **Rebuild and reinstall** `t3-quota-mcp` (`make -C tools/t3-quota-mcp build install`) and restart
+   T3 Code, so the embedded policy matches the edited `routes.json`.
+7. **Preview with MCP `choose_route`**: ask any thread to call `choose_route` with your `caller`
    quota target and a sample `JOB:` line (for example
    `{"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}`).
-7. **Commit both files in one commit** so the parity check passes on every commit in history.

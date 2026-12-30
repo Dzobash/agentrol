@@ -83,7 +83,7 @@ next to the quota cache. The MCP server can only tighten these controls, never l
 | `t3-quota-mcp cap <global or plan> <5h%> <max>` | Low-session slot cap: with `<5h>%` or less of the 5-hour window left, at most `<max>` agents run on that plan at once. Use `off` or `reset` in place of both numbers to disable the cap or restore inheritance. The threshold must be above 0 and at most 100. The positive slot count cannot raise the normal limit. Plans without a 5-hour window (such as Cursor and Mistral Vibe) have no cap. Setting `global` clears the matching per-plan values |
 | `t3-quota-mcp mistral <used percent> <reset date YYYY-MM-DD>` | Enter the used percent and reset date that Mistral Vibe does not report. `t3-quota-mcp mistral` shows the entry and its age; `t3-quota-mcp mistral clear` removes it |
 
-`t3-quota-mcp override <plan>` is unchanged and separate: it prefers one otherwise eligible start
+`t3-quota-mcp override <plan>` is separate: it prefers one otherwise eligible start
 on that plan for 15 minutes.
 
 ```bash

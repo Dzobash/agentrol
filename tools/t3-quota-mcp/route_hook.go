@@ -191,30 +191,41 @@ func quotaHint(plan, state string) string {
 		m.Provider, m.Model, m.Option, m.Efforts[0], refreshText)
 }
 
+// settledRefusal returns a refusal reason when the calling thread is settled or its
+// settled state cannot be verified, and the call is not a genuine continuation of
+// existing work (ADR 0019).
+func (a *activity) settledRefusal(w workStart, call hookCall, tool string) string {
+	if a.callerSettled == settledActive {
+		return ""
+	}
+	native := ownMessageTools[tool]
+	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
+	plan := targetName(w.Provider, w.Pool)
+	steer := w.Provider != "" && a.working == plan && call.Args["mode"] == "steer" && !truthy(call.Args["outputSchema"])
+	follow := followUpLine.MatchString(w.Text)
+	if promote || (w.Message && !strings.HasPrefix(w.Text, "JOB:") && (follow || (!native && steer))) {
+		return ""
+	}
+	if a.callerSettled == settledYes {
+		return settledThreadReason
+	}
+	return settledUnknownReason
+}
+
 func (a *activity) decide(w workStart, call hookCall, tool, thread string, now time.Time, e *routeEvent) {
 	j, jobErr := parseJob(w.Text)
 	if j.kind != "" {
 		e.Kind, e.Risk = j.kind, j.risk
 	}
+	if reason := a.settledRefusal(w, call, tool); reason != "" {
+		if w.Provider != "" {
+			e.Used = targetName(w.Provider, w.Pool)
+		}
+		e.Reason = reason
+		return
+	}
 	native := ownMessageTools[tool]
 	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
-	if a.callerSettled != settledActive {
-		plan := targetName(w.Provider, w.Pool)
-		active := w.Provider != "" && a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
-		follow := followUpLine.MatchString(w.Text)
-		continuation := promote || (w.Message && !strings.HasPrefix(w.Text, "JOB:") && (follow || (!native && active)))
-		if !continuation {
-			if w.Provider != "" {
-				e.Used = plan
-			}
-			if a.callerSettled == settledYes {
-				e.Reason = settledThreadReason
-			} else {
-				e.Reason = settledUnknownReason
-			}
-			return
-		}
-	}
 	if w.Problem != "" || w.Provider == "" {
 		e.Reason = "Unknown target or invalid call. " + jobHelp()
 		if w.Problem == otherMachine {
@@ -397,6 +408,14 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread, callerThread)
 	key := callKey(harness, tool, call)
 	if d := a.answered(key, now); d != nil && loadErr == nil {
+		if d.Allow && a.callerSettled != settledActive {
+			for _, w := range starts {
+				if reason := a.settledRefusal(w, call, tool); reason != "" {
+					target := cmp.Or(targetName(w.Provider, w.Pool), "unknown")
+					return startDecision{Target: target, Reason: reason}
+				}
+			}
+		}
 		return *d
 	}
 	a.quota, err = routeQuota(now, true)

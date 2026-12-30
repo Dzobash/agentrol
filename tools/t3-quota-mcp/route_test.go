@@ -1239,10 +1239,41 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 	checkRoute(t, "claude", launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium"), true, "already settled")
 	// STOP and FOLLOW-UP on an existing thread still work.
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP"}), false)
+	// A running target refuses ordinary auto/omitted sends from a settled caller, and requires explicit steer.
+	runs(t, `INSERT INTO orchestration_v2_projection_runs (thread_id,requested_at,provider,status) VALUES ('codex-thread',unixepoch()-5,'codex','running')`)
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Check status"}), true, "already settled")
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Check status", "mode": "auto"}), true, "already settled")
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Check status", "mode": "steer"}), false)
 	runs(t, doneRun)
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "FOLLOW-UP: fix finding"}), false)
 
+	// Cached Cursor approval must not bypass newly settled or missing caller state, and must not double-book.
+	routeWorld(t, map[string]left{"codex": plenty})
+	runs(t, `INSERT INTO orchestration_v2_projection_threads VALUES ('cursor-coord','codex','codex','{"createdBy":"user"}')`)
+	t.Setenv("T3CODE_THREAD_ID", "cursor-coord")
+	cursorCall := leadJob(leadLine)
+	cursorCall["cursor_version"] = "1.0"
+	cursorCall["tool_use_id"] = "call-settled-1"
+	cursorCall["conversation_id"] = "conv-settled-1"
+	checkRoute(t, "claude", cursorCall, false)
+	// Same call while still active returns cached approval without double-booking.
+	checkRoute(t, "claude", cursorCall, false)
+	if a, err := loadActivity(time.Now().UTC(), "claude", "", "cursor-coord"); err != nil || a.running["codex"] != 1 {
+		t.Fatalf("cached approval double-booked or failed: running=%d err=%v", a.running["codex"], err)
+	}
+	// Once settled, the identical cached call is refused without double-booking.
+	runs(t, `UPDATE orchestration_v2_projection_threads SET payload_json='{"createdBy":"user","settledAt":"2026-12-30T02:22:56.975Z"}' WHERE thread_id='cursor-coord'`)
+	checkRoute(t, "claude", cursorCall, true, "already settled")
+	// Once the caller row disappears, the identical cached call fails closed without double-booking.
+	runs(t, `DELETE FROM orchestration_v2_projection_threads WHERE thread_id='cursor-coord'`)
+	checkRoute(t, "claude", cursorCall, true, "Cannot verify whether this thread is settled")
+	if a, err := loadActivity(time.Now().UTC(), "claude", "", ""); err != nil || a.running["codex"] != 1 {
+		t.Fatalf("refused cached replay changed booking count: running=%d err=%v", a.running["codex"], err)
+	}
+
 	// Missing caller row and malformed payload fail closed in route mode (including native followup_task).
+	routeWorld(t, map[string]left{"codex": plenty, "claude": plenty, gemini: plenty})
+	runs(t, `INSERT INTO orchestration_v2_projection_threads VALUES ('broken-coord','codex','codex','{')`)
 	t.Setenv("T3CODE_THREAD_ID", "missing-thread")
 	checkRoute(t, "claude", leadJob(leadLine), true, "Cannot verify whether this thread is settled")
 	checkRoute(t, "codex", m{"tool_name": "followup_task", "tool_input": m{"message": leadLine}}, true, "Cannot verify whether this thread is settled")

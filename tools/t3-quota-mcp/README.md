@@ -129,7 +129,7 @@ support it show them to every agent that has the tools.
 The agent tools run this before a tool call. It reads the call as JSON from stdin, and answers in the format of
 that agent tool. It reads every source again and never uses the cached result. A call that would start work on a target that is blocked, unknown, or whose data is missing or more than 60 minutes
 old is refused. A reading that shows a low plan counts until the reset, also when it is older
-([ADR 0018](../../docs/adr/0018-review-before-going-public.md)). The thread's subscription comes from `statev2.sqlite`. It always exits 0 with an
+([ADR 0018](../../docs/adr/0018-review-before-going-public.md)). The thread's subscription comes from `statev2.sqlite`. When `T3CODE_THREAD_ID` is set, both `--start-check` and `--start-check --route` also check that thread's settlement state and refuse new starts if it is already settled or if its state cannot be verified ([ADR 0019](../../docs/adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)); `STOP`, `FOLLOW-UP:`, and (in route mode) explicit `mode: "steer"` to a running target remain allowed, and the agent should ask the owner to unsettle the thread or start a new one. It always exits 0 with an
 answer, because some agent tools let the call through when a hook fails. Refusals and used
 exceptions go to `starts.log` next to the quota cache, without task texts. `refreshes.json` there makes
 sure that a target gets only one refresh task in 10 minutes. See

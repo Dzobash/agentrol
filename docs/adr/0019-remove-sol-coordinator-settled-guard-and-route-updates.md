@@ -14,9 +14,10 @@ In real use after [ADR 0016](0016-use-every-plan-evenly.md), three routing and l
 2. **Opus effort on lighter jobs:** `visual`, `browser`, and `opinion` do not need `opus@medium`
    when `opus@low` is enough and saves Claude quota. `coordinator` stays on `opus@medium` until
    `opus@low` is tested on a real coordinator thread.
-3. **Mistral 5 priority:** Mistral Vibe still has spare capacity, and `m5-flash@high` was already
-   first in `build`, `explore`, `docs`, `second`, and `council-extra`, but still sat behind
-   `helium@xhigh` in `research`.
+3. **Mistral 5 priority:** Mistral Vibe still has spare capacity, and `m5-flash` was already
+   first in `build` and `second` (`m5-flash@max`) as well as `explore`, `docs`, and
+   `council-extra` (`m5-flash@high`), but `m5-flash@high` still sat behind `helium@xhigh` in
+   `research`.
 
 ## Decision
 
@@ -33,10 +34,12 @@ In real use after [ADR 0016](0016-use-every-plan-evenly.md), three routing and l
    - In `tools/t3-quota-mcp`, both `--start-check --route` and `--start-check` inspect the calling
      thread (`T3CODE_THREAD_ID`) in T3 Code's SQLite state (`orchestration_v2_projection_threads`).
    - If the calling thread is settled (`settledAt` / `settled_at`, `settled: true`, or
-     `settledOverride: "settled"`, unless `settledOverride: "active"`), starting any new sub-agent
-     (including `delegate_task`, native sub-agent tools, `create_threads`, `t3_thread_launch`,
-     `QUOTA-REFRESH`, and `JOB:` sends) is refused for every model. `STOP` and `FOLLOW-UP:` to an
-     existing thread remain allowed so running work can still be stopped or finished.
+     `settledOverride: "settled"`, unless `settledOverride: "active"`), or if `T3CODE_THREAD_ID`
+     is supplied and its row or payload cannot be read (fail-closed), starting new work (including
+     `delegate_task`, native sub-agent tools, `create_threads`, `t3_thread_launch`,
+     `QUOTA-REFRESH`, `JOB:` sends, and non-follow-up sends to idle threads) is refused for every
+     model. `STOP` and `FOLLOW-UP:` (or messaging an active running turn in route mode) remain
+     allowed so running work can still be stopped or finished.
 3. **Switch Opus to `low` in lighter rows.**
    - Add `"low"` to `opus` efforts in `routes.json`, and switch `opus@medium` to `opus@low` in
      `visual`, `browser`, and `opinion` (`council-opinion` with `"high"` still accepts `opus@high`).

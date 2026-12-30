@@ -196,12 +196,24 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 	if j.kind != "" {
 		e.Kind, e.Risk = j.kind, j.risk
 	}
-	if a.callerSettled && (!w.Message || strings.HasPrefix(w.Text, "JOB:")) {
-		if w.Provider != "" {
-			e.Used = targetName(w.Provider, w.Pool)
+	native := ownMessageTools[tool]
+	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
+	if a.callerSettled != settledActive {
+		plan := targetName(w.Provider, w.Pool)
+		active := w.Provider != "" && a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
+		follow := followUpLine.MatchString(w.Text)
+		continuation := native || promote || (w.Message && !strings.HasPrefix(w.Text, "JOB:") && (active || follow))
+		if !continuation {
+			if w.Provider != "" {
+				e.Used = plan
+			}
+			if a.callerSettled == settledYes {
+				e.Reason = settledThreadReason
+			} else {
+				e.Reason = settledUnknownReason
+			}
+			return
 		}
-		e.Reason = settledThreadReason
-		return
 	}
 	if w.Problem != "" || w.Provider == "" {
 		e.Reason = "Unknown target or invalid call. " + jobHelp()
@@ -221,8 +233,6 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 		}
 	}
 	m, effort := selection(w.Selection)
-	native := ownMessageTools[tool]
-	promote := tool == "t3_queue" && call.Args["action"] == "promote_to_steer"
 	switch {
 	case tool == "Agent" && e.Tool == "claude" && call.Args["subagent_type"] == "web-fetch":
 		e.Kind, e.Allowed, e.Reason = "web-fetch", q == "ok", "Page reader."

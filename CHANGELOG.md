@@ -83,7 +83,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   - `HOW-TO.md` documents optional personal auto-compaction settings at 200,000 tokens for Claude and Codex without refusing jobs on long threads.
 
 - Routing, plan selection, and review order updated to use every subscription more evenly ([ADR 0016](docs/adr/0016-use-every-plan-evenly.md)). Reinstall the quota tool and restart T3 Code to use it:
-  - `sol@max` is removed everywhere; `sol@high` replaces `astra@medium` in `coordinator` and `opinion` (and may perform owner-approved external actions when coordinating, without becoming a premium route), and stays as the only OpenAI route in `review` and `security-verify` (where `opus@high` joins it).
+  - `sol@max` is removed everywhere; `sol@high` replaces `astra@medium` in `coordinator` and `opinion` (and may perform owner-approved external actions when coordinating, without becoming a premium route — coordinator and external-action parts superseded by ADR 0019), and stays as the only OpenAI route in `review` and `security-verify` (where `opus@high` joins it).
   - `astra@medium` is provisional in `lead` and joins `opus@medium` and `neon@high` in `hard-lead`; Mistral Vibe and Grok get wider rows and three concurrent slots (removing the opinion-seat special case on Mistral Vibe).
   - The pace band narrows from 10 to 3 points, and the caller's own plan now wins when it is more than 5 points above the best other plan (instead of 10).
   - Task leads hand bounded testable parts to `build` jobs by default when less work than building directly.

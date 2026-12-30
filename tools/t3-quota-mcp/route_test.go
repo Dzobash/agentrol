@@ -1115,7 +1115,6 @@ func TestRouteWaitingCoordinatorSlot(t *testing.T) {
 		"delegated":        `{"createdBy":"user","delegatedFrom":{"threadId":"coord-1"}}`,
 		"missing mark":     `{"modelSelection":{"instanceId":"codex"}}`,
 		"unclear lineage":  `{"createdBy":"user","lineage":"bad"}`,
-		"broken json":      `{`,
 	} {
 		for _, running := range []bool{false, true} {
 			t.Run(name, func(t *testing.T) {
@@ -1123,6 +1122,9 @@ func TestRouteWaitingCoordinatorSlot(t *testing.T) {
 				checkRoute(t, "codex", leadJob(leadLine), true, "full")
 			})
 		}
+	}
+	if isCoordinatorPayload("{") {
+		t.Error("broken json must not be treated as a coordinator")
 	}
 
 	// choose_route does not know the calling thread: stays on the safe side and notes the difference.
@@ -1184,28 +1186,32 @@ func TestRouteLeadMakerHook(t *testing.T) {
 	checkRoute(t, "vibe", launch(withRange, "claudeAgent", "claude-opus-5-6", "effort", "high"), true, "No eligible route")
 }
 
-// ADR 0019: an already-settled thread cannot start new sub-agents on any model,
-// while STOP, FOLLOW-UP, and unsettled/active threads still work.
+// ADR 0019: an already-settled thread (or a supplied caller thread whose settled state
+// cannot be verified) cannot start new work on any model, while STOP, FOLLOW-UP, and
+// confirmed active/unsettled threads still work.
 func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
-	// Unit checks for isSettledThread.
+	// Unit checks for classifySettledThread.
 	for name, tc := range map[string]struct {
-		payload string
+		payload any
 		col     any
-		want    bool
+		want    settledState
 	}{
-		"empty":                  {`{}`, nil, false},
-		"null settledAt":         {`{"settledAt":null}`, nil, false},
-		"empty settledAt":        {`{"settledAt":""}`, nil, false},
-		"iso settledAt":          {`{"settledAt":"2026-12-30T02:22:56.975Z"}`, nil, true},
-		"numeric settledAt":      {`{"settledAt":1767061376975}`, nil, true},
-		"settled bool":           {`{"settled":true}`, nil, true},
-		"override settled":       {`{"settledOverride":"settled"}`, nil, true},
-		"override active wins":   {`{"settledAt":"2026-12-30T02:22:56.975Z","settledOverride":"active"}`, "2026-12-30T02:22:56.975Z", false},
-		"settled_at column only": {`{}`, "2026-12-30T02:22:56.975Z", true},
-		"broken json with col":   {`{`, "2026-12-30T02:22:56.975Z", true},
+		"empty json":             {`{}`, nil, settledActive},
+		"null settledAt":         {`{"settledAt":null}`, nil, settledActive},
+		"empty settledAt":        {`{"settledAt":""}`, nil, settledActive},
+		"iso settledAt":          {`{"settledAt":"2026-12-30T02:22:56.975Z"}`, nil, settledYes},
+		"numeric settledAt":      {`{"settledAt":1767061376975}`, nil, settledYes},
+		"settled bool":           {`{"settled":true}`, nil, settledYes},
+		"override settled":       {`{"settledOverride":"settled"}`, nil, settledYes},
+		"override active wins":   {`{"settledAt":"2026-12-30T02:22:56.975Z","settledOverride":"active"}`, "2026-12-30T02:22:56.975Z", settledActive},
+		"settled_at column only": {`{}`, "2026-12-30T02:22:56.975Z", settledYes},
+		"broken json with col":   {`{`, "2026-12-30T02:22:56.975Z", settledYes},
+		"broken json no col":     {`{`, nil, settledUnknown},
+		"null payload no col":    {nil, nil, settledUnknown},
+		"empty payload no col":   {"", nil, settledUnknown},
 	} {
-		if got := isSettledThread(tc.payload, tc.col); got != tc.want {
-			t.Errorf("isSettledThread(%s) = %v, want %v", name, got, tc.want)
+		if got := classifySettledThread(tc.payload, tc.col); got != tc.want {
+			t.Errorf("classifySettledThread(%s) = %v, want %v", name, got, tc.want)
 		}
 	}
 
@@ -1213,20 +1219,27 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 	routeWorld(t, map[string]left{"codex": plenty, "claude": plenty, gemini: plenty})
 	runs(t,
 		`INSERT INTO orchestration_v2_projection_threads VALUES ('settled-coord','codex','codex','{"createdBy":"user","settledAt":"2026-12-30T02:22:56.975Z"}')`,
-		`INSERT INTO orchestration_v2_projection_threads VALUES ('active-coord','codex','codex','{"createdBy":"user","settledAt":"2026-12-30T02:22:56.975Z","settledOverride":"active"}')`,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('broken-coord','codex','codex','{')`,
 	)
 	t.Setenv("T3CODE_THREAD_ID", "settled-coord")
 	for _, harness := range []string{"claude", "codex", "antigravity", "vibe"} {
 		checkRoute(t, harness, leadJob(leadLine), true, "already settled")
 	}
-	// Native sub-agent, web-fetch, JOB send, and refresh are all refused from a settled thread.
+	// Native sub-agent, web-fetch, JOB send, ordinary new-task send, and refresh are all refused.
 	checkRoute(t, "claude", m{"tool_name": "Agent", "tool_input": m{"subagent_type": "web-fetch"}}, true, "already settled")
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": leadLine}), true, "already settled")
+	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Start a new task"}), true, "already settled")
 	checkRoute(t, "claude", launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium"), true, "already settled")
 	// STOP and FOLLOW-UP on an existing thread still work.
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP"}), false)
 	runs(t, doneRun)
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "FOLLOW-UP: fix finding"}), false)
+
+	// Missing caller row and malformed payload fail closed in route mode.
+	t.Setenv("T3CODE_THREAD_ID", "missing-thread")
+	checkRoute(t, "claude", leadJob(leadLine), true, "Cannot verify whether this thread is settled")
+	t.Setenv("T3CODE_THREAD_ID", "broken-coord")
+	checkRoute(t, "claude", leadJob(leadLine), true, "Cannot verify whether this thread is settled")
 
 	// Explicitly unsettled thread (settledOverride=active) can start normally.
 	routeWorld(t, map[string]left{"codex": plenty})
@@ -1244,13 +1257,43 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 	t.Setenv("T3CODE_THREAD_ID", "settled-col")
 	checkRoute(t, "claude", leadJob(leadLine), true, "already settled")
 
-	// Non-route --start-check also refuses new sub-agents when callerSettled is true.
-	sc := &startChecker{
-		collect:       func([]string) (*Report, error) { return &Report{Providers: newProviderMap()}, nil },
-		callerSettled: func() (bool, error) { return true, nil },
+	// End-to-end plain --start-check hook binary (without --route).
+	runPlainHook := func(t *testing.T, input m) string {
+		t.Helper()
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(testBinary, "--start-check", "claude", "--no-live-probe")
+		cmd.Stdin = bytes.NewReader(raw)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("plain start-check failed: %v\n%s", err, out)
+		}
+		return string(out)
 	}
-	raw, _ := json.Marshal(leadJob(leadLine))
-	if d, _ := sc.check("claude", raw); d.Allow || !strings.Contains(d.Reason, "already settled") {
-		t.Errorf("non-route startCheck allowed settled thread: %+v", d)
+	// Settled thread: refuses new sub-agent and ordinary new-task send, allows STOP and FOLLOW-UP.
+	t.Setenv("T3CODE_THREAD_ID", "settled-col")
+	if out := runPlainHook(t, leadJob(leadLine)); !strings.Contains(out, `"deny"`) || !strings.Contains(out, "already settled") {
+		t.Errorf("plain start-check allowed delegate_task from settled thread: %s", out)
+	}
+	if out := runPlainHook(t, call("t3_thread_send", m{"threadId": "codex-thread", "message": "Do a brand new task"})); !strings.Contains(out, `"deny"`) || !strings.Contains(out, "already settled") {
+		t.Errorf("plain start-check allowed ordinary new-task send from settled thread: %s", out)
+	}
+	if out := runPlainHook(t, call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP"})); strings.Contains(out, `"deny"`) {
+		t.Errorf("plain start-check blocked STOP from settled thread: %s", out)
+	}
+	if out := runPlainHook(t, call("t3_thread_send", m{"threadId": "codex-thread", "message": "FOLLOW-UP: fix finding"})); strings.Contains(out, `"deny"`) {
+		t.Errorf("plain start-check blocked FOLLOW-UP from settled thread: %s", out)
+	}
+	// Missing row fails closed in plain --start-check.
+	t.Setenv("T3CODE_THREAD_ID", "missing-thread")
+	if out := runPlainHook(t, leadJob(leadLine)); !strings.Contains(out, `"deny"`) || !strings.Contains(out, "Cannot verify whether this thread is settled") {
+		t.Errorf("plain start-check allowed missing caller row: %s", out)
+	}
+	// Unreadable/missing T3 database fails closed in plain --start-check when T3CODE_THREAD_ID is set.
+	t.Setenv("T3_HOME", t.TempDir())
+	if out := runPlainHook(t, leadJob(leadLine)); !strings.Contains(out, `"deny"`) || !strings.Contains(out, "Cannot verify whether this thread is settled") {
+		t.Errorf("plain start-check allowed unreadable DB: %s", out)
 	}
 }

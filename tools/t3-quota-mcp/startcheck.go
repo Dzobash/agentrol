@@ -86,7 +86,7 @@ type startChecker struct {
 	thread        func(id string) (provider, model string, err error)
 	scheduled     func(id string) (provider, model string, err error)
 	refresh       func(target string) (minutesAgo int, ok bool, err error) // books the one refresh task
-	callerSettled func() (bool, error)                                     // true when the calling thread is already settled
+	callerSettled func() (settledState, error)                             // active, settled, or unknown for the calling thread
 }
 
 // ---------------------------------------------------------------------------
@@ -562,13 +562,21 @@ func (c *startChecker) decide(s workStart) startDecision {
 		d.Kind, d.Allow = "stop", true
 		return d
 	}
-	if c.callerSettled != nil && (!s.Message || strings.HasPrefix(text, "JOB:")) {
-		if settled, err := c.callerSettled(); err == nil && settled {
-			if d.Target == "" {
-				d.Target = "unknown"
+	if c.callerSettled != nil {
+		continuation := s.Message && followUpLine.MatchString(text)
+		if !continuation {
+			state, err := c.callerSettled()
+			if err != nil || state != settledActive {
+				if d.Target == "" {
+					d.Target = "unknown"
+				}
+				if err == nil && state == settledYes {
+					d.Reason = settledThreadReason
+				} else {
+					d.Reason = settledUnknownReason
+				}
+				return d
 			}
-			d.Reason = settledThreadReason
-			return d
 		}
 	}
 	if s.Problem != "" || s.Provider == "" {
@@ -923,7 +931,7 @@ func runStartCheck(harness string, in io.Reader, out io.Writer, allowLiveProbe b
 		thread:        t3Thread,
 		scheduled:     t3ScheduledTask,
 		refresh:       func(target string) (int, bool, error) { return bookRefresh(target, clock) },
-		callerSettled: func() (bool, error) { return t3ThreadSettled(callerThread) },
+		callerSettled: func() (settledState, error) { return t3ThreadSettledState(callerThread) },
 	}
 	raw, err := io.ReadAll(io.LimitReader(in, maxContentLength))
 	if err != nil {

@@ -490,6 +490,7 @@ def check_routes(text: str, policy: dict) -> list[str]:
                     f"plans below {policy['minPace']}", f"more than {policy['ownSession']}% of its 5-hour window",
                     f"above +{policy['ownPace']} or", f"more than {policy['ownLead']} points above the best other plan",
                     f"by {policy['startPenalty']} points, at most {policy['maxStartPenalty']}",
+                    f"With {policy['lowSession']}% or less of its 5-hour window left, a plan has at most one slot, including reviews.",
                     f"within {policy['band']} points"]
         if two:
             expected.append("two on the other plans")
@@ -497,6 +498,7 @@ def check_routes(text: str, policy: dict) -> list[str]:
                 or sorted(named(r"three on ((?:`[^`]+`(?:, | and )?)+)", rules, policy["limits"])) != sorted(three)
                 or not all(phrase in rules.replace("−", "-") for phrase in expected)
                 or named(r"an overflow route \(([^)]*)\)", rules) != policy["overflow"]
+                or type(policy["lowSession"]) not in (int, float) or not 0 < policy["lowSession"] <= 100
                 or isinstance(policy["startPenalty"], bool) or isinstance(policy["maxStartPenalty"], bool)
                 or policy["startPenalty"] <= 0 or policy["maxStartPenalty"] < policy["startPenalty"]):
             return ["plan limits, pace or overflow differ from routing.md"]

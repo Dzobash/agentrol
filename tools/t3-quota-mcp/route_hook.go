@@ -256,6 +256,8 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 			e.Reason = "Too little quota for the page reader."
 		} else if q != "ok" {
 			e.Reason = quotaHint(plan, q)
+		} else if a.capped(plan) && a.full(plan) {
+			e.Allowed, e.Reason = false, a.fullReason(plan)
 		}
 		return
 	case native || promote || w.Message && !strings.HasPrefix(w.Text, "JOB:"):
@@ -295,7 +297,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 				e.Reason += " Wait until " + *reset + "."
 			}
 		} else if a.full(plan) {
-			e.Reason = plan + " is full. Wait for a slot before refreshing."
+			e.Reason = a.fullReason(plan) + " Wait for a slot before refreshing."
 		} else if q == "unknown" && m.Plan == plan && m.Model == policy.Models[policy.Refresh[plan]].Model {
 			minutes, ok, err := bookRefresh(plan, func() float64 { return float64(time.Now().Unix()) })
 			if err != nil {
@@ -322,8 +324,12 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 	}
 	e.Risk = j.risk
 	key := threadKey(thread, plan)
-	c := chooseRoute(j, a.forThread(key, plan))
+	state := a.forThread(key, plan)
+	c := chooseRoute(j, state)
 	e.Chosen, e.Reason = c.Plan, c.refusal(tool)
+	if c.Plan != "" && c.Plan != plan && q == "ok" && state.capped(plan) && state.full(plan) {
+		e.Reason += " " + state.fullReason(plan)
+	}
 	if c.newThread && !slices.Contains([]string{"delegate_task", "create_threads", "t3_thread_launch"}, tool) {
 		return
 	}

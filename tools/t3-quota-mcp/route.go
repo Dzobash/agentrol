@@ -22,6 +22,7 @@ type routeModel struct {
 
 type routingPolicy struct {
 	MinPace, OwnPace, OwnLead, OwnSession, Band float64
+	LowSession                                  float64
 	StartPenalty, MaxStartPenalty               float64
 	Overflow, NoSecurity                        []string
 	LowRiskOnly                                 map[string][]string
@@ -181,8 +182,29 @@ func (s routeState) isOwn(plan string) bool {
 	return plan == s.own || strings.HasPrefix(plan, s.own+":")
 }
 
+// ADR 0021: only a known low session reduces the usual limit.
+func (s routeState) capped(plan string) bool {
+	session := s.quota[plan].target.SessionPercent
+	return policy.Limits[plan] > 1 && session != nil && float64(*session) <= policy.LowSession
+}
+
 func (s routeState) full(plan string) bool {
-	return s.running[plan] >= policy.Limits[plan]
+	return s.running[plan] >= policy.Limits[plan] || s.capped(plan) && s.running[plan] >= 1
+}
+
+func (s routeState) fullReason(plan string) string {
+	reason := plan + " is full."
+	if !s.capped(plan) {
+		return reason
+	}
+	reason += fmt.Sprintf(" Low 5-hour session (%g%% or less remaining) limits this plan to 1 slot.", policy.LowSession)
+	target := s.quota[plan].target
+	for _, w := range target.Windows {
+		if w.Kind == "session" && !w.ResetPassed && w.RemainingPercent == *target.SessionPercent && w.ResetsAt != nil {
+			return reason + " Session resets at " + *w.ResetsAt + "."
+		}
+	}
+	return reason
 }
 
 // row returns the row that the kind and the risk select (ADR 0020).
@@ -319,9 +341,9 @@ func pickRoute(j job, s routeState) choice {
 			continue
 		}
 		if q.state == "low" || s.full(plan) {
-			reason := "low"
+			label := plan + " low."
 			if q.state == "ok" {
-				reason, b.fullPlan = "full", plan
+				label, b.fullPlan = s.fullReason(plan), plan
 				if pace >= policy.MinPace && b.onlyFull == "" {
 					b.onlyFull = plan
 				}
@@ -330,7 +352,6 @@ func pickRoute(j job, s routeState) choice {
 					b.first, b.free, b.earliest = plan, epochToISO(ts), ts
 				}
 			}
-			label := plan + " " + reason + "."
 			if !slices.Contains(b.blocked, label) {
 				b.blocked = append(b.blocked, label)
 			}
@@ -384,7 +405,7 @@ func pickRoute(j job, s routeState) choice {
 	}
 	if len(candidates) == 0 && leadMaker != "" {
 		if main.onlyFull != "" {
-			return choice{Reason: main.onlyFull + " is full. Wait for a slot from an independent maker." + notice}
+			return choice{Reason: s.fullReason(main.onlyFull) + " Wait for a slot from an independent maker." + notice}
 		}
 		if notice != "" && len(j.authors) == 0 {
 			return choice{Free: free, Reason: "Check independent plans first." + notice}
@@ -393,7 +414,7 @@ func pickRoute(j job, s routeState) choice {
 	if len(candidates) == 0 && j.review() && !j.council() && !j.strictReview() && len(j.authors) > 0 {
 		// Only confirmed low quota can rule out an in-scope independent plan (ADR 0011).
 		if fullIndependent != "" {
-			return choice{Reason: fullIndependent + " is full. Wait for a slot from an independent maker." + notice}
+			return choice{Reason: s.fullReason(fullIndependent) + " Wait for a slot from an independent maker." + notice}
 		}
 		if notice != "" {
 			return choice{Free: free, Reason: "Check independent plans first." + notice}

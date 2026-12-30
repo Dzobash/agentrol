@@ -12,7 +12,7 @@
   "refresh": {"codex":"terra","antigravity:gemini":"helium","antigravity:claude-gpt":"hosted-opus","cursor":"grok"},
   "limits": {"claude":2,"codex":2,"antigravity:gemini":2,"antigravity:claude-gpt":1,"mistral-vibe":3,"cursor":3},
   "models": {
-    "opus": {"provider":"claudeAgent","model":"claude-opus-5-6","maker":"Anthropic","option":"effort","efforts":["medium","high"],"plan":"claude","trailer":"Claude Opus 5.6 <noreply@anthropic.com>"},
+    "opus": {"provider":"claudeAgent","model":"claude-opus-5-6","maker":"Anthropic","option":"effort","efforts":["low","medium","high"],"plan":"claude","trailer":"Claude Opus 5.6 <noreply@anthropic.com>"},
     "sonnet": {"provider":"claudeAgent","model":"claude-sonnet-5-6","maker":"Anthropic","option":"effort","efforts":["medium","high"],"plan":"claude","trailer":"Claude Sonnet 5.6 <noreply@anthropic.com>"},
     "haiku": {"provider":"claudeAgent","model":"claude-haiku-5-5","maker":"Anthropic","option":"effort","efforts":["medium","high"],"plan":"claude","trailer":"Claude Haiku 5.5 <noreply@anthropic.com>"},
     "astra": {"provider":"codex","model":"gpt-6.3-astra","maker":"OpenAI","option":"reasoningEffort","efforts":["medium","high"],"plan":"codex","trailer":"GPT-6.3-Astra <noreply@openai.com>"},
@@ -30,17 +30,17 @@
     "grok": {"provider":"cursor","model":"grok-4.7","maker":"xAI","option":"reasoning_effort","efforts":["medium"],"plan":"cursor","trailer":"Grok 4.7 <noreply@x.ai>"}
   },
   "rows": {
-    "coordinator": {"title":"Coordinator (main thread)","routes":["opus@medium","sol@high","neon@medium"]},
+    "coordinator": {"title":"Coordinator (main thread)","routes":["opus@medium","neon@medium"]},
     "lead": {"title":"Task lead for standard work","routes":["astra@medium","sonnet@high","helium@xhigh","m5-flash@max"]},
     "hard-lead": {"title":"Task lead for architecture, hard debugging, concurrency, or risky refactors","routes":["opus@medium","astra@medium","neon@high"]},
     "build": {"title":"Builder: bounded code, small fixes, scripts, or tests","routes":["m5-flash@max","glm@high","deepseek@high","grok@medium","helium@medium","haiku@high"]},
     "explore": {"title":"Codebase exploration or focused investigation","routes":["m5-flash@high","deepseek@high","grok@medium","helium@medium"]},
     "docs": {"title":"Technical writing, docs, README","routes":["m5-flash@high","large4@medium","terra@medium","sonnet@medium"]},
-    "research": {"title":"Web or documentation research, long reports","routes":["helium@xhigh","m5-flash@high","deepseek@high","grok@medium","sonnet@medium","sol@high"]},
+    "research": {"title":"Web or documentation research, long reports","routes":["m5-flash@high","helium@xhigh","deepseek@high","grok@medium","sonnet@medium","sol@high"]},
     "news": {"title":"Current news or X/social information","routes":["grok@medium","sol@high"]},
     "bulk": {"title":"Bulk extraction, classification, simple text edits","routes":["m5-nano@low","glm-flash@low","haiku@medium"]},
-    "visual": {"title":"Screenshots, UI, diagrams, visual checks","routes":["terra@high","opus@medium","glm-flash@high"]},
-    "browser": {"title":"Browser or computer use","routes":["terra@high","opus@medium"]},
+    "visual": {"title":"Screenshots, UI, diagrams, visual checks","routes":["terra@high","opus@low","glm-flash@high"]},
+    "browser": {"title":"Browser or computer use","routes":["terra@high","opus@low"]},
     "translate": {"title":"Non-English text or translation","routes":["large4@high","sol@high","sonnet@medium"]},
     "review": {"title":"Low-risk or normal main review","routes":["sol@high","helium@xhigh","sonnet@high"]},
     "hard-review": {"title":"High-risk, critical, or security main review","routes":["astra@high","neon@high","opus@high"]},
@@ -49,6 +49,6 @@
     "security-verify": {"title":"Security check: try to disprove each finding, read-only","routes":["sol@high","opus@high"]},
     "council-core": {"title":"Review (`council`), core seats","routes":["opus@high","astra@high","neon@high"]},
     "council-extra": {"title":"Review (`council`), extra seats","routes":["m5-flash@high","glm@high","deepseek@high","grok@medium"]},
-    "opinion": {"title":"Opinion (`council-opinion`)","routes":["opus@medium","sol@high","neon@medium","m5-flash@high","glm@high","deepseek@high","grok@medium"]}
+    "opinion": {"title":"Opinion (`council-opinion`)","routes":["opus@low","sol@high","neon@medium","m5-flash@high","glm@high","deepseek@high","grok@medium"]}
   }
 }

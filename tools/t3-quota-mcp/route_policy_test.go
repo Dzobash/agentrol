@@ -103,23 +103,44 @@ func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
 		t.Errorf("selection accepted sol@max: %+v %q", m, eff)
 	}
 	wantRows := map[string][]string{
-		"coordinator":     {"opus@medium", "sol@high", "neon@medium"},
+		"coordinator":     {"opus@medium", "neon@medium"},
 		"lead":            {"astra@medium", "sonnet@high", "helium@xhigh", "m5-flash@max"},
 		"hard-lead":       {"opus@medium", "astra@medium", "neon@high"},
 		"build":           {"m5-flash@max", "glm@high", "deepseek@high", "grok@medium", "helium@medium", "haiku@high"},
 		"explore":         {"m5-flash@high", "deepseek@high", "grok@medium", "helium@medium"},
 		"docs":            {"m5-flash@high", "large4@medium", "terra@medium", "sonnet@medium"},
-		"research":        {"helium@xhigh", "m5-flash@high", "deepseek@high", "grok@medium", "sonnet@medium", "sol@high"},
+		"research":        {"m5-flash@high", "helium@xhigh", "deepseek@high", "grok@medium", "sonnet@medium", "sol@high"},
+		"visual":          {"terra@high", "opus@low", "glm-flash@high"},
+		"browser":         {"terra@high", "opus@low"},
 		"review":          {"sol@high", "helium@xhigh", "sonnet@high"},
 		"hard-review":     {"astra@high", "neon@high", "opus@high"},
 		"second":          {"m5-flash@max", "glm@high", "deepseek@high", "grok@medium"},
 		"security-verify": {"sol@high", "opus@high"},
-		"opinion":         {"opus@medium", "sol@high", "neon@medium", "m5-flash@high", "glm@high", "deepseek@high", "grok@medium"},
+		"opinion":         {"opus@low", "sol@high", "neon@medium", "m5-flash@high", "glm@high", "deepseek@high", "grok@medium"},
 	}
 	for kind, want := range wantRows {
 		if !slices.Equal(policy.Rows[kind].Routes, want) {
 			t.Errorf("row %s = %v, want %v", kind, policy.Rows[kind].Routes, want)
 		}
+	}
+	// ADR 0019: chooseRoute never offers Sol (or any OpenAI route) for coordinator, even when
+	// Claude and Gemini are low and Codex is healthy.
+	p50, p10 := pyFloat(50), pyFloat(10)
+	s := routeState{
+		own: "antigravity:gemini",
+		quota: map[string]targetState{
+			"codex":              {state: "ok", target: DispatchTarget{WeeklyPace: &p50}},
+			"claude":             {state: "low", why: "weekly 4% <= 10%"},
+			"antigravity:gemini": {state: "low", why: "session 10% <= 15%"},
+		},
+		running: map[string]int{},
+	}
+	if c := chooseRoute(job{kind: "coordinator", risk: "normal"}, s); c.Plan != "" {
+		t.Errorf("coordinator must not fall back to Sol/Codex when Opus and Neon are low, got %+v", c)
+	}
+	s.quota["claude"] = targetState{state: "ok", target: DispatchTarget{WeeklyPace: &p10}}
+	if c := chooseRoute(job{kind: "coordinator", risk: "normal"}, s); c.Plan != "claude" || len(c.Routes) != 1 || c.Routes[0].Model != "claude-opus-5-6" || c.Routes[0].Effort != "medium" {
+		t.Errorf("coordinator should keep opus@medium, got %+v", c)
 	}
 }
 
@@ -527,9 +548,9 @@ func TestRouteRiskAndOpinion(t *testing.T) {
 			t.Errorf("unsafe build: %+v", c)
 		}
 	}
-	for _, seat := range []string{"opus", "neon"} {
+	for seat, baseEffort := range map[string]string{"opus": "low", "neon": "medium"} {
 		c := chooseRoute(job{kind: "opinion", risk: "normal", seat: seat}, s)
-		if len(c.Routes) != 2 || c.Routes[0].Effort != "medium" || c.Routes[1].Effort != "high" {
+		if len(c.Routes) != 2 || c.Routes[0].Effort != baseEffort || c.Routes[1].Effort != "high" {
 			t.Errorf("%s efforts: %+v", seat, c)
 		}
 	}

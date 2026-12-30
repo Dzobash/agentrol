@@ -133,7 +133,7 @@ A refusal is final. Never look for a way around it, such as a shell command. Onl
 - **Idle, and this continues its task,** such as a fix for a review finding: begin with `FOLLOW-UP: <that task>`. If its plan is too low, start a new job with the branch, the SHA, and the open findings. The old thread then changes nothing more on that branch. Only when no other plan is free, the check lets the follow-up through.
 - **A new task or a new PR** needs a JOB line, normally with a new agent.
 - **To stop a thread,** use T3's own stop, or a message with only the word `STOP`. That always works. With anything else in it, the message can be refused.
-- **Settled threads:** a settled thread cannot start new sub-agents. The start check refuses them for every model. Open a new thread or unsettle the thread first.
+- **Settled threads:** a settled thread cannot start new sub-agents. The start check refuses them for every model. Ask the owner to unsettle the thread or start a new one.
 
 ### Choosing a plan
 

@@ -202,7 +202,7 @@ func (a *activity) decide(w workStart, call hookCall, tool, thread string, now t
 		plan := targetName(w.Provider, w.Pool)
 		active := w.Provider != "" && a.working == plan && call.Args["mode"] != "queue" && call.Args["mode"] != "restart" && !truthy(call.Args["outputSchema"])
 		follow := followUpLine.MatchString(w.Text)
-		continuation := native || promote || (w.Message && !strings.HasPrefix(w.Text, "JOB:") && (active || follow))
+		continuation := promote || (w.Message && !strings.HasPrefix(w.Text, "JOB:") && (follow || (!native && active)))
 		if !continuation {
 			if w.Provider != "" {
 				e.Used = plan

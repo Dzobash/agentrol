@@ -1209,6 +1209,10 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 		"broken json no col":     {`{`, nil, settledUnknown},
 		"null payload no col":    {nil, nil, settledUnknown},
 		"empty payload no col":   {"", nil, settledUnknown},
+		"malformed settledAt":    {`{"settledAt":{}}`, nil, settledUnknown},
+		"malformed settled":      {`{"settled":"yes"}`, nil, settledUnknown},
+		"malformed override":     {`{"settledOverride":123}`, nil, settledUnknown},
+		"unknown override value": {`{"settledOverride":"maybe"}`, nil, settledUnknown},
 	} {
 		if got := classifySettledThread(tc.payload, tc.col); got != tc.want {
 			t.Errorf("classifySettledThread(%s) = %v, want %v", name, got, tc.want)
@@ -1225,19 +1229,24 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 	for _, harness := range []string{"claude", "codex", "antigravity", "vibe"} {
 		checkRoute(t, harness, leadJob(leadLine), true, "already settled")
 	}
-	// Native sub-agent, web-fetch, JOB send, ordinary new-task send, and refresh are all refused.
+	// Native sub-agent, web-fetch, JOB send, ordinary new-task send, native followup_task without FOLLOW-UP, and refresh are all refused.
 	checkRoute(t, "claude", m{"tool_name": "Agent", "tool_input": m{"subagent_type": "web-fetch"}}, true, "already settled")
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": leadLine}), true, "already settled")
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "Start a new task"}), true, "already settled")
+	checkRoute(t, "codex", m{"tool_name": "followup_task", "tool_input": m{"message": leadLine}}, true, "already settled")
+	checkRoute(t, "codex", m{"tool_name": "followup_task", "tool_input": m{"message": "Start a new task"}}, true, "already settled")
+	checkRoute(t, "codex", m{"tool_name": "followup_task", "tool_input": m{"message": "FOLLOW-UP: fix finding"}}, false)
 	checkRoute(t, "claude", launch(refreshText, "codex", "gpt-6.1-terra", "reasoningEffort", "medium"), true, "already settled")
 	// STOP and FOLLOW-UP on an existing thread still work.
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "STOP"}), false)
 	runs(t, doneRun)
 	checkRoute(t, "claude", call("t3_thread_send", m{"threadId": "codex-thread", "message": "FOLLOW-UP: fix finding"}), false)
 
-	// Missing caller row and malformed payload fail closed in route mode.
+	// Missing caller row and malformed payload fail closed in route mode (including native followup_task).
 	t.Setenv("T3CODE_THREAD_ID", "missing-thread")
 	checkRoute(t, "claude", leadJob(leadLine), true, "Cannot verify whether this thread is settled")
+	checkRoute(t, "codex", m{"tool_name": "followup_task", "tool_input": m{"message": leadLine}}, true, "Cannot verify whether this thread is settled")
+	checkRoute(t, "codex", m{"tool_name": "followup_task", "tool_input": m{"message": "FOLLOW-UP: fix finding"}}, false)
 	t.Setenv("T3CODE_THREAD_ID", "broken-coord")
 	checkRoute(t, "claude", leadJob(leadLine), true, "Cannot verify whether this thread is settled")
 

@@ -62,7 +62,7 @@ In real use after [ADR 0016](0016-use-every-plan-evenly.md), three routing and l
 
 - When both `claude` and `antigravity:gemini` are blocked, `choose_route` returns no coordinator
   route and a coordinator stop waits for the first of those two plans to reset.
-- Any agent inside a settled thread must open a new thread or unsettle the thread before starting
-  new sub-agents.
+- Any agent inside a settled thread must ask the owner to unsettle the thread or start a new one
+  before starting new sub-agents.
 - Reinstall `t3-quota-mcp` (`make -C tools/t3-quota-mcp install`) and restart T3 Code so the
   updated embedded policy and settled-thread guard take effect.

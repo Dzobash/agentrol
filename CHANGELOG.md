@@ -6,6 +6,12 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Added
 
+- The quota tool now shows each plan's limits and usage with `status`. Owners can set
+  session and weekly floors, change the low-session cap and lift a weekly floor until
+  reset. Valid manual Mistral readings also count in dispatch and both start checks
+  ([ADR 0022](docs/adr/0022-owner-configurable-quota-controls.md)). Reinstall and restart once for the new tool.
+  Further settings changes apply on the next call.
+
 - GitHub Actions runs `make check` and scans files and Git history with Betterleaks.
   Dependabot groups monthly updates for actions and Go dependencies
   ([ADR 0014](docs/adr/0014-public-ci.md)).
@@ -103,7 +109,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 - Copies of the shared files now carry agentrol's own MIT notice.
 - A template for pull requests.
 
-- With 40% or less of its 5-hour window left, a plan allows one agent at a time, including reviews.
+- By default, with 40% or less of its 5-hour window left, a plan allows one agent at a time, including reviews.
   Running jobs continue. Refusals explain the limit and show the session reset when known
   ([ADR 0021](docs/adr/0021-low-session-one-slot-cap.md)).
 - The route check is switched on: every start needs a JOB line, and the quota tool chooses plan and model. Leads start

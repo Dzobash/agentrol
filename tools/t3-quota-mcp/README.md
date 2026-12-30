@@ -85,7 +85,8 @@ The binary is self-contained, so you can copy it to any machine with the same OS
 | `--mcp` | off | Run the MCP stdio server |
 | `--version` | – | Print the version |
 
-Both `-flag` and `--flag` work.
+Both `-flag` and `--flag` work. The defaults shown are the built-in ones; the owner can change the
+floors and the low-session cap with `floor` and `cap` ([Owner controls](#owner-controls)).
 
 ## Dispatch gate (`check_dispatch_eligibility` / `--dispatch`)
 
@@ -94,14 +95,18 @@ It never says anything about running tasks. A task started above the threshold i
 
 | Rule | Behaviour |
 |---|---|
-| 5-hour session window (`window_duration_mins` 300) | new task only if **more than 15%** is left |
-| Weekly window (`window_duration_mins` 10080) | new task only if **more than 10%** is left |
+| 5-hour session window (`window_duration_mins` 300) | new task only if **more than the 5-hour floor** is left (built-in default 15%) |
+| Weekly window (`window_duration_mins` 10080) | new task only if **more than the weekly floor** is left (built-in default 10%; an active `override weekly` allows any positive weekly balance for that plan) |
 | Both windows | both must pass; a provider without a session window (Grok, Cursor) is checked on weekly only |
 | One window missing, the other known | the missing one counts as 100% remaining (nothing used since its reset), so it never blocks |
 | Window reset time already passed | counts as 100% remaining (the window has started over), so it never blocks |
 | Antigravity | gated per pool: `antigravity:gemini` and `antigravity:claude-gpt` |
 | No quota data at all (Mistral Vibe, OpenCode) | listed under `can_start_unknown_quota` (Antigravity: per pool, also when only the other pool has data). Only Mistral Vibe may start like this. For Claude open Usage → Limits. For other stale plans see the refresh rule below |
 | T3 Code usage-limit lockout | whole provider blocked until the lockout ends |
+
+The floors are the built-in defaults; the owner can change them per plan or globally with `floor`
+([Owner controls](#owner-controls)). Plans without a 5-hour window (such as Cursor and Mistral
+Vibe) have no 5h floor and no slot cap; their weekly floor still applies.
 
 The numbers are trusted as shown, without a margin for old data. `stale_data` lists providers with at least one
 kept window more than 15 minutes old (or without a known reading time).
@@ -149,10 +154,12 @@ know the calling thread (so it counts the caller's own slot on the safe side; a 
 slot on its own plan at the actual start check). The hook checks again, including available commits in the current
 repository and the calling thread (`T3CODE_THREAD_ID`).
 
-With 40% or less of its 5-hour window left, a plan allows one agent at a time, including reviews.
-A waiting coordinator still takes no slot on its own plan. Running jobs continue. The quota gate
-(15% session, 10% weekly), weekly pace and plans without a known session percentage are unchanged.
-A refusal explains the limit and gives the session reset time when known.
+With 40% or less of its 5-hour window left, a plan allows one agent at a time, including reviews
+(built-in default; the owner can change the threshold and the maximum with `cap`, see
+[Owner controls](#owner-controls)). A waiting coordinator still takes no slot on its own plan.
+Running jobs continue. The quota gate (15% session, 10% weekly by default), weekly pace and plans
+without a known session percentage are unchanged. A refusal explains the limit and gives the
+session reset time when known.
 
 ```text
 JOB: <kind>; risk=<low|normal|high|critical|security>
@@ -194,10 +201,10 @@ t3-quota-mcp mistral          # shows the entry and its age
 t3-quota-mcp mistral clear
 ```
 
-They stay on this computer, in `mistral.json` next to the quota cache. Only the route choice uses them
-([ADR 0012](../../docs/adr/0012-more-routes-security-jobs-and-a-mistral-pace.md)). The pace is % left minus % of the month
-left, counted as 30 days up to the end of the reset date. At 10% left or less the plan counts as low. An entry that is
-missing, older than 7 days or past its reset date changes nothing: pace 0, never blocked. `choose_route` then says so
+They stay on this computer, in `mistral.json` next to the quota cache. Dispatch and both start checks use them
+([ADR 0022](../../docs/adr/0022-owner-configurable-quota-controls.md)). The pace is % left minus % of the month
+left, counted as 30 days up to the end of the reset date. At or below the weekly floor the plan counts as low. An entry that is
+missing, older than 7 days or past its reset date changes nothing: pace 0, with usage-limit lockouts still enforced. `choose_route` then says so
 if the job could use Mistral.
 
 ### Weekly pace
@@ -214,6 +221,44 @@ the week left**:
 Pace is advice and never blocks a target. Targets without a known weekly reset have no entry.
 
 Try it: `./t3-quota-mcp.sh --dispatch` or `./t3-quota-mcp.sh --dispatch --detail --provider antigravity`.
+
+## Owner controls
+
+Only the owner may change these settings. Run changes yourself in a terminal.
+The tool refuses changes when `T3CODE_THREAD_ID` is nonempty and logs requests in `routes.log`
+next to the quota cache. The MCP server can only tighten these controls, never loosen them.
+
+| Command | Effect |
+|---|---|
+| `t3-quota-mcp status` | One human-readable overview per plan: 5h and weekly remaining % and resets, weekly pace, effective floors and cap with sources, override expiry, running slots and settings path. `Unknown` means missing and `N/A` means unsupported |
+| `t3-quota-mcp override weekly <plan>` | Lifts the weekly floor for `<plan>` until its next known weekly reset (for Mistral Vibe, the reset date entered with `t3-quota-mcp mistral`), so its remaining weekly percent can be spent. Never lifts 0% weekly, an active usage-limit lockout, or the 5-hour session floor. `t3-quota-mcp override weekly <plan> clear` removes it immediately |
+| `t3-quota-mcp floor <global or plan> <5h or weekly> <pct>` | Sets that soft-stop floor to `<pct>` percent, in [0, 100). `reset` instead of `<pct>` restores inheritance. Setting `global` clears the matching per-plan values |
+| `t3-quota-mcp cap <global or plan> <5h%> <max>` | Low-session slot cap: with `<5h>%` or less of the 5-hour window left, at most `<max>` agents run on that plan at once. Use `off` or `reset` in place of both numbers to disable the cap or restore inheritance. The threshold must be above 0 and at most 100. The positive slot count cannot raise the normal limit. Plans without a 5-hour window (such as Cursor and Mistral Vibe) have no cap. Setting `global` clears the matching per-plan values |
+
+`t3-quota-mcp override <plan>` is unchanged and separate: it prefers one otherwise eligible start
+on that plan for 15 minutes.
+
+```bash
+t3-quota-mcp status
+t3-quota-mcp override weekly codex          # spend the rest of codex's week before its reset
+t3-quota-mcp override weekly codex clear
+t3-quota-mcp floor global weekly 5          # weekly floor 5% for every plan
+t3-quota-mcp floor claude 5h 20             # 5-hour floor 20% for Claude only
+t3-quota-mcp floor claude 5h reset
+t3-quota-mcp cap global 40 1                # the default: at 40% or less, one agent per plan
+t3-quota-mcp cap codex 30 2
+t3-quota-mcp cap global off
+```
+
+A plan inherits the global value, then the built-in default. A global reset clears the matching
+plan values too. Granting a weekly override requires a fresh reading and a future reset.
+If several weekly windows apply, the first reset ends the override.
+
+Floors, caps and weekly overrides live in one versioned JSON file at
+`$XDG_CONFIG_HOME/t3-quota-mcp/settings.json` (fallback `~/.config/t3-quota-mcp/settings.json`),
+written atomically with mode 0600 and read fresh on every call, so a change applies without
+restarting T3 Code. A malformed file **blocks new starts** until it is fixed.
+`t3-quota-mcp doctor` prints the settings file's hash next to the build fingerprints.
 
 ## Registering as an MCP server
 

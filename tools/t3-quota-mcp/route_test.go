@@ -534,13 +534,13 @@ func TestRouteLegacyText(t *testing.T) {
 	const oldPace = "weekly_pace is weekly % left minus % of the week left, best first: positive means quota " +
 		"would go unused, negative means it runs out before the reset. It never blocks a target."
 	const oldDispatch = "Gate for NEW tasks only: never stop or interrupt a running task because of quota. " +
-		"Start new tasks only on targets in can_start, or on Mistral Vibe, which never reports quota. " +
+		"Start new tasks only on targets in can_start, or on Mistral Vibe when listed under can_start_unknown_quota. " +
 		oldRefresh + "Your routing order decides between them. Prefer more headroom (can_start is sorted best first) " +
 		"only between otherwise equal options. Do not start tasks on blocked targets before eligible_again_at. " +
 		oldPace
 	const oldInstructions = "Quota gate for every agent that starts work. Right before each start, " +
 		"call check_dispatch_eligibility with detail: true. A NEW task for an existing thread is a start too. " +
-		"Only start new tasks on targets listed in can_start, or on Mistral Vibe, which never reports quota. " + oldRefresh +
+		"Only start new tasks on targets listed in can_start, or on Mistral Vibe when listed under can_start_unknown_quota. " + oldRefresh +
 		"The gate only filters: your project's own routing order still decides among eligible targets. " +
 		"Prefer more headroom (can_start is sorted best first) only between otherwise equal options. " +
 		"Never start a task on a blocked target " +

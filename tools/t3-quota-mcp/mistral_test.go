@@ -54,7 +54,12 @@ func TestMistralPace(t *testing.T) {
 		"after the reset":     {entry(99, "2030-01-09", time.Hour), "ok", "old", 0},
 		"on the reset day":    {entry(99, "2030-01-10", time.Hour), "low", "", -2.3},
 	} {
-		q := tc.e.apply(targetState{state: "ok"}, now)
+		q := targetState{state: "ok", target: DispatchTarget{CanStart: true}}
+		tc.e.apply(&q.target, now, defaultWeeklyMin)
+		q.why = q.target.manualNote
+		if !q.target.CanStart {
+			q.state = "low"
+		}
 		pace := 0.0
 		if q.target.WeeklyPace != nil {
 			pace = float64(*q.target.WeeklyPace)
@@ -64,7 +69,9 @@ func TestMistralPace(t *testing.T) {
 			t.Errorf("%s got %+v pace %v", name, q, pace)
 		}
 	}
-	if q := entry(20, "2030-01-24", 0).apply(targetState{state: "low"}, now); q.state != "low" {
+	locked := DispatchTarget{CanStart: false}
+	entry(20, "2030-01-24", 0).apply(&locked, now, defaultWeeklyMin)
+	if locked.CanStart {
 		t.Error("the entry lifted a lockout")
 	}
 }
@@ -111,10 +118,10 @@ func TestMistralRoute(t *testing.T) {
 		t.Errorf("low entry: %+v", c)
 	}
 	checkRoute(t, "claude", deepseek, true, "grok-4.7")
-	// Without --route the entry changes nothing.
+	// ADR 0022 applies the same floor to dispatch and both hooks.
 	report, err := collectQuotas([]string{"mistral-vibe"}, false, nil)
-	if err != nil || len(buildDispatchReport(report, defaultSessionMin, defaultWeeklyMin, true).UnknownQuota) != 1 {
-		t.Error("the entry reached the quota gate", err)
+	if err != nil || len(buildDispatchReport(report, defaultSessionMin, defaultWeeklyMin, true).Blocked) != 1 {
+		t.Error("the entry did not reach the quota gate", err)
 	}
 	if err := os.WriteFile(mistralFile(), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)

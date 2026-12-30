@@ -58,9 +58,6 @@ func routeQuota(now time.Time, repair bool) (map[string]targetState, error) {
 	}
 	check := startChecker{collect: func([]string) (*Report, error) { return report, nil }}
 	states, err := check.states(providers)
-	if q, ok := states["mistral-vibe"]; ok {
-		states["mistral-vibe"] = readMistral().apply(q, now)
-	}
 	if busy {
 		for plan, q := range states {
 			if q.state == "unknown" {
@@ -417,7 +414,20 @@ func checkRoutes(harness string, raw []byte) startDecision {
 	now := time.Now().UTC()
 	callerThread := strings.TrimSpace(os.Getenv("T3CODE_THREAD_ID"))
 	a, loadErr := loadActivity(now, targetName(provider, poolOf(provider, call.Model)), thread, callerThread)
+	cfg, err := loadSettings()
+	if err != nil {
+		return startDecision{Target: "unknown", Reason: "Cannot read quota settings. Ask the owner to run doctor."}
+	}
 	key := callKey(harness, tool, call)
+	if key != "" {
+		// Expiry or a settings change invalidates even a recent duplicate answer.
+		for plan, end := range cfg.Expires {
+			if !now.Before(end) {
+				delete(cfg.Expires, plan)
+			}
+		}
+		key = threadKey(key, cfg.hash())
+	}
 	if d := a.answered(key, now); d != nil && loadErr == nil {
 		if d.Allow && a.callerSettled != settledActive {
 			for _, w := range starts {

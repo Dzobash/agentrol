@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -80,7 +81,7 @@ func mcpTools() []any {
 			{"name", "check_dispatch_eligibility"},
 			{"description", "Quota gate for orchestrators: which providers (and Antigravity pools) may receive a NEW task. " +
 				"A target can start only if its 5-hour session window has more than session_min_remaining_percent left " +
-				"and its weekly window more than weekly_min_remaining_percent. Blocked targets include eligible_again_at. " +
+				"and its weekly window more than weekly_min_remaining_percent. Arguments can only raise owner floors. Blocked targets include eligible_again_at. " +
 				"weekly_pace shows which plans are under-used (positive) or over-used (negative) for their weekly reset. " +
 				"Never use this to stop running tasks."},
 			{"inputSchema", obj{
@@ -89,12 +90,10 @@ func mcpTools() []any {
 					{"providers", providerArray("Optional subset of candidate providers. Omit for all.")},
 					{"session_min_remaining_percent", obj{
 						{"type", "number"},
-						{"default", pyFloat(defaultSessionMin)},
 						{"description", "New tasks need MORE than this % left in the 5-hour session window."},
 					}},
 					{"weekly_min_remaining_percent", obj{
 						{"type", "number"},
-						{"default", pyFloat(defaultWeeklyMin)},
 						{"description", "New tasks need MORE than this % left in the weekly window."},
 					}},
 					{"detail", obj{
@@ -129,7 +128,7 @@ func mcpTools() []any {
 const mcpInstructions = "Quota gate for every agent that starts work. " +
 	"If your project's rules ask for a JOB line, follow them and use choose_route instead of the rest of this text. Right before each start, " +
 	"call check_dispatch_eligibility with detail: true. A NEW task for an existing thread is a start too. " +
-	"Only start new tasks on targets listed in can_start, or on Mistral Vibe, which never reports quota. " + refreshRule +
+	"Only start new tasks on targets listed in can_start, or on Mistral Vibe when listed under can_start_unknown_quota. " + refreshRule +
 	"The gate only filters: your project's own routing order still decides among eligible targets. " +
 	"Prefer more headroom (can_start is sorted best first) only between otherwise equal options. " +
 	"Never start a task on a blocked target " +
@@ -352,14 +351,14 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 			}
 			return toolText(req.ID, buildRoutingRecommendation(report, minRem), false)
 		case "check_dispatch_eligibility":
-			sessionMin, weeklyMin := defaultSessionMin, defaultWeeklyMin
+			var sessionMin, weeklyMin float64
 			for key, dst := range map[string]*float64{
 				"session_min_remaining_percent": &sessionMin,
 				"weekly_min_remaining_percent":  &weeklyMin,
 			} {
 				if v, ok := args[key]; ok {
 					f, ok := toFloat(v)
-					if !ok {
+					if !ok || math.IsNaN(f) || math.IsInf(f, 0) {
 						return rpcError(req.ID, -32602, key+" must be a number")
 					}
 					*dst = f
@@ -371,7 +370,8 @@ func handleMCPRequestWithProbe(body json.RawMessage, allowLiveProbe bool) (resp 
 				return toolText(req.ID, obj{{"error", mcpCollectError}}, true)
 			}
 			// Compact: this tool is meant to be called every few minutes.
-			return toolTextFmt(req.ID, buildDispatchReport(report, sessionMin, weeklyMin, truthy(args["detail"])), false, true)
+			d := buildDispatchReport(report, sessionMin, weeklyMin, truthy(args["detail"]))
+			return toolTextFmt(req.ID, d, d.Error != "", true)
 		}
 		return rpcError(req.ID, -32601, "Unknown tool: "+pyStr(name))
 	}

@@ -1,7 +1,7 @@
 package main
 
 // Mistral Vibe reports no quota, so the owner enters two numbers from Mistral's page now
-// and then. Only the route choice uses them (ADR 0012).
+// and then. Dispatch and route selection share this manual period (ADR 0022).
 
 import (
 	"encoding/json"
@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	mistralMin     = 10.0 // % left at which the plan counts as low
 	mistralLife    = 7 * 24 * time.Hour
 	mistralMonth   = 30 * 24 * time.Hour
 	mistralMaxDays = 31
@@ -73,22 +72,50 @@ func (e mistralEntry) problem(now time.Time) string {
 	return ""
 }
 
-func (e mistralEntry) apply(q targetState, now time.Time) targetState {
-	if q.state != "ok" {
-		return q // T3 Code reports a lockout.
-	}
-	if q.why = e.problem(now); q.why != "" {
-		return q
+func (e mistralEntry) apply(t *DispatchTarget, now time.Time, floor float64) {
+	t.manualNote = e.problem(now)
+	if t.manualNote != "" {
+		return
 	}
 	end, _ := e.end()
 	left := 100 - e.Used
 	pace := pyFloat(round1(left - clamp(float64(end.Sub(now))/float64(mistralMonth)*100, 0, 100)))
-	q.target.WeeklyPace = &pace
-	if left <= mistralMin {
-		reset := epochToISO(float64(end.Unix()))
-		q.state, q.target.EligibleAgainAt = "low", &reset
+	remaining, reset := pyFloat(left), epochToISO(float64(end.Unix()))
+	age := max(int64(0), int64(now.Sub(e.Entered).Seconds()))
+	t.WeeklyPace, t.WeeklyPercent, t.DataAgeSeconds = &pace, &remaining, &age
+	t.Quota, t.Stale, t.headroom = "known", false, left
+	t.Windows = append(t.Windows, DispatchWindow{ID: "manual", Label: "Manual period", Kind: "weekly", RemainingPercent: remaining, ResetsAt: &reset})
+	if left <= floor {
+		t.BlockedBy = append(t.BlockedBy, fmt.Sprintf("manual period %g%% <= %g%%", left, floor))
+		if t.CanStart {
+			t.EligibleAgainAt = &reset
+		} else {
+			t.EligibleAgainAt = latestReset([]*string{&reset, t.EligibleAgainAt})
+		}
+		t.CanStart = false
 	}
-	return q
+}
+
+func manualCommand(args []string) int {
+	unlock, err := routeLock()
+	if err != nil {
+		return 1
+	}
+	defer unlock()
+	now := time.Now().UTC()
+	reason := "Requested manual period update."
+	if len(args) == 1 && args[0] == "clear" {
+		reason = "Requested manual period removal."
+	} else if len(args) != 2 {
+		return mistralCommand(args, now, os.Stdout)
+	} else if _, err := parseMistral(args[0], args[1], now); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	if writeEvents([]routeEvent{{Time: now, Tool: "cli", Kind: "settings", Used: "mistral-vibe", Reason: reason}}) != nil {
+		return 1
+	}
+	return mistralCommand(args, now, os.Stdout)
 }
 
 func mistralCommand(args []string, now time.Time, out io.Writer) int {

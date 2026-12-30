@@ -7,6 +7,7 @@
 | See how agents publish, clean up, and hand over | [Publishing](../.agents/publishing.md) |
 | See what agents check before they suggest a tool | [Dependencies](../.agents/dependencies.md) |
 | See or change which model does what | [Model routing](../.agents/routing.md) |
+| Understand why each route exists and design your own | [Routing guide](routing-guide.md) |
 | Compare model benchmark scores | [Benchmarks](benchmarks.md) |
 | See the short commands (skills) | [Skills](../.agents/skills/README.md) |
 | Build and connect the quota tool | [t3-quota-mcp](../tools/t3-quota-mcp/README.md) |

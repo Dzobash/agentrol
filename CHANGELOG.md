@@ -8,7 +8,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 - Pre-public human-facing documentation refresh: `README.md` and `tools/t3-quota-mcp/README.md`
   restructured into a human-friendly upper part and a technical lower part, a new
-  [benchmark reference](docs/benchmarks.md), a "Why this project exists" origin story,
+  [benchmark reference](docs/benchmarks.md) and [routing guide](docs/routing-guide.md),
+  a "Why this project exists" origin story,
   and `SECURITY.md` polished for public release. `HOW-TO.md` and `docs/known-gaps.md`
   updated to match.
 

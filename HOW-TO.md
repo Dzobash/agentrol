@@ -35,6 +35,8 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
 **Reading the pace number:** it compares the quota left with the time left in the week. It is not the same as "most quota left". `+38` means quota will be wasted, so use this plan more. `0` is on track. `-20` means it runs out before the reset, so spare it.
 
+For why each model and effort was chosen for each job, see the [routing guide](docs/routing-guide.md).
+
 ## Example prompts
 
 **One feature or bug**

@@ -167,6 +167,8 @@ explains both.
 
 ## Customizing plans & routes
 
+See the [routing guide](docs/routing-guide.md) for why each route exists and how to design your own.
+
 Edit the same things in two files. `make check` compares them and names the part that differs.
 
 | In `.agents/routing.md` | In `tools/t3-quota-mcp/routes.json` |

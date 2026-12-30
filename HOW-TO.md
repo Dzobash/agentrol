@@ -220,7 +220,7 @@ until you fix it. Full reference: [tools/t3-quota-mcp/README.md](tools/t3-quota-
 
 ## When a plan runs low
 
-Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week (built-in defaults; you can change them, see [Owner quota controls](#owner-quota-controls)). If another plan reaches its soft stop, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
+Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week (built-in defaults; you can change them, see [Owner quota controls](#owner-quota-controls)). Separately, at 40% or less of the 5-hour window only one agent runs per plan at a time (see the `cap` command under [Owner quota controls](#owner-quota-controls)). If another plan reaches its soft stop, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
 
 - Work that already started may finish, even below the floor. Nothing is cut off.
 - The coordinator starts no **new** tasks. It writes a handoff file, tells you its name, and waits until the running tasks are finished.

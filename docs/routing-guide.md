@@ -21,7 +21,7 @@ stays for the coordinator because planning quality matters most here; the effort
 are safe ([ADR 0019](adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)).
 
 **`lead`** — `astra@medium` (provisional), `sol@high` (provisional), `sonnet@high`, `helium@xhigh`, `m5-flash@max` (low-risk trial)
-The standard task lead for `risk=normal` and `risk=high` work. Since [ADR 0020](adr/0020-tighter-high-risk-definition.md),
+The standard task lead for `risk=low`, `risk=normal`, and `risk=high` work. Since [ADR 0020](adr/0020-tighter-high-risk-definition.md),
 `lead; risk=high` uses this standard row — not `hard-lead` — because a standard lead paired with
 a premium independent review (`hard-review`) is enough for high-risk changes. Only `critical` and
 `security` auto-promote to `hard-lead`. `astra@medium` and `sol@high` are provisional until real-use
@@ -51,8 +51,8 @@ Codebase exploration and focused investigation. Read-only work that benefits fro
 fast models. Mistral 5 Flash leads for the same budget reasons as `build`.
 
 **`docs`** — `m5-flash@high`, `large4@medium`, `terra@medium`, `sonnet@medium`
-Technical writing, docs, README. Mistral 5 Flash handles most docs work; the others provide
-maker diversity for reviews.
+Technical writing, docs, README. Mistral 5 Flash handles most docs work; the other routes
+let a different maker review the docs work.
 
 **`research`** — `m5-flash@high` (bounded topics), `helium@xhigh`, `deepseek@high` (bounded topics), `grok@medium`, `sonnet@medium`, `sol@high`
 Web or documentation research. `m5-flash@high` was moved ahead of `helium@xhigh` ([ADR 0019](adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md))
@@ -197,9 +197,14 @@ This part is a crisp reference for an AI agent helping a user customize or reaso
 |---|---|---|---|---|
 | `low` | `lead` | `build` | `review` | `council-core` + `council-extra` |
 | `normal` | `lead` | `build` | `review` | `council-core` + `council-extra` |
-| `high` | `lead` (standard) | refused | `hard-review` | `council-core` only |
-| `critical` | `hard-lead` | refused | `hard-review` | `council-core` only |
-| `security` | `hard-lead` | refused | `hard-review` | `council-core` only |
+| `high` | `lead` (standard) | refused | `hard-review` | `council-core` + `council-extra` |
+| `critical` | `hard-lead` | refused | `hard-review` | `council-core` + `council-extra` |
+| `security` | `hard-lead` | refused | `hard-review` | `council-core` + `council-extra` |
+
+All risk levels seat every available core and extra seat unless the owner says "only the big three".
+Only independent core seats approve; extra seats advise but never give the main review.
+`hosted-opus@high` stands in for `opus@high` on `low`/`normal` risk only. `m5-flash` is excluded
+from `council-extra` when the subject is an unfixed security hole (`noSecurity`).
 
 - `JOB: hard-lead` can be requested explicitly at any risk when the design needs a premium lead.
 - `build` is refused for `high`, `critical`, and `security` — direct those to `lead` or `hard-lead`.
@@ -243,9 +248,10 @@ Within a group, each start after the current quota reading lowers compared pace 
 (2), at most `maxStartPenalty` (6). The caller's own plan gets special treatment via `ownPace` (20),
 `ownLead` (5), and `ownSession` (50). The band for candidate selection is `band` (3 points).
 
-**`routes.json` ↔ `.agents/routing.md` parity:** `make check` (via `tools/check.py`) verifies that
-the model catalog, plan list, routing table rows, and council seats match between the two files.
-A mismatch is a check failure.
+**`routes.json` ↔ `.agents/routing.md` parity:** `make check` (via `tools/check.py`) verifies
+exact parity between the two files — the model catalog, plan list, routing table rows, and
+council seats must match. It does not verify upstream model IDs against providers; that is
+the owner's responsibility when T3 Code's provider list changes. A parity mismatch is a check failure.
 
 **Settled-thread guard ([ADR 0019](adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)):**
 When `T3CODE_THREAD_ID` is set, both `--start-check` and `--start-check --route` refuse new starts
@@ -264,6 +270,7 @@ route mode) explicit `mode: "steer"` to a running target remain allowed.
 7. **Run `make check` after every edit.** It catches parity mismatches, invalid model IDs, and policy conflicts.
 8. **Never change risk definitions or review independence rules** without a new ADR. These are
    safety-critical invariants, not preferences.
-9. **Test with `choose_route` preview** before committing: `t3-quota-mcp --start-check codex --route`
-   with a sample JOB line.
+9. **Test with `choose_route` preview** before committing: ask any thread to call `choose_route`
+   with your `caller` quota target and a sample `JOB:` line (for example
+   `{"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}`).
 10. **Commit both files in one commit** so the parity check passes on every commit in history.

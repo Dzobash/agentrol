@@ -20,8 +20,7 @@ empty a plan by noon while the others sit unused until their weekly reset.
 
 agentrol exists to spread the work evenly across the plans you already pay for, with
 routing and quota guardrails, so none runs dry mid-day and none resets half-unused.
-It also brings together rules and skills that every agent follows, whichever company
-made it:
+It also brings these together:
 
 - **Rules** that every agent follows, whichever company made it.
 - **Routing** that picks a model and a subscription for each task.
@@ -123,7 +122,7 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Subscription | Main job |
 |---|---|
 | Claude | Coordinator, hard engineering, reviews |
-| Codex | Selective leads, hard reviews, research — drains too fast at the lowest tier for daily coding |
+| Codex | Selective leads, standard and hard reviews, research — drains too fast at the lowest tier for daily coding |
 | Google Antigravity | Coordinator, long tasks, reviews |
 | Mistral Vibe | Everyday coding and builds, docs, exploration, second opinions |
 | Grok, through a Cursor subscription | Research, looking for security holes, second opinions |
@@ -159,9 +158,9 @@ explains both.
   the choice of plan and model are enforced technically, and [not in every AI tool](.agents/hooks/README.md).
 - The quota tool reads files that T3 Code and the AI tools keep on your computer.
   An update of those programs can break it. Some plans, such as Mistral, report no quota.
-- Agents inside a settled thread cannot start new work. Unsettle the thread or start a new one.
-- Tested on Linux only. The quota tool also builds and runs on macOS, though only Linux is
-  tested. On Windows, file locking works only within one process and route mode is off.
+- Agents inside a settled thread cannot start new work. Unsettle the thread or start a new thread yourself.
+- Tested on Linux only. The quota tool also builds and runs on macOS. On Windows, file locking
+  works only within one process and route mode is off.
 
 ---
 

@@ -3,7 +3,7 @@
 On 2026-12-24 the owner accepted all four missed cases, three false alarms, five quota
 tool limitations and the need to run `make setup` in each clone
 ([ADR 0014](adr/0014-public-ci.md)). These limitations still apply. Accepted decisions
-are listed in [docs/adr/README.md](adr/README.md).
+are listed in [ADR index](adr/README.md).
 
 ## Private-data check (`tools/check.py`)
 

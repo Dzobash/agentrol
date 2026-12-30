@@ -51,7 +51,11 @@ func TestRouteGroupsAndBoundaryTies(t *testing.T) {
 			"codex": plan(tc.own, tc.session), "claude": plan(tc.other, 80), gemini: plan(tc.third, 80),
 		}}
 		c := chooseRoute(job{kind: "lead"}, s)
-		if c.Plan != tc.want || len(c.Routes) != 1 {
+		wantRoutes := 1
+		if tc.want == "codex" {
+			wantRoutes = 2 // astra@medium and sol@high (ADR 0020)
+		}
+		if c.Plan != tc.want || len(c.Routes) != wantRoutes {
 			t.Errorf("%+v got %+v", tc, c)
 		}
 	}
@@ -104,7 +108,7 @@ func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
 	}
 	wantRows := map[string][]string{
 		"coordinator":     {"opus@medium", "neon@medium"},
-		"lead":            {"astra@medium", "sonnet@high", "helium@xhigh", "m5-flash@max"},
+		"lead":            {"astra@medium", "sol@high", "sonnet@high", "helium@xhigh", "m5-flash@max"},
 		"hard-lead":       {"opus@medium", "astra@medium", "neon@high"},
 		"build":           {"m5-flash@max", "glm@high", "deepseek@high", "grok@medium", "helium@medium", "haiku@high"},
 		"explore":         {"m5-flash@high", "deepseek@high", "grok@medium", "helium@medium"},
@@ -144,8 +148,8 @@ func TestRoutePolicyRowsAndNoSolMax(t *testing.T) {
 	}
 }
 
-// An empty review or lead row does not reject a high-risk job whose hard row is
-// populated: the risk selects the row (hard-review, hard-lead).
+// An empty review or lead row does not reject a high-risk review or a critical/security
+// lead whose hard row is populated: the risk selects the row (hard-review, hard-lead; ADR 0020).
 func TestRouteEmptyRowFallsBackToTheHardRow(t *testing.T) {
 	full := policy
 	defer func() { policy = full }()
@@ -156,8 +160,14 @@ func TestRouteEmptyRowFallsBackToTheHardRow(t *testing.T) {
 	if _, err := parseJob("JOB: review; risk=high; authors=Anthropic"); err != nil {
 		t.Errorf("high-risk review refused because the review row is empty: %v", err)
 	}
-	if _, err := parseJob("JOB: lead; risk=high"); err != nil {
-		t.Errorf("high-risk lead refused because the lead row is empty: %v", err)
+	for _, risk := range []string{"critical", "security"} {
+		if _, err := parseJob("JOB: lead; risk=" + risk); err != nil {
+			t.Errorf("%s lead refused because the lead row is empty: %v", risk, err)
+		}
+	}
+	// A high-risk lead uses the lead row, so an empty lead row reports no route for lead.
+	if _, err := parseJob("JOB: lead; risk=high"); err == nil || !strings.Contains(err.Error(), "no route for lead") {
+		t.Errorf("high-risk lead with an empty lead row: %v", err)
 	}
 	// A job whose own row is empty still names that row.
 	if _, err := parseJob("JOB: review; risk=normal; authors=Anthropic"); err == nil || !strings.Contains(err.Error(), "no route for review") {
@@ -373,8 +383,11 @@ func TestRouteWithTwoPlans(t *testing.T) {
 		t.Errorf("a removed plan refuses the follow-up: %+v", d)
 	}
 	policy.Rows["hard-lead"] = struct{ Routes []string }{}
-	if c := chooseRoute(job{kind: "lead", risk: "high"}, s); !strings.Contains(c.Reason, "no route for hard-lead") {
-		t.Errorf("row chosen by the risk: %+v", c)
+	if c := chooseRoute(job{kind: "lead", risk: "high"}, s); c.Plan != "codex" {
+		t.Errorf("high-risk lead should stay on lead row when hard-lead is empty: %+v", c)
+	}
+	if c := chooseRoute(job{kind: "lead", risk: "critical"}, s); !strings.Contains(c.Reason, "no route for hard-lead") {
+		t.Errorf("critical lead should select hard-lead: %+v", c)
 	}
 	// The stand-in for a low Opus seat is on a plan that this setup does not have.
 	s.quota["claude"] = low
@@ -985,5 +998,76 @@ func TestRouteMakerCaseInsensitive(t *testing.T) {
 	}
 	if c := chooseRoute(j, s); c.Plan != "claude" || c.newThread {
 		t.Errorf("lead exclusion bypassed by catalog capitalization: %+v", c)
+	}
+}
+
+// ADR 0020: a high-risk lead stays on the lead row, where sol@high is a provisional route
+// beside astra@medium; critical and security leads and explicit hard-lead jobs use the
+// hard-lead row, a high-risk review uses hard-review, and a hard build is refused.
+func TestRouteADR0020HighRiskLeadAndProvisionalSol(t *testing.T) {
+	ok := targetState{state: "ok"}
+	codexOnly := routeState{own: "claude", quota: map[string]targetState{"codex": ok}}
+	claudeOnly := routeState{own: "codex", quota: map[string]targetState{"claude": ok}}
+	geminiOnly := routeState{own: "claude", quota: map[string]targetState{gemini: ok}}
+	vibeOnly := routeState{own: "claude", quota: map[string]targetState{"mistral-vibe": ok}}
+
+	modelEfforts := func(c choice) []string {
+		var got []string
+		for _, r := range c.Routes {
+			got = append(got, r.Model+"@"+r.Effort)
+		}
+		slices.Sort(got)
+		return got
+	}
+	want := func(line string, s routeState, plan string, routes ...string) {
+		t.Helper()
+		j, err := parseJob(line)
+		if err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		c := chooseRoute(j, s)
+		slices.Sort(routes)
+		if c.Plan != plan || !slices.Equal(modelEfforts(c), routes) {
+			t.Errorf("%s got plan %q routes %v, want plan %q routes %v (%s)", line, c.Plan, modelEfforts(c), plan, routes, c.Reason)
+		}
+	}
+
+	// High risk keeps the lead row: both codex routes, sonnet on claude, helium on gemini.
+	want("JOB: lead; risk=high", codexOnly, "codex", "gpt-6.3-astra@medium", "gpt-6.2-sol@high")
+	want("JOB: lead; risk=high", claudeOnly, "claude", "claude-sonnet-5-6@high")
+	want("JOB: lead; risk=high", geminiOnly, gemini, "gemini-helium@xhigh")
+	// On Mistral Vibe alone the low-risk trial m5-flash@max stays excluded at high risk.
+	if j, err := parseJob("JOB: lead; risk=high"); err != nil {
+		t.Fatal(err)
+	} else if c := chooseRoute(j, vibeOnly); c.Plan != "" || len(c.Routes) != 0 {
+		t.Errorf("high-risk lead on mistral-vibe only must exclude m5-flash@max: %+v", c)
+	}
+
+	// Critical and security leads promote to hard-lead, which has no sol route on codex.
+	for _, risk := range []string{"critical", "security"} {
+		want("JOB: lead; risk="+risk, codexOnly, "codex", "gpt-6.3-astra@medium")
+		want("JOB: lead; risk="+risk, claudeOnly, "claude", "claude-opus-5-6@medium")
+		want("JOB: lead; risk="+risk, geminiOnly, gemini, "gemini-4-neon@high")
+	}
+	// An explicit hard-lead job uses the same row, also at high risk.
+	want("JOB: hard-lead; risk=high", codexOnly, "codex", "gpt-6.3-astra@medium")
+	want("JOB: hard-lead; risk=high", claudeOnly, "claude", "claude-opus-5-6@medium")
+	want("JOB: hard-lead; risk=high", geminiOnly, gemini, "gemini-4-neon@high")
+
+	// A high-risk review uses hard-review, not review, even when author and lead share a maker.
+	want("JOB: review; risk=high; authors=Google; lead=Google", codexOnly, "codex", "gpt-6.3-astra@high")
+	want("JOB: review; risk=high; authors=Google; lead=Google", claudeOnly, "claude", "claude-opus-5-6@high")
+
+	// A hard build is refused: high risk may still name lead, critical and security only hard-lead.
+	for risk, wantLead := range map[string]bool{"high": true, "critical": false, "security": false} {
+		j, err := parseJob("JOB: build; risk=" + risk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := chooseRoute(j, codexOnly)
+		plainLead := strings.Contains(strings.ReplaceAll(c.Reason, "hard-lead", ""), "lead")
+		if c.Plan != "" || len(c.Routes) != 0 || !strings.Contains(c.Reason, "hard-lead") || plainLead != wantLead {
+			t.Errorf("build risk=%s got %+v, want a refusal naming hard-lead, plain lead suggested: %v", risk, c, wantLead)
+		}
 	}
 }

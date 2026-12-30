@@ -95,7 +95,7 @@ func parseJob(text string) (job, error) {
 		return job{}, bad
 	}
 	// The row the risk selects decides: an empty review or lead row does not reject a
-	// high-risk job whose hard-review or hard-lead row is populated.
+	// high-risk review or a critical/security lead whose hard row is populated.
 	if len(policy.Rows[j.row()].Routes) == 0 {
 		return job{}, errors.New(noRoute(j.row()))
 	}
@@ -185,10 +185,13 @@ func (s routeState) full(plan string) bool {
 	return s.running[plan] >= policy.Limits[plan]
 }
 
-// row returns the row that the kind and the risk select.
+// row returns the row that the kind and the risk select (ADR 0020).
 func (j job) row() string {
-	if j.hard() && (j.kind == "review" || j.kind == "lead") {
-		return "hard-" + j.kind
+	if j.kind == "review" && j.hard() {
+		return "hard-review"
+	}
+	if j.kind == "lead" && (j.risk == "critical" || j.risk == "security") {
+		return "hard-lead"
 	}
 	return j.kind
 }
@@ -234,7 +237,10 @@ func pickRoute(j job, s routeState) choice {
 	}
 	kind := j.row()
 	if kind == "build" && j.hard() {
-		return choice{Reason: "Use hard-lead for a high-risk, critical or security build."}
+		if j.risk == "high" {
+			return choice{Reason: "Use lead or hard-lead for a high-risk build."}
+		}
+		return choice{Reason: "Use hard-lead for a critical or security build."}
 	}
 	routes := policy.Rows[kind].Routes
 	if len(routes) == 0 {

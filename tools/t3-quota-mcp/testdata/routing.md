@@ -33,8 +33,8 @@ The tests use this file and `routes.json` next to it, never the real ones. So ch
 | Kind | Task | Routes |
 |---|---|---|
 | `coordinator` | Coordinator (main thread) | `opus@medium`, `neon@medium` |
-| `lead` | Task lead for standard work | `astra@medium` (provisional), `sonnet@high`, `helium@xhigh`, `m5-flash@max` (low-risk trial) |
-| `hard-lead` | Task lead for architecture, hard debugging, concurrency, or risky refactors | `opus@medium`, `astra@medium`, `neon@high` |
+| `lead` | Task lead for standard or high-risk work | `astra@medium` (provisional), `sol@high` (provisional), `sonnet@high`, `helium@xhigh`, `m5-flash@max` (low-risk trial) |
+| `hard-lead` | Task lead for critical or security work, or when a premium lead is needed | `opus@medium`, `astra@medium`, `neon@high` |
 | `build` | Builder: bounded code, small fixes, scripts, or tests | `m5-flash@max`, `glm@high`, `deepseek@high`, `grok@medium` (low-risk trial), `helium@medium`, `haiku@high` |
 | `explore` | Codebase exploration or focused investigation | `m5-flash@high`, `deepseek@high`, `grok@medium`, `helium@medium` |
 | `docs` | Technical writing, docs, README | `m5-flash@high`, `large4@medium`, `terra@medium`, `sonnet@medium` |

@@ -119,7 +119,7 @@ class RouteTest(unittest.TestCase):
                          ("| `lead` |", "| `hard-lead` |"), ("| `opinion` |", "| `other` |"), ("`m5-flash` and `m5-nano` also", "`m5-nano` also"),
                          ("(`haiku`)", "(`haiku`, `sonnet`)"), ("`m5-flash` and `m5-nano` also", "`m5-flash`, `m5-nano` and `glm` also"),
                          ("also get no security hole", "get everything"),
-                         ("`astra@medium` (provisional), `sonnet@high`", "`sonnet@high`, `astra@medium` (provisional)"),
+                         ("`astra@medium` (provisional), `sol@high` (provisional)", "`sol@high` (provisional), `astra@medium` (provisional)"),
                          ("`m5-flash@max` (low-risk trial)", "`m5-flash@max`"),
                          ("`grok@medium` (low-risk trial)", "`grok@medium`"),
                          ("core seats | `opus@high`", "core seats | `opus@medium`"),

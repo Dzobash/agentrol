@@ -21,8 +21,8 @@
   },
   "rows": {
     "coordinator": {"title":"Coordinator (main thread)","routes":["opus@medium","sol@high"]},
-    "lead": {"title":"Task lead for standard work","routes":["astra@medium","sonnet@high"]},
-    "hard-lead": {"title":"Task lead for architecture, hard debugging, concurrency, or risky refactors","routes":["opus@medium","astra@medium"]},
+    "lead": {"title":"Task lead for standard or high-risk work","routes":["astra@medium","sonnet@high"]},
+    "hard-lead": {"title":"Task lead for critical or security work, or when a premium lead is needed","routes":["opus@medium","astra@medium"]},
     "build": {"title":"Builder: bounded code, small fixes, scripts, or tests","routes":["haiku@high"]},
     "explore": {"title":"Codebase exploration or focused investigation","routes":[]},
     "docs": {"title":"Technical writing, docs, README","routes":["terra@medium","sonnet@medium"]},

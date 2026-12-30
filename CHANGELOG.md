@@ -66,12 +66,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
-- Tightened the `high` risk definition in `AGENTS.md` Section 7 (serious damage that is hard to
-  notice or hard to undo, concrete high vs. normal examples, quick test, doubt defaults to `normal`,
-  no whole-task escalation, and plans name the concrete damage for `high` or above), clarified
-  handing safe parts of `hard-lead` tasks to `build` or `docs` jobs in `.agents/routing.md`
-  Section 4, and recorded three open architectural choices in
-  [Proposed ADR 0020](docs/adr/0020-tighter-high-risk-definition.md).
+- Tightened `high` risk definition, safe-part handover, and routing refinements ([ADR 0020](docs/adr/0020-tighter-high-risk-definition.md)). Reinstall the quota tool and restart T3 Code to use it:
+  - Tightened `high` risk in `AGENTS.md` Section 7 (agent rules stay at least `high`; otherwise serious damage that is hard to notice or hard to undo, concrete high vs. normal examples, quick test, doubt defaults to `normal`, no whole-task escalation, and plans name the concrete damage for `high` or above), and clarified handing safe parts of `high`-risk and `hard-lead` tasks to `build` or `docs` jobs in `.agents/routing.md` Section 4.
+  - `JOB: lead; risk=high` now uses the standard `lead` row while `JOB: review; risk=high` still promotes to `hard-review` (only `critical` and `security` auto-promote `lead` to `hard-lead`; coordinators may still request `JOB: hard-lead` explicitly, and `build` remains refused for `high` or above). Aligned `lead` and `hard-lead` row titles in `routes.json` and `.agents/routing.md`.
+  - Added `sol@high` provisionally to `lead` alongside `astra@medium` for the ADR 0016 comparison (~4 real leads each).
+  - For `risk=high` only, the same premium reviewer may give `APPROVE` in a fix review for a small fix (within the reviewed design, touching only named findings, in an unbroken chain from a full review); larger `high`-risk fixes and all `critical` and `security` changes still require a fresh-session full review (`AGENTS.md`, `.agents/routing.md`, `HOW-TO.md`, `sol-loop`, `council`).
 
 - Coordinator routing, settled-thread guard, Opus `low` effort, and Mistral 5 research priority ([ADR 0019](docs/adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)). Reinstall the quota tool and restart T3 Code to use it:
   - Removed `sol@high` from `coordinator` (only `opus@medium` and `neon@medium` coordinate; no OpenAI model coordinates), and removed the Section 6 external-action exception for Sol.

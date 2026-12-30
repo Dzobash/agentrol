@@ -63,7 +63,7 @@ Settle disputes before you fix anything else from that round.
 
 Two cases need one more step, once everything else under [Finish](#finish) is true:
 
-- A high-risk, critical, or security change got a new commit after round 1.
+- A change whose effective whole-change risk is critical or security got a new commit after round 1, or a high-risk change got a larger or design-changing fix after round 1 (a small high-risk fix within the reviewed design touching only named findings may be approved in the fix review by the same core seats only when the effective whole-change risk stays `high`, under `AGENTS.md` Section 7).
 - No core seat from an independent maker says `APPROVE` for the final SHA, for example because the owner rejected its finding.
 
 Launch a new session for a full review of the final SHA, as a `JOB: review` with the risk, authors, `lead=<maker>` (if there was a task lead), and commits. It must come from an independent maker, so do not use the tool's exception for an author's maker here. This does not count as a round. Settle its disputed findings first, then:
@@ -107,7 +107,7 @@ The council is done when all of this is true for one exact SHA:
 - Every core seat that takes part in the last round says `APPROVE`, or `FIX VERIFIED` where Section 7 asks for that. The only exception is a seat whose remaining blocking findings [the owner rejected](#disputed-findings).
 - Every core seat reaches the target score, or named no improvement that you could confirm, or its improvement is recorded as rejected, or as deferred with a reason. A missing score does not hold up the council.
 - At least one `APPROVE` comes from a core seat or the fresh full review, from an independent maker.
-- For a high-risk, critical, or security change that got a new commit after round 1, that `APPROVE` comes from the fresh full review.
+- Where [Fresh full review](#fresh-full-review) applies, that `APPROVE` comes from the fresh full review.
 
 Critical and security changes also need the second opinion from Section 7. A council seat, also an extra one, counts as one only if it is independent, has reviewed the final SHA, and comes from another maker than the main `APPROVE`. Otherwise get a separate second opinion with `JOB: second`.
 

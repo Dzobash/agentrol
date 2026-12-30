@@ -165,18 +165,19 @@ Every change (code, docs, tests, CI fixes, and merges, also in private repositor
 
 ```text
 commit A → full independent local review on A → CHANGES → fix in commit B → fix review on B → APPROVE → ready to ask/push
-                                                                              └ high-risk or critical: full review on B (small fix may skip fix review)
+                                                                              └ critical/security or larger high-risk fix: fresh full review on B
 ```
 
 - **Scope:**
   - A **full review** covers the whole change from its original base to the current SHA and its interactions with surrounding code and requirements. Round 1 is always full and lists every problem without stopping at the first blocker.
   - A **fix review** covers changes since the last reviewed SHA, every open finding, and affected code; allowed only in an unbroken chain from a full review when the fix stays within the reviewed design (if unsure, do a full review).
-  - **High-risk, critical, and security changes:** `APPROVE` requires a full review of that exact SHA. A small fix (within the reviewed design, touching only named findings) may skip the fix review and go straight to a full review by a fresh session; otherwise a clean fix review says `FIX VERIFIED`, followed by a full review by a fresh session.
+  - **High-risk changes:** only if the effective whole-change risk stays `high` (not raised to `critical`/`security` by changed files), a small fix (within the reviewed design, touching only named findings, in an unbroken chain from a full review) may get `APPROVE` in a fix review by the same premium reviewer; larger or design-changing fixes, or a replacement reviewer, need a fresh-session full review (`FIX VERIFIED` if a fix review runs first).
+  - **Critical and security changes:** `APPROVE` requires a fresh-session full review of that exact SHA. A small fix may skip the fix review and go straight to that fresh full review; otherwise a clean fix review says `FIX VERIFIED`, followed by the fresh full review.
 - **Independence:** reviewers must be from a **different model maker** than every author, regardless of hosting ([Routing Section 5](.agents/routing.md#5-exact-sha-reviews)). For low/normal risk only, if no other maker can review, use a fresh session with zero history and record why and the route in the review and PR; high-risk, critical, and security changes wait.
 - **Risk decides the depth** (including docs). Within one job, apply the highest level that clearly fits; when unsure between `normal` and `high`, use `normal` unless you can name the concrete damage. Never escalate a whole task for one risky part: split it off or hand safe parts to normal jobs ([routing](.agents/routing.md#roles)). `critical` and `security` keep their strict rules.
   - **Low:** mechanical edits. **Normal:** ordinary changes, even near sensitive code (wrong icon, broken button, lock-screen text, or a bug a test catches). Quick test: if "when this goes wrong, we notice and fix it", use `normal`.
-  - **High:** changes to agent rules (always at least `high`), or changes where a mistake could do serious damage that is hard to notice or hard to undo (session-freezing deadlock, unintended extra access, or hard-to-reverse architecture). Needs a premium model.
-  - **Critical / Security:** permanent data loss, a changed security control (lock-screen auth, access enforcement, privacy hook, container isolation), or a security hole (`risk=security`). Needs a premium main review and a targeted independent second opinion.
+  - **High:** changes to agent rules (always at least `high`), or changes where a mistake could do serious damage that is hard to notice or hard to undo (session-freezing deadlock, unintended extra access, or hard-to-reverse architecture). Standard `lead` may build it; review needs a premium model.
+  - **Critical / Security:** permanent data loss, a changed security control (lock-screen auth, access enforcement, privacy hook, container isolation), or a security hole (`risk=security`). Needs `hard-lead`, a premium main review, and a targeted independent second opinion.
 - **Second opinion:** give it only the task, the files, and objective context, never the first reviewer's findings. Then merge both lists, mark what only one found, and check that against the files.
 - **Findings:** resolve all blocking findings before approval; record each non-blocking one as fixed, rejected with evidence, or deferred with a reason (closing it for this PR).
 - **One commit per round:** put a round's fixes in one commit and freeze the branch (or review a fixed SHA). Any new commit voids prior approval and needs a new round before push.
@@ -185,8 +186,8 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
   ```text
   APPROVE · sha <7-40 char sha>          (0 blocking findings, and the scope allows approval)
   FIX VERIFIED · full review required · sha <sha>
-                                         (0 blocking findings in a fix review of a high-risk,
-                                          critical, or security change; this is not an approval)
+                                         (0 blocking findings in a fix review where a fresh
+                                          full review is still required; not an approval)
   CHANGES · <N> blocking · sha <sha>     (1 or more blocking findings)
   Scope: <full from <base sha> | fix from <last reviewed sha>>
 

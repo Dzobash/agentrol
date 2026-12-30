@@ -24,8 +24,10 @@ are safe ([ADR 0019](adr/0019-remove-sol-coordinator-settled-guard-and-route-upd
 The standard task lead for `risk=low`, `risk=normal`, and `risk=high` work. Since [ADR 0020](adr/0020-tighter-high-risk-definition.md),
 `lead; risk=high` uses this standard row — not `hard-lead` — because a standard lead paired with
 a premium independent review (`hard-review`) is enough for high-risk changes. Only `critical` and
-`security` auto-promote to `hard-lead`. `astra@medium` and `sol@high` are provisional until real-use
-logs compare them (~4 leads each, [ADR 0016](adr/0016-use-every-plan-evenly.md)). `m5-flash@max`
+`security` auto-promote to `hard-lead`. `astra@medium` was added provisionally to `lead`
+([ADR 0016](adr/0016-use-every-plan-evenly.md)); `sol@high` joined `lead` provisionally later
+([ADR 0020](adr/0020-tighter-high-risk-definition.md)). Both are compared in real-use logs
+(~4 leads each) before deciding. `m5-flash@max`
 is a `lowRiskOnly` trial: at most 8 tasks, each at most 3 files and 150 changed lines ([ADR 0017](adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)).
 
 **`hard-lead`** — `opus@medium`, `astra@medium`, `neon@high`
@@ -37,7 +39,9 @@ could cause permanent data loss or break a security control ([ADR 0020](adr/0020
 
 These rows handle the bulk of daily work. The guiding principle from [ADR 0016](adr/0016-use-every-plan-evenly.md)
 is to shift easy jobs onto plans with spare quota (Mistral Vibe, Grok) and reserve premium plans
-for work that truly needs them.
+for work that truly needs them. Within each row, the order of routes is only the final tie-breaker:
+the tool first filters by quota gate, slots, maker independence, and policy flags, then ranks by
+pace group, start penalty, and 7-day thread counts before falling back to row order.
 
 **`build`** — `m5-flash@max`, `glm@high`, `deepseek@high`, `grok@medium` (low-risk trial), `helium@medium`, `haiku@high`
 Bounded code, small fixes, scripts, or tests. Mistral 5 Flash leads because it is the best
@@ -140,7 +144,8 @@ urgent work, without reinstalling the tool.
 
 **Waiting coordinator takes no slot ([ADR 0017](adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)):**
 A coordinator that is only planning and waiting does not consume a slot on its own plan, so it
-can run two children concurrently on that plan.
+can run two children concurrently on that plan — provided those slots are available (other
+running jobs still count).
 
 **Start penalty ([ADR 0017](adr/0017-trials-waiting-coordinator-and-lead-maker-reviews.md)):**
 Each start on a plan after its current quota reading lowers its compared pace by 2 points (at
@@ -161,12 +166,17 @@ the tool enforces). `make check` compares them and names any mismatch.
 Section 3 (routing table) and the Councils table. Every route in a row must be a model your
 plans actually provide.
 
-**Step 3: Set policy flags.**
-- `overflow`: routes used only when nothing else is left (we use `haiku`).
+**Step 3: Set policy flags.** Each flag in `routes.json` must match the corresponding section
+in `.agents/routing.md`:
+- `overflow`: routes used only when nothing else is left (we use `haiku`). Must match the
+  overflow-route sentences in `.agents/routing.md` Section 4 (Choosing a plan).
 - `noSecurity`: routes that must never see unfixed security holes (we use `m5-flash`, `m5-nano`
-  because Mistral may train on inputs).
+  because Mistral may train on inputs). Must match `.agents/routing.md` Section 6 (Hard Rules).
 - `lowRiskOnly`: routes restricted to `risk=low` trials (we use `m5-flash@max` in `lead` and
-  `grok@medium` in `build`).
+  `grok@medium` in `build`). Must match the `(low-risk trial)` tags in `.agents/routing.md`
+  Section 3 (Routing Table).
+- `limits` and `lowSession`: slot limits and the low-session cap. Must match the slot-limit
+  descriptions in `.agents/routing.md` Section 4 (Choosing a plan).
 
 **Step 4: Run `make check`.** It verifies that `routes.json` and `.agents/routing.md` agree.
 Fix any mismatch it names, then commit.
@@ -175,8 +185,8 @@ Fix any mismatch it names, then commit.
 - **Do not put a model in a row its plan cannot serve.** The tool refuses the start.
 - **Do not put the same maker as both author and reviewer.** Maker independence is enforced.
 - **Do not give `m5-flash` or `m5-nano` any security work** if Mistral may train on inputs.
-- **Do not remove all routes from a row.** Keep the row with `—` in the table and `[]` in the
-  file; the tool then refuses that job with a clear reason.
+- **Do not delete a row when no routes remain.** Keep the row with `—` in the table and `[]` in
+  `routes.json`; the tool then refuses that job with a clear reason.
 - **Do not edit only one of the two files.** `make check` will catch the mismatch, but it is
   easier to edit both together.
 
@@ -189,7 +199,7 @@ for details.
 
 ## Part 2 — For AI models: Structured routing logic & invariants
 
-This part is a crisp reference for an AI agent helping a user customize or reason about routing.
+This part is a reference for an AI agent helping a user customize or reason about routing.
 
 ### Risk-to-row mapping
 
@@ -217,13 +227,20 @@ part of the change. For `security-verify`, the makers that searched are excluded
 `critical`, and `security` reviews, the `lead=` maker is also excluded. The same-maker exception
 (low/normal risk only, fresh session, all other makers confirmed low) never applies at `high` or above.
 
-**`lead=` rules:** Review JOB lines accept `lead=<maker>`. For `low`/`normal` risk when the lead's
-maker is not in `authors`, the lead's maker is offered only in a new thread when every independent
-maker's plan is too low or below −15 pace (never when merely full). For `high`/`critical`/`security`,
-the lead's maker is never offered.
+**Council seats are exempt from maker filtering:** All makers participate in a council regardless
+of who authored the change. The `council` skill then withholds independent approval from
+non-independent makers (including the `lead=` maker at `high`/`critical`/`security`), so a council
+seat from an author's maker can advise but cannot approve.
 
-**`strictReview()`:** `high`, `critical`, and `security` reviews use the `hard-review` row and
-enforce strict independence — no same-maker fallback, no lead-maker exception.
+**`lead=` rules (outside councils):** Review JOB lines must include `lead=<maker>` whenever a change
+had a task lead, and `base=<sha>; head=<sha>` for commit reviews. For `low`/`normal` risk when the
+lead's maker is not in `authors`, the lead's maker is offered only in a new thread when every
+independent maker's plan is too low, below −15 pace, **or has stale/missing data** (not just full).
+For `high`/`critical`/`security`, the lead's maker is never offered.
+
+**`strictReview()`:** Applies to `high`, `critical`, and `security` reviews **and** to any explicit
+`JOB: hard-review` at any risk level. It enforces strict independence — no same-maker fallback,
+no lead-maker exception.
 
 **`lowRiskOnly`:** Routes listed here are offered only for `risk=low`. Current entries:
 `m5-flash@max` in `lead`, `grok@medium` in `build`.
@@ -237,7 +254,8 @@ Current entry: `haiku`.
 **Slot limits:** Each plan has a fixed concurrent-slot limit (`limits` in `routes.json`): 2 for
 `claude`, `codex`, `antigravity:gemini`; 1 for `antigravity:claude-gpt`; 3 for `mistral-vibe`,
 `cursor`. A waiting coordinator (owner-started main thread with no parent) takes no slot on its
-own plan.
+own plan. The owner can run `t3-quota-mcp override <plan>` to prefer one start on a plan for
+15 minutes, which can select an `overflow` route (such as `haiku`) when nothing else is available.
 
 **`lowSession` cap:** With `lowSession`% (default 40) or less of the 5-hour window left, a plan
 allows at most one agent at a time, including reviews. The owner can change or disable this with
@@ -245,8 +263,11 @@ allows at most one agent at a time, including reviews. The owner can change or d
 
 **Pace groups and start penalty:** Plans are grouped by `weekly_pace` relative to `minPace` (−15).
 Within a group, each start after the current quota reading lowers compared pace by `startPenalty`
-(2), at most `maxStartPenalty` (6). The caller's own plan gets special treatment via `ownPace` (20),
-`ownLead` (5), and `ownSession` (50). The band for candidate selection is `band` (3 points).
+(2), at most `maxStartPenalty` (6) — skipped for Mistral's hand-entered numbers and unknown reading
+times. The caller's own plan gets special treatment via `ownPace` (20), `ownLead` (5), and
+`ownSession` (50). The band for candidate selection is `band` (3 points). Among candidates, the
+plan with the fewest new threads in the last 7 days wins; if still tied, row order is the final
+tie-breaker.
 
 **`routes.json` ↔ `.agents/routing.md` parity:** `make check` (via `tools/check.py`) verifies
 exact parity between the two files — the model catalog, plan list, routing table rows, and
@@ -260,17 +281,21 @@ route mode) explicit `mode: "steer"` to a running target remain allowed.
 
 ### Safe customization checklist for an agent editing `routes.json` and `.agents/routing.md`
 
+`routes.json` is embedded into the `t3-quota-mcp` binary at compile time, so previewing with
+`choose_route` tests the **installed** policy, not your edited files. Follow these steps in order:
+
 1. **Read both files first.** Understand the current model catalog, plan list, rows, and policy flags.
 2. **Edit both files together.** Every change in `routes.json` has a matching change in `.agents/routing.md`.
-3. **Preserve maker diversity.** Each row should have routes from at least two makers where possible,
-   so reviews can be independent.
-4. **Respect `noSecurity`.** Never add a route to a security job if that route's maker may train on inputs.
-5. **Respect `lowRiskOnly`.** Trial routes stay restricted to `risk=low` until the trial completes.
-6. **Keep `overflow` minimal.** Only truly last-resort routes belong here.
-7. **Run `make check` after every edit.** It catches parity mismatches, invalid model IDs, and policy conflicts.
-8. **Never change risk definitions or review independence rules** without a new ADR. These are
-   safety-critical invariants, not preferences.
-9. **Test with `choose_route` preview** before committing: ask any thread to call `choose_route`
-   with your `caller` quota target and a sample `JOB:` line (for example
+   Preserve maker diversity (at least two makers per row where possible), respect `noSecurity`,
+   `lowRiskOnly`, and `overflow`, and never change risk definitions or review independence rules
+   without a new ADR.
+3. **Run `make check`.** It catches unknown route names or efforts, parity mismatches between
+   `routes.json` and `.agents/routing.md`, and policy-flag mismatches. It does not verify upstream
+   model IDs against providers.
+4. **Rebuild and reinstall** `t3-quota-mcp` (`make -C tools/t3-quota-mcp build install`) and restart
+   T3 Code, so the embedded policy matches your edited `routes.json`.
+5. **Verify upstream model IDs** against your providers' current offerings (T3 Code's provider list).
+6. **Preview with MCP `choose_route`**: ask any thread to call `choose_route` with your `caller`
+   quota target and a sample `JOB:` line (for example
    `{"caller":"codex","job":"JOB: review; risk=normal; authors=OpenAI"}`).
-10. **Commit both files in one commit** so the parity check passes on every commit in history.
+7. **Commit both files in one commit** so the parity check passes on every commit in history.

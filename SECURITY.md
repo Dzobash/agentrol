@@ -10,7 +10,8 @@ Keep details of a vulnerability out of issues, pull requests, and public discuss
 ## Scope
 
 - The rules in `AGENTS.md` and `.agents/`
-- The scripts in `tools/` (including `check.py`, `copy_shared.py`, and the Git hooks)
+- The scripts in `tools/` (including `check.py`, `copy_shared.py`), the Git hooks in `.githooks/`,
+  and the agent hooks in `.agents/hooks/`
 - The quota tool in `tools/t3-quota-mcp/`
 - The CI workflows in `.github/workflows/`
 

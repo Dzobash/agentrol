@@ -96,7 +96,7 @@ t3-quota-mcp floor claude 5h reset
 t3-quota-mcp cap global 40 1                # the default: at 40% or less, one agent per plan
 t3-quota-mcp cap codex 30 2
 t3-quota-mcp cap global off
-t3-quota-mcp mistral 45 2026-01-15          # 45% used, resets on 2026-01-15
+t3-quota-mcp mistral 45 2027-01-15          # 45% used, resets on 2027-01-15 (YYYY-MM-DD, today through 31 days ahead)
 ```
 
 A plan inherits the global value, then the built-in default. A global reset clears the matching
@@ -108,6 +108,29 @@ Floors, caps and weekly overrides live in one versioned JSON file at
 written atomically with mode 0600 and read fresh on every call, so a change applies without
 restarting T3 Code. A malformed file **blocks new starts** until it is fixed.
 `t3-quota-mcp doctor` prints the settings file's hash next to the build fingerprints.
+
+## Registering as an MCP server
+
+Run `make install` and point your MCP client at the installed binary:
+
+```json
+{
+  "mcpServers": {
+    "t3-agent-quotas": {
+      "command": "/home/you/go/bin/t3-quota-mcp",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+`make install` puts it into `$(go env GOPATH)/bin`, normally `~/go/bin`. The [quota check](../../.agents/hooks/README.md)
+looks for `~/go/bin/t3-quota-mcp` first, and then for `t3-quota-mcp` on your `PATH`. Use the same file for both, so that they
+always have the same version and the same routes. Do not register the script launcher: its first slow `go run` compile can
+exceed the client's startup timeout.
+
+The server accepts both newline-delimited JSON and `Content-Length` framing, and replies in
+the framing each request used.
 
 ---
 
@@ -259,29 +282,6 @@ the week left**:
 Pace is advice and never blocks a target. Targets without a known weekly reset have no entry.
 
 Try it: `./t3-quota-mcp.sh --dispatch` or `./t3-quota-mcp.sh --dispatch --detail --provider antigravity`.
-
-## Registering as an MCP server
-
-Run `make install` and point your MCP client at the installed binary:
-
-```json
-{
-  "mcpServers": {
-    "t3-agent-quotas": {
-      "command": "/home/you/go/bin/t3-quota-mcp",
-      "args": ["--mcp"]
-    }
-  }
-}
-```
-
-`make install` puts it into `$(go env GOPATH)/bin`, normally `~/go/bin`. The [quota check](../../.agents/hooks/README.md)
-looks for `~/go/bin/t3-quota-mcp` first, and then for `t3-quota-mcp` on your `PATH`. Use the same file for both, so that they
-always have the same version and the same routes. Do not register the script launcher: its first slow `go run` compile can
-exceed the client's startup timeout.
-
-The server accepts both newline-delimited JSON and `Content-Length` framing, and replies in
-the framing each request used.
 
 ---
 

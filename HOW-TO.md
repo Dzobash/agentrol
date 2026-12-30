@@ -214,9 +214,10 @@ The tool refuses changes inside a T3 Code thread and logs change requests.
   Mistral Vibe does not report. `t3-quota-mcp mistral` shows the entry and its age;
   `t3-quota-mcp mistral clear` removes it.
 
-The settings live in `$XDG_CONFIG_HOME/t3-quota-mcp/settings.json` (fallback `~/.config/t3-quota-mcp/settings.json`)
+Floors, caps, and weekly overrides live in `$XDG_CONFIG_HOME/t3-quota-mcp/settings.json` (fallback `~/.config/t3-quota-mcp/settings.json`)
 and are read fresh on every call, so no restart is needed. A malformed file blocks new starts
-until you fix it. Full reference: [tools/t3-quota-mcp/README.md](tools/t3-quota-mcp/README.md#owner-controls).
+until you fix it. Mistral's hand-entered numbers live separately in `mistral.json` next to the
+quota cache and never block starts when missing or stale. Full reference: [tools/t3-quota-mcp/README.md](tools/t3-quota-mcp/README.md#owner-controls).
 
 ## When a plan runs low
 

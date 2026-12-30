@@ -150,7 +150,8 @@ For reviews, "council, only the big three" saves quota, "council 9" asks for a s
 
 1. The first review always reads the whole change.
 2. After a fix, the reviewer normally reads only the fix and what it affects. This saves quota.
-3. If a risky change, such as security, permissions, or agent rules, was edited after the first review, it gets another full review by a fresh session before it is approved (a small fix may go straight to that fresh full review).
+3. For a **high-risk** change (such as agent rules or hard-to-undo architecture), the same premium reviewer may approve a small fix in a fix review; larger or design-changing fixes still get a full review by a fresh session.
+4. For a **critical or security** change, any edit after the first review always gets a full review by a fresh session before it is approved (a small fix may go straight to that fresh full review).
 
 ## Sub-agent or separate thread?
 

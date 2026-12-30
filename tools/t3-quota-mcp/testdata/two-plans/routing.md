@@ -19,8 +19,8 @@ Made as step 2 of "Use it" in the README says: only the tables and `routes.json`
 | Kind | Task | Routes |
 |---|---|---|
 | `coordinator` | Coordinator (main thread) | `opus@medium`, `sol@high` |
-| `lead` | Task lead for standard work | `astra@medium` (provisional), `sonnet@high` |
-| `hard-lead` | Task lead for architecture, hard debugging, concurrency, or risky refactors | `opus@medium`, `astra@medium` |
+| `lead` | Task lead for standard or high-risk work | `astra@medium` (provisional), `sonnet@high` |
+| `hard-lead` | Task lead for critical or security work, or when a premium lead is needed | `opus@medium`, `astra@medium` |
 | `build` | Builder: bounded code, small fixes, scripts, or tests | `haiku@high` |
 | `explore` | Codebase exploration or focused investigation | — |
 | `docs` | Technical writing, docs, README | `terra@medium`, `sonnet@medium` |

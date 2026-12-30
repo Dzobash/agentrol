@@ -1354,3 +1354,19 @@ func TestRouteSettledThreadBlocksNewSubagents(t *testing.T) {
 		t.Errorf("plain start-check allowed unreadable DB: %s", out)
 	}
 }
+
+// ADR 0020: on the lead row sol@high is a provisional route beside astra@medium, so the hook
+// allows sol for normal and high-risk leads. A critical lead promotes to hard-lead, where codex
+// has only astra@medium: sol is refused with that recommendation, and astra is allowed.
+func TestRouteHookADR0020HighRiskLeadAndSol(t *testing.T) {
+	// Codex is healthy and wins alone; two allowed starts fill its two slots, so each
+	// group below gets a fresh world.
+	routeWorld(t, map[string]left{"codex": plenty})
+	checkRoute(t, "claude", solJob("JOB: lead; risk=normal"), false)
+	checkRoute(t, "claude", solJob("JOB: lead; risk=high"), false)
+
+	routeWorld(t, map[string]left{"codex": plenty})
+	checkRoute(t, "claude", leadJob("JOB: lead; risk=high"), false)
+	checkRoute(t, "claude", solJob("JOB: lead; risk=critical"), true, "gpt-6.3-astra", "medium")
+	checkRoute(t, "claude", leadJob("JOB: lead; risk=critical"), false)
+}

@@ -86,10 +86,11 @@ func applyEvidence(j *job, trailers, paths string) string {
 	for path := range strings.SplitSeq(strings.ToLower(paths), "\x00") {
 		name := filepath.Base(path)
 		switch {
-		case path == ".agents/hooks/readme.md", path == ".githooks/readme.md", path == ".github/readme.md":
+		case path == ".githooks/readme.md", path == ".github/readme.md":
 			// Other Markdown here can be hook inputs or forge templates.
 			continue
-		case strings.HasPrefix(path, ".agents/hooks/"), strings.HasPrefix(path, ".githooks/"),
+		// The shared hook README still follows the .agents/ rule (ADR 0020).
+		case strings.HasPrefix(path, ".agents/hooks/") && path != ".agents/hooks/readme.md", strings.HasPrefix(path, ".githooks/"),
 			criticalQuotaPath(path), path == "tools/check.py", path == "tools/copy_shared.py",
 			path == "tools/install_betterleaks.py", path == "tools/betterleaks.json",
 			path == ".claude/settings.json", path == ".codex/hooks.json", path == ".agents/hooks.json",

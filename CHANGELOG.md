@@ -146,9 +146,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 ### Fixed
 
 - Plain Markdown and text documentation in the quota tool and the READMEs in
-  `.agents/hooks/`, `.githooks/` and `.github/` no longer raise review risk on their own.
-  Quota tool code and test fixtures still require critical review, and agent rules still
-  require at least high risk (#43).
+  `.githooks/` and `.github/` no longer raise review risk on their own.
+  The shared `.agents/hooks/README.md` requires high risk like other agent rules.
+  Hook scripts, quota tool code and test fixtures still require critical review (#43).
 
 - The wizard template writes saved values to a temporary file first, so an interruption or a full disk
   no longer destroys them. It refuses a file that Git could commit, also behind a link, and always makes

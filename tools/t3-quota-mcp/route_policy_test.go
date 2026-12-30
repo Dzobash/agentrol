@@ -269,8 +269,13 @@ func TestRouteBuildOnVibe(t *testing.T) {
 
 func TestRouteReviewDocumentation(t *testing.T) {
 	const tool = "tools/t3-quota-mcp/"
+	const hookChanges = ".githooks/README.md\x00.githooks/pre-push"
 	for paths, want := range map[string]string{
 		tool + "README.md":                         "normal",
+		tool + "README.MD":                         "normal",
+		tool + "README.md.sh":                      "critical",
+		tool + "TESTDATA/routing.MD":               "critical",
+		tool + "sub/AGENTS.md":                     "high",
 		tool + "docs/usage.txt":                    "normal",
 		tool + "AGENTS.md":                         "high",
 		tool + "route.go":                          "critical",
@@ -288,8 +293,9 @@ func TestRouteReviewDocumentation(t *testing.T) {
 		".agents/publishing.md":                    "high",
 		".agents/dependencies.md":                  "high",
 		".agents/skills/council/SKILL.md":          "high",
-		".agents/hooks/README.md":                  "normal",
+		".agents/hooks/README.md":                  "high",
 		".githooks/README.md":                      "normal",
+		hookChanges:                                "critical",
 		".agents/hooks/quota-start.sh":             "critical",
 		".githooks/pre-push":                       "critical",
 		".githooks/unknown.txt":                    "critical",
@@ -310,6 +316,10 @@ func TestRouteReviewDocumentation(t *testing.T) {
 	s := routeState{own: "codex", quota: map[string]targetState{"claude": {state: "low"}, hosted: {state: "ok"}}}
 	if c := chooseRoute(j, s); c.Plan != hosted {
 		t.Errorf("expected hosted Opus for a normal documentation review, got %+v", c)
+	}
+	applyEvidence(&j, "", tool+"README.md\x00"+tool+"route.go\x00")
+	if c := chooseRoute(j, s); c.Plan != "" || len(c.Routes) != 0 {
+		t.Errorf("expected no Opus stand-in for a mixed code and documentation review, got %+v", c)
 	}
 }
 

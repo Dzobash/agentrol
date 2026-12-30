@@ -84,9 +84,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   - Documented the settled-thread guard, fail-closed `T3CODE_THREAD_ID` rule, and missing/failing-tool
     fallback gap in `.agents/hooks/README.md`
     ([ADR 0019](docs/adr/0019-remove-sol-coordinator-settled-guard-and-route-updates.md)).
-  - Replaced `.agents/routing.md` Section 7 with a link to [docs/benchmarks.md](docs/benchmarks.md)
-    and trimmed duplicated task-handover and review prose without altering tables or policy phrases.
-  - Trimmed `AGENTS.md` from 23,858 to 22,082 bytes via pointer deduplication in the header and
+  - Replaced `.agents/routing.md` Section 7 with a reference to [docs/benchmarks.md](docs/benchmarks.md)
+    (avoiding a broken relative link in sister-project copies) and trimmed duplicated task-handover
+    and review prose without altering tables or policy phrases.
+  - Trimmed `AGENTS.md` from 23,858 to 22,478 bytes via pointer deduplication in the header and
     Sections 2, 3, 5, 6, 8, and 9 (Authority and Sections 1, 4, and 7 untouched, with zero rule loss)
     and clarified that `docs/requirements.md` and `.agents/skills/wrap-up/SKILL.md` are optional
     per-project files.

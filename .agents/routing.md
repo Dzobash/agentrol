@@ -295,4 +295,4 @@ These apply before plans, pace, or retries. The tool enforces only a part of the
 
 ## 7. Periodic Benchmark Reference
 
-See [docs/benchmarks.md](../docs/benchmarks.md) for benchmark scores and API cost hints (rechecked when T3 lists a new model, and at least monthly).
+See `docs/benchmarks.md` in the Agentrol repository for benchmark scores and API cost hints (rechecked when T3 lists a new model, and at least monthly).

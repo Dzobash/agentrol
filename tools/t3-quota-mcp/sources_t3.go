@@ -16,14 +16,8 @@ import (
 // normalizeWindow builds a Window from loosely-typed percent/reset values.
 func normalizeWindow(id, label string, usedPercent, remainingPercent, resetsAt any, durationMins *int64, now float64) Window {
 	w := Window{ID: id, Label: label, WindowDurationMins: durationMins}
-	used, usedOK := toFloat(usedPercent)
-	rem, remOK := toFloat(remainingPercent)
-	if usedPercent == nil {
-		usedOK = false
-	}
-	if remainingPercent == nil {
-		remOK = false
-	}
+	used, usedOK := toFinite(usedPercent)
+	rem, remOK := toFinite(remainingPercent)
 	switch {
 	case remOK:
 		r := pyFloat(round1(clamp(rem, 0, 100)))
@@ -344,7 +338,7 @@ func readT3ProviderCaches(t3Home string, now float64) map[string]t3CacheEntry {
 			results[provider] = a.entry
 			continue
 		}
-		windows, winObs, _ := newestPerWindow(a.obs...)
+		windows, winObs, _ := newestPerWindow(nonFutureObservations(a.obs, now)...)
 		a.entry.Windows = windows
 		if len(windows) > 0 {
 			a.entry.ObservedEpoch = winObs

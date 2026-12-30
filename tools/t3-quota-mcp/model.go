@@ -173,7 +173,7 @@ func (w Window) resetPassed(now float64) bool {
 	return ok && r <= now
 }
 
-// effectiveRemaining is the % left right now: full once the reset has passed,
+// effectiveRemaining is the % left right now: 100% remaining once the reset has passed,
 // nil if unknown.
 func (w Window) effectiveRemaining(now float64) *pyFloat {
 	if w.RemainingPercent != nil && w.resetPassed(now) {

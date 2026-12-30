@@ -91,14 +91,73 @@ confirm() {
   [[ "$reply" =~ ^[Yy] ]]
 }
 
+# _validate_env_file FILE checks every line of FILE before the file is read or
+# changed. It runs in a subshell under LC_ALL=C, so bytes that are not UTF-8
+# (such as Latin-1 0xE9) stay plain bytes and the caller's locale is untouched.
+# A file holding NUL bytes (binary or UTF-16) is refused before any line is
+# read. Blank lines and # comments are allowed; every other line needs =, and
+# a value that starts with a quote must be balanced on that one line, while an
+# unquoted value must hold no quote, backslash, backtick, or $: any of them
+# could open a multiline value or escape a newline in a reader. A stray
+# continuation line of a multiline value fails, so no reader mistakes it for
+# another key's value. Returns 1 when any line is bad, the file holds NUL
+# bytes, or it is unreadable.
+_validate_env_file() (
+  # Subshell, like _never_committed: LC_ALL=C applies only here, so the caller's
+  # locale is never modified and non-UTF-8 bytes stay single bytes below.
+  export LC_ALL=C
+  line="" value="" total="" stripped=""
+  commentre='^[[:space:]]*(#.*)?$'
+  sqre='^'\''([^'\'']|'\''\\'\'\'')*'\''$' dqre='^"([^"\\]|\\.)*"$'
+  badunquoted='['\''"\\`$]'
+  [[ -f "$1" && -r "$1" ]] || exit 1
+  # Refuse NUL bytes (binary or UTF-16 files) before any line is read: Bash
+  # variables cannot hold NUL, so read would drop them and could hide a bad line.
+  # Compare the byte count with the count after deleting NULs; BSD wc pads numbers
+  # with leading spaces, so strip whitespace. A failing wc or tr also refuses the file.
+  total=$(LC_ALL=C wc -c < "$1") || exit 1
+  stripped=$(LC_ALL=C tr -d '\0' < "$1" | LC_ALL=C wc -c) || exit 1
+  [[ "${total//[[:space:]]/}" == "${stripped//[[:space:]]/}" ]] || exit 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ $commentre ]]; then continue; fi
+    [[ "$line" == *=* ]] || exit 1
+    value="${line#*=}"
+    if [[ "$value" == \'* ]]; then
+      [[ "$value" =~ $sqre ]] || exit 1
+    elif [[ "$value" == \"* ]]; then
+      [[ "$value" =~ $dqre ]] || exit 1
+    elif [[ "$value" =~ $badunquoted ]]; then
+      exit 1
+    fi
+  done < "$1"
+  exit 0
+)
+
 # _existing KEY: current value of KEY in ENV_FILE, if any, with write_env's single
 # quotes or a plain dotenv double-quoted value undone. Returns 1 when KEY isn't
 # saved, and 2 when it's saved but can't be decoded, so the caller asks again.
 _existing() {
   [[ -f "$ENV_FILE" ]] || return 1
-  local line value q="'" sq="'\\''"; line=$(grep -E "^${1}=" "$ENV_FILE" | tail -n1) || return 1
+  # A file with a bad line is unreadable as a whole: never answer with text from
+  # inside another key's multiline value. Return 2, so the caller asks again.
+  _validate_env_file "$ENV_FILE" || return 2
+  local line value rest out="" part next q="'" sq="'\\''"
+  line=$(LC_ALL=C grep -a -E "^${1}=" -- "$ENV_FILE" | tail -n1) || return 1
   value="${line#*=}"
-  if [[ "$value" == \'*\' ]]; then value="${value:1:${#value}-2}"; value="${value//"$sq"/$q}"   # $q, because old Bash keeps the \ of \'
+  if [[ "$value" == \'*\' ]]; then
+    # Undo write_env's escaping: split on '\'' and join the parts with '. Prefix and suffix
+    # removal only, never ${..//..} replacement, whose & and \ handling in the replacement
+    # differs between Bash versions (patsub_replacement, Bash 5.2+). The scalar expansions stay
+    # unquoted: nested quotes inside "${...}" parse differently on Bash 3.2 and 4.3.
+    rest="${value:1:${#value}-2}"
+    while [[ "$rest" == *"$sq"* ]]; do
+      part=${rest%%"$sq"*}
+      next=${rest#*"$sq"}
+      [[ "$next" != "$rest" ]] || break   # no progress: never loop forever
+      out+="$part$q"
+      rest=$next
+    done
+    value="$out$rest"
   elif [[ "$value" == \"*\" ]]; then
     value="${value:1:${#value}-2}"
     [[ "$value" == *[\\\$\"]* ]] && return 2   # escapes, $ or ": can't decode safely; ask again
@@ -108,7 +167,7 @@ _existing() {
 
 # _explain_empty KEY EXISTING_RC says why a bare Enter was not accepted.
 _explain_empty() {
-  if (( $2 == 2 )); then warn "couldn't read the saved $1 in $ENV_FILE, so enter it again"
+  if [[ $2 == 2 ]]; then warn "couldn't read the saved $1 in $ENV_FILE, so enter it again"
   else warn "$1 needs a value (Ctrl-C stops the wizard)"; fi
 }
 
@@ -144,7 +203,7 @@ ask_secret() {
       printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
     fi
     input=""
-    read -rs input || rc=1
+    IFS= read -rs input || rc=1
     printf '\n'
     if (( rc )) || [[ -n "$input" || -n "$current" ]]; then break; fi
     _explain_empty "$key" "$existing_rc"
@@ -154,18 +213,100 @@ ask_secret() {
   printf -v "$key" '%s' "$input"
 }
 
+# _never_committed FILE: true if FILE lies outside every Git work tree, or if every
+# repository that encloses it ignores it and does not track it. False if Git can't answer.
+_never_committed() (
+  # Inside a Git hook, these settings would point at another repository.
+  vars=$(git rev-parse --local-env-vars 2>/dev/null) || exit 1
+  while IFS= read -r var; do
+    [[ -z "$var" ]] || unset "$var"   # Git prints one valid name per line; quoted, so no splitting
+  done <<< "$vars"
+  cd -P -- "${1%/*}/" 2>/dev/null || exit 1
+  file="${PWD%/}/${1##*/}"   # the physical path of the target file
+  up="$PWD"
+  while :; do
+    if [[ -e "$up/.git" || -L "$up/.git" ]]; then
+      # A nested repository must not hide an outer one that tracks or does not ignore the file.
+      if ! inside=$(git -C "$up" rev-parse --is-inside-work-tree 2>/dev/null); then
+        exit 1   # Git cannot read this repository.
+      fi
+      if [[ "$inside" == true ]]; then
+        if [[ "$up" == "/" ]]; then rel=${file#/}; else rel=${file#"$up"/}; fi
+        # check-ignore alone says nothing useful about a file that is tracked and ignored.
+        rc=0; git -C "$up" --literal-pathspecs ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 || rc=$?
+        (( rc == 1 )) || exit 1   # 1: not tracked; 0: tracked; >1: Git cannot answer
+        git -C "$up" check-ignore -q -- "$rel" 2>/dev/null || exit 1   # not ignored here
+      fi
+    fi
+    [[ "$up" != "/" ]] || break
+    up="${up%/*}"
+    [[ -n "$up" ]] || up="/"
+  done
+  exit 0
+)
+
 # write_env KEY VALUE upserts KEY='VALUE' into ENV_FILE (replaces any existing
-# line) and sets $KEY. Idempotent. Creates ENV_FILE at mode 0600; writes through
-# a symlink and keeps an existing file's mode. The other lines stay in memory, so
-# no copy of the secrets is left in a temporary file. Stops if it can't read them.
+# line) and sets $KEY. Idempotent. The file always gets mode 0600. A symlink stays,
+# and the real file behind it must be one that Git can never commit. Otherwise it
+# stops before it changes anything. It writes into a private folder next to the
+# real file, which tells Git to ignore everything in it, and moves the file out only
+# when it is complete, so an interruption or a full disk never costs a saved value.
+# The folder is removed on failure. Only a power cut or "kill -9" can leave
+# <file>.tmp.<random> behind: it holds the same secrets, so delete it.
 write_env() {
-  local key="$1" value="$2" rest rc=0 sq="'\\''"
-  [[ -e "$ENV_FILE" ]] || (umask 077 && : > "$ENV_FILE")
-  rest=$(grep -vE "^${key}=" "$ENV_FILE") || rc=$?   # 1 only means: no other lines
-  if (( rc > 1 )); then warn "couldn't read $ENV_FILE, so nothing was changed"; exit 1; fi
-  { [[ -z "$rest" ]] || printf '%s\n' "$rest"
-    printf "%s='%s'\n" "$key" "${value//\'/$sq}"
-  } > "$ENV_FILE"
+  local key="$1" value="$2" file="$ENV_FILE" link hops rest="" rc=0 escaped="" remaining="" part="" next=""
+  local q="'" sq="'\\''"
+  [[ "$file" == /* ]] || file="$PWD/$file"
+  for (( hops = 0; hops < 40; hops++ )); do   # older macOS has no "readlink -f"
+    [[ -L "$file" ]] || break
+    link=$(readlink "$file") || break
+    [[ "$link" == /* ]] || link="${file%/*}/$link"
+    file="$link"
+  done
+  if [[ -L "$file" ]]; then warn "can't follow the link $ENV_FILE, so nothing was changed"; exit 1; fi
+  if ! _never_committed "$file"; then
+    warn "Git could commit $file, or can't tell, so nothing was changed. That file must be ignored and not tracked"
+    exit 1
+  fi
+  if [[ -e "$file" ]]; then
+    # A directory or an unreadable file cannot be checked line by line.
+    if [[ ! -f "$file" || ! -r "$file" || ! -w "$file" ]]; then
+      warn "couldn't read or change $ENV_FILE, so nothing was changed"
+      exit 1
+    fi
+    # Refuse a file with any bad line, not only this key's: a continuation line of
+    # another key's multiline value would stay behind and read as a value itself.
+    if ! _validate_env_file "$file"; then
+      warn "$ENV_FILE has a line without = or an unclosed or multiline value, so nothing was changed; fix that line by hand"
+      exit 1
+    fi
+    rc=0
+    rest=$(LC_ALL=C grep -a -vE "^${key}=" -- "$file") || rc=$?   # 1 only means: no other lines
+    if (( rc > 1 )) || [[ ! -w "$file" ]]; then warn "couldn't read or change $ENV_FILE, so nothing was changed"; exit 1; fi
+  fi
+  # Escape every ' as '\'' for the single-quoted line. Prefix and suffix removal only,
+  # never ${..//..} replacement, whose & and \ handling in the replacement differs
+  # between Bash versions (patsub_replacement, Bash 5.2+). The scalar expansions stay
+  # unquoted: nested quotes inside "${...}" parse differently on Bash 3.2 and 4.3.
+  remaining=$value
+  while [[ "$remaining" == *"$q"* ]]; do
+    part=${remaining%%"$q"*}
+    next=${remaining#*"$q"}
+    [[ "$next" != "$remaining" ]] || break   # no progress: never loop forever
+    escaped+="$part$sq"
+    remaining=$next
+  done
+  escaped+="$remaining"
+  # "set -e" does not work inside this subshell, because of the "||" after it.
+  (
+    umask 077
+    tmp=$(mktemp -d "$file.tmp.XXXXXX") || exit 1
+    trap 'rm -rf -- "$tmp"' EXIT
+    printf '*\n' > "$tmp/.gitignore" && : > "$tmp/new" && chmod 600 "$tmp/new" &&
+      { [[ -z "$rest" ]] || printf '%s\n' "$rest"; } >> "$tmp/new" &&
+      printf "%s='%s'\n" "$key" "$escaped" >> "$tmp/new" &&
+      mv -f -- "$tmp/new" "$file"
+  ) || { warn "couldn't save $key, so $ENV_FILE is unchanged"; exit 1; }
   printf -v "$key" '%s' "$value"
   WRITTEN_ENV+=("$key")
   printf '  %s✓ wrote%s %s → %s\n' "$GREEN" "$RESET" "$key" "$ENV_FILE"

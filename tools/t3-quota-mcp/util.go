@@ -123,6 +123,15 @@ func toFloat(v any) (float64, bool) {
 	return 0, false
 }
 
+// toFinite is toFloat without values that say nothing about a quota: booleans, NaN and infinity.
+func toFinite(v any) (float64, bool) {
+	if _, isBool := v.(bool); isBool {
+		return 0, false
+	}
+	f, ok := toFloat(v)
+	return f, ok && !math.IsNaN(f) && !math.IsInf(f, 0)
+}
+
 // toInt is Python's int(x or 0): falsy or unparseable values become 0,
 // floats truncate toward zero.
 func toInt(v any) int64 {

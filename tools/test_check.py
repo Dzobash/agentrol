@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parent.parent
 # No test may see the owner's home folder, list of personal patterns, or installed Betterleaks.
 SANDBOX = Path(tempfile.mkdtemp(prefix="checkhome-")).resolve()
 atexit.register(shutil.rmtree, SANDBOX, ignore_errors=True)
-for name in [k for k in os.environ if k.startswith(("PROJECT_PRIVACY_", "AGENTROL_", "BETTERLEAKS_", "FAKE_"))]:
+for name in [k for k in os.environ if k.startswith(("PROJECT_PRIVACY_", "AGENTROL_", "BETTERLEAKS_", "GITLEAKS_", "FAKE_"))]:
     del os.environ[name]
 os.environ["HOME"] = str(SANDBOX)
 os.environ["XDG_CONFIG_HOME"] = str(SANDBOX / "config")
@@ -45,7 +45,9 @@ if args == ["--version"]:
     sys.exit()
 if "FAKE_LOG" in os.environ:
     with open(os.environ["FAKE_LOG"], "a") as log:
-        log.write(json.dumps([args, dict(os.environ)]) + "\\n")
+        # Only what the tests compare. The rest belongs to the person who runs them.
+        seen = {{k: v for k, v in os.environ.items() if k.startswith(("BETTERLEAKS_", "GITLEAKS_", "GIT_"))}}
+        log.write(json.dumps([args, seen]) + "\\n")
 revision, = [a.split("=", 1)[1] for a in args if a.startswith("--revision=")]
 os.environ.update(GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.devnull)
 def git(*command):
@@ -97,33 +99,62 @@ def git(repo, *args, hooks=True, env=None):
 
 
 class RouteTest(unittest.TestCase):
-    def test_the_rules_and_the_program_say_the_same(self):
-        text = (REPO / ".agents/routing.md").read_text()
-        policy = json.loads((REPO / "tools/t3-quota-mcp/routes.json").read_text())
+    """The comparison of routing.md with routes.json, on fixed files. "make check" itself compares the real ones."""
+
+    def load(self, folder=""):
+        data = REPO / "tools/t3-quota-mcp/testdata" / folder
+        return (data / "routing.md").read_text(), json.loads((data / "routes.json").read_text())
+
+    def refused(self, text, policy, reason=""):
+        errors = check.check_routes(text, policy)
+        self.assertTrue(errors)
+        self.assertIn(reason, errors[0])
+
+    def test_a_difference_between_the_rules_and_the_program_is_found(self):
+        text, policy = self.load()
         self.assertEqual(check.check_routes(text, policy), [])
         for old, new in [(word, "changed") for word in ("one on `antigravity:claude-gpt`", "three on `mistral-vibe` and `cursor`", "two on the other plans", "−15", "+20", "50%", "more than 5 points", "by 2 points, at most 6", "within 3 points", "(`haiku`)")] + [
                          ("`claude-opus-5-6`", "`other`"), ("| Anthropic |", "| Google |"), ("Claude Opus 5.6", "Claude"),
                          ("Grok 4.7 <noreply@x.ai>", "Grok"),
                          ("| `lead` |", "| `hard-lead` |"), ("| `opinion` |", "| `other` |"), ("`m5-flash` and `m5-nano` also", "`m5-nano` also"),
+                         ("(`haiku`)", "(`haiku`, `sonnet`)"), ("`m5-flash` and `m5-nano` also", "`m5-flash`, `m5-nano` and `glm` also"),
+                         ("also get no security hole", "get everything"),
                          ("`astra@medium` (provisional), `sonnet@high`", "`sonnet@high`, `astra@medium` (provisional)"),
                          ("`m5-flash@max` (low-risk trial)", "`m5-flash@max`"),
                          ("`grok@medium` (low-risk trial)", "`grok@medium`"),
                          ("core seats | `opus@high`", "core seats | `opus@medium`"),
                          ("`m5-flash@max` (low-risk trial) |\n| `hard-lead`", "`m5-flash@max` (low-risk trial), `hosted-opus@high` |\n| `hard-lead`")]:
-            with self.subTest(old=old):
-                self.assertTrue(check.check_routes(text.replace(old, new), policy))
+            with self.subTest(old=old, new=new):
+                self.assertIn(old, text)
+                self.refused(text.replace(old, new), policy)
         for plan, limit in (("cursor", 2), ("codex", 4)):
             bad = json.loads(json.dumps(policy))
             bad["limits"][plan] = limit
             with self.subTest(plan=plan, limit=limit):
-                self.assertTrue(check.check_routes(text, bad))
+                self.refused(text, bad)
         for field, value in (("startPenalty", 3), ("maxStartPenalty", 8), ("lowRiskOnly", {"lead": ["m5-flash@max"]})):
             bad = json.loads(json.dumps(policy))
             bad[field] = value
             with self.subTest(field=field, value=value):
-                self.assertTrue(check.check_routes(text, bad))
+                self.refused(text, bad)
         policy["rows"]["lead"]["routes"].append("hosted-opus@high")
-        self.assertTrue(check.check_routes(text, policy))
+        self.refused(text, policy)
+
+    def test_a_setup_with_only_two_plans_passes(self):
+        text, policy = self.load("two-plans")
+        self.assertEqual(check.check_routes(text, policy), [])
+        # Sentences about plans that are gone may stay or go.
+        shorter = text.replace(" one on `antigravity:claude-gpt`, three on `mistral-vibe` and `cursor`, and", "")
+        shorter = shorter[:shorter.index("## Data")]
+        self.assertNotIn("claude-gpt", shorter)
+        self.assertEqual(check.check_routes(shorter, policy), [])
+        # What still counts is compared as before.
+        self.refused(text.replace("| `second` | Second opinion | — |", "| `second` | Second opinion | `sol@high` |"), policy, "job rows")
+        self.refused(text.replace("(`haiku`)", "(`sonnet`)"), policy, "overflow")
+        self.refused(text, policy | {"noSecurity": ["m5-flash"]}, "security")
+        self.refused(text, policy | {"refresh": {"codex": "terra", "cursor": "grok"}}, "refresh entry of cursor")
+        self.refused(text, policy | {"refresh": {"codex": "haiku"}}, "refresh entry of codex")
+        self.refused(text, policy | {"refresh": {"codex": "gone"}}, "refresh entry of codex")
 
 
 class RepoTest(unittest.TestCase):
@@ -276,6 +307,27 @@ class PushTest(RepoTest):
         self.assertIn("commit", out)
         self.assertIn("list.txt", out)
         self.assertIn("email address", out)
+        self.assertNotIn("now" + "here.test", out)  # the value itself is never printed
+
+    def test_a_submodule_with_private_data_in_its_path_is_caught(self):
+        self.start()
+        head = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        # A clean submodule path passes: a gitlink has no blob here, only its path counts.
+        added = git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{head},deps/clean-sub")
+        self.assertEqual(added.returncode, 0, self.output(added))
+        self.assertEqual(git(self.repo, "commit", "-m", "chore: add a submodule", hooks=False).returncode, 0)
+        push = git(self.repo, "push", "origin", "main")
+        self.assertEqual(push.returncode, 0, self.output(push))
+        # A submodule path with private data is refused, without printing the value.
+        private = "deps/some" + "one@" + "now" + "here.test"
+        added = git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{head},{private}")
+        self.assertEqual(added.returncode, 0, self.output(added))
+        self.assertEqual(git(self.repo, "commit", "-m", "chore: add another submodule", hooks=False).returncode, 0)
+        push = git(self.repo, "push", "origin", "main")
+        self.assertNotEqual(push.returncode, 0)
+        out = self.output(push)
+        self.assertIn("email address", out)
+        self.assertIn("deps/<file name with private data>", out)
         self.assertNotIn("now" + "here.test", out)  # the value itself is never printed
 
     def test_replaced_objects_and_grafts_do_not_hide_what_is_pushed(self):
@@ -552,7 +604,7 @@ class BetterleaksTest(RepoTest):
         (args, env), = self.scans()
         self.assertEqual(args, ["git", ".", f"--revision={first}", *flags])
         self.assertEqual([k for k in env if k.startswith(("BETTERLEAKS_", "GITLEAKS_"))], [])
-        self.assertEqual({k: v for k, v in env.items() if k.startswith("GIT_")},
+        self.assertEqual(env,  # only the three Git isolation variables, no other GIT_*, BETTERLEAKS_* or GITLEAKS_* from outside
                          {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
         ci = (REPO / ".github/workflows/ci.yml").read_text()
         for flag in flags:
@@ -1132,6 +1184,9 @@ class PatternsTest(unittest.TestCase):
             self.assertNotIn("home folder of a real user", check.check_private(template.format(name=safe_name)), template)
             self.assertNotIn("home folder of a real user", check.check_private(template.format(name="<name>")), template)
             self.assertNotIn("home folder of a real user", check.check_private(template.format(name="$USER")), template)
+        for name in ("\u00e9l" + "odie", "\u0142uk" + "asz", "\u738b" + "wei"):
+            self.assertIn("home folder of a real user", check.check_private(f"/home/{name}/notes"), name)
+        self.assertEqual(check.check_private("/home/\u2026 and /home/you/\u00e9t\u00e9"), [])
         # Keep lowercase REST paths free of false alarms.
         self.assertNotIn("home folder of a real user", check.check_private("GET /users/profile"))
 
@@ -1149,6 +1204,12 @@ class PatternsTest(unittest.TestCase):
         for safe_name in ("runner", "root"):
             with mock.patch.object(check.getpass, "getuser", return_value=safe_name):
                 self.assertEqual(check.check_private(f"built by {safe_name} in /home/{safe_name}"), [], safe_name)
+
+    def test_default_account_names_are_ordinary_words(self):
+        for name in ("ubuntu", "admin", "debian", "linux", "build", "Ubuntu"):
+            with mock.patch.object(check.getpass, "getuser", return_value=name), \
+                 mock.patch.object(check.socket, "gethostname", return_value=name):
+                self.assertEqual(check.check_private(f"make {name} on {name}-24.04"), [], name)
 
     def test_local_user_and_computer_names_are_caught(self):
         user = "pat" + "rick"

@@ -1,6 +1,8 @@
-# Third-Party Notices
+# Licence Notices
 
-Some skills here are adapted from the projects below. All of them use the MIT licence, whose text follows the list. Changes in this repository are under its own [licence](../../LICENSE).
+**agentrol:** Copyright (c) 2026 Dzobash. This covers the files that agentrol shares with other projects: `AGENTS.md` without Section 9, everything from agentrol in `.agents/` and `.claude/skills/`, and its entries in the settings of the agent tools. They use the MIT licence [below](#mit-license). A project that holds copies keeps its own licence for its own files.
+
+**Other projects:** some skills are adapted from the projects in this list. All of them use the MIT licence too. The changes to them are part of agentrol.
 
 | Source | Commit | Skills here | Copyright |
 |---|---|---|---|

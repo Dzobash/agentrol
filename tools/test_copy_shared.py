@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import resource
 import shutil
 import sys
 import tempfile
@@ -225,6 +226,77 @@ class CopyTest(unittest.TestCase):
         self.save(self.master)
         self.assertEqual(self.copy()[0], 0)
         self.assertEqual(outside.read_text(), "routes 1\n")
+
+    def test_a_failed_write_keeps_the_old_file(self):
+        path = self.base / "folder" / "rules.md"
+        copy_shared.write(path, b"old\n", 0o755)
+        old_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (4096, old_limit[1]))  # like a full disk
+        try:
+            with self.assertRaises(OSError):
+                copy_shared.write(path, b"x" * 100_000)
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, old_limit)
+        self.assertEqual((path.read_text(), path.stat().st_mode & 0o777), ("old\n", 0o755))
+        self.assertEqual(os.listdir(path.parent), [path.name])
+
+    def test_new_places_that_git_ignores_stop_the_copy(self):
+        self.add_check(1)
+        for rule, mode, named in ((".agents/hooks/", "links", ".agents/hooks/quota-start.sh"), (".vibe/", "links", ".vibe/hooks.toml"),
+                                  ("shared.json", "links", copy_shared.RECORD), (".claude/skills/podman", "links", ".claude/skills/podman"),
+                                  (".claude/skills/podman/", "copies", ".claude/skills/podman/SKILL.md"), (".agents/", "copies", "more")):
+            with self.subTest(rule):
+                self.put(self.project, ".gitignore", rule + "\n")
+                self.save(self.project)
+                self.refused(named, "--skills", mode)
+                self.assertFalse((self.project / ".agents/routing.md").exists())
+        self.put(self.project, ".gitignore", "")
+        self.save(self.project)
+        self.first_copy("copies")
+        self.put(self.project, ".gitignore", ".agents/\n.claude/\n.vibe/\n")  # Git goes on with files it tracks.
+        self.save(self.project)
+        self.put(self.master, ".agents/routing.md", "routes 2\n")
+        self.save(self.master)
+        code, out = self.copy()
+        self.assertEqual(code, 0, out)
+
+    def test_a_change_that_git_was_told_to_hide_stops_the_copy(self):
+        self.first_copy("copies")
+        self.update_master()
+        for name in ("AGENTS.md", ".agents/routing.md", ".claude/skills/podman/SKILL.md"):
+            for on, off in (("--skip-worktree", "--no-skip-worktree"), ("--assume-unchanged", "--no-assume-unchanged")):
+                with self.subTest(name=name, flag=on):
+                    path = self.project / name
+                    old = path.read_bytes()
+                    self.assertEqual(git(self.project, "update-index", on, name).returncode, 0)
+                    path.write_bytes(b"ours\n" + old)
+                    self.refused(f"Git hides changes to {name}")
+                    self.assertEqual(path.read_bytes(), b"ours\n" + old)
+                    path.write_bytes(old)
+                    git(self.project, "update-index", off, name)
+        git(self.project, "sparse-checkout", "set", "docs")
+        self.refused("Git hides changes to .agents/")
+        git(self.project, "sparse-checkout", "disable")
+        code, out = self.copy()
+        self.assertEqual(code, 0, out)
+
+    def test_a_project_can_switch_between_links_and_copies(self):
+        self.first_copy("links")
+        # Git tracks the link, but would ignore the files that replace it.
+        for place, rule in ((".gitignore", ".claude/skills/podman"), (".claude/skills/.gitignore", "podman/"),
+                            (".git/info/exclude", ".claude/skills/podman/SKILL.md")):
+            with self.subTest(place):
+                self.put(self.project, place, rule + "\n")
+                self.save(self.project)
+                self.refused(".claude/skills/podman/SKILL.md", "--skills", "copies")
+                self.put(self.project, place, "")
+        self.first_copy("copies")
+        copied = self.project / ".claude/skills/podman"
+        self.assertFalse(copied.is_symlink())
+        self.assertEqual((copied / "SKILL.md").read_text(), "podman 1\n")
+        self.assertIn(".claude/skills/podman/SKILL.md", git(self.project, "ls-files").stdout)
+        self.first_copy("links")
+        self.assertTrue(copied.is_symlink())
 
     def test_a_trial_works_with_its_own_branch_name_and_tracked_tools(self):
         self.put(self.project, ".tools/scan", "tracked\n")

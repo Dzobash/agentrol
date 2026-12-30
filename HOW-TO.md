@@ -211,13 +211,14 @@ If Ollama and this model are already installed, you can ask small questions in a
 ollama run gemma4:e4b
 ```
 
-Don't use it for code. In a small test its code was wrong while its own tests passed. Agents never use local models on their own. For other local jobs, such as creating audio, you can use Lemonade.
+Don't use it for code. In a small test its code was wrong while its own tests passed. Agents never use local models on their own.
 
 ## One-time setup
 
 - [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents use Grok also in private projects, so tell them if you turn this off.
-- [ ] **Mistral:** it reports no quota. Now and then, read the used percent and the reset date on Mistral's page and type `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>`. The choice of routes then uses it for 7 days.
-- [ ] **Old skills:** remove personal copies of the tstack skills. In Claude Code a personal skill wins over the project's skill with the same name, and the old `full-send` merges by itself.
+- [ ] **Mistral, training:** Mistral may train on what its models see in Vibe, also in private projects, unless you turn that off. In Mistral's Admin panel, select **Vibe** under **Manage**. Under **Privacy**, turn off **Allow your interactions to be used to train our models** ([source](https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training)). Mistral Studio and the API have their own switch.
+- [ ] **Mistral, quota:** it reports no quota. Now and then, read the used percent and the reset date on Mistral's page and type `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>`. The choice of routes then uses it for 7 days.
+- [ ] **Old skills:** if you installed the [tstack](https://github.com/t3dotgg/tstack) skills for yourself before, remove those personal copies. In Claude Code a personal skill wins over the project's skill with the same name, and the `full-send` from tstack merges by itself.
 - [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
 - [ ] **Quota check:** it refuses new work on a subscription that is too low, or on another plan or model than the quota tool chooses. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex, Mistral Vibe, and Grok, as [this table](.agents/hooks/README.md) shows. Codex and Grok need this in the main folder of every project. Vibe also needs `~/.t3/worktrees`, because agents often work there. Until then these three skip it.
 
@@ -236,6 +237,8 @@ Projects that copy these files get the route check with their next copy. **First
 make copy-try TO=~/path/to/project
 ```
 
+It copies the last commit of the branch you are on here (`HEAD`), so commit your change first. `make copy` takes `origin/main`, so it brings only what is merged and fetched. `REF=<commit>` chooses another version for both.
+
 **To copy the merged files,** create a new branch in the project, then run this here:
 
 ```bash
@@ -243,8 +246,8 @@ git fetch origin
 make copy TO=~/path/to/project
 ```
 
-- **The first time,** the project needs an `AGENTS.md`. Copy it by hand once, and rewrite only **Section 9** for that project. Then add `SKILLS=links`, or `SKILLS=copies` if the project's checks refuse links. After that, the command remembers it.
+- **The first time,** the project needs an `AGENTS.md`. Copy it by hand to the new branch, and rewrite only **Section 9** for that project. Also add `CLAUDE.md` and `GEMINI.md`, each with only the line `@AGENTS.md`, because the command does not bring them. Commit all of it, because the command stops at uncommitted files. Then add `SKILLS=links`, or `SKILLS=copies` if the project's checks refuse links. After that, the command remembers it.
 - **It keeps** the project's Section 9 and its own skills. List those skills in Section 9.
 - **It adds the quota check** to the project's settings for Claude, Codex, Gemini, Mistral Vibe, Cursor, and Grok, and keeps the other settings. Trust it there once in Codex and Grok, and in Vibe if the folder is not trusted yet.
-- **It stops without copying anything** if the project changed a shared file itself. Bring that change here first.
+- **It stops without copying anything** if the project changed a shared file itself. Bring that change here first. It also stops if Git ignores a new file there, because your commit would miss it, and if Git was told to hide changes to a shared file.
 - **It writes the version** to `.agents/skills/shared.json`, removes shared skills that no longer exist, and never commits. Run the project's checks and get a review as usual.

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,14 +25,35 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	// The tests use the fixed policy in testdata, in this process and in the program they run.
+	// So they also pass for somebody who lists other plans in routes.json.
+	fixed, _ := filepath.Abs("testdata/routes.json")
+	real, _ := filepath.Abs("routes.json")
+	policy = readPolicy(fixed)
+	overlay := filepath.Join(dir, "overlay.json")
+	replace, _ := json.Marshal(map[string]any{"Replace": map[string]string{real: fixed}})
+	if err := os.WriteFile(overlay, replace, 0o600); err != nil {
+		panic(err)
+	}
 	testBinary = filepath.Join(dir, "t3-quota-mcp")
-	if out, err := exec.Command("go", "build", "-o", testBinary, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-overlay", overlay, "-o", testBinary, ".").CombinedOutput(); err != nil {
 		os.Stderr.Write(out)
 		testBinary = ""
 	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+func readPolicy(path string) (p routingPolicy) {
+	data, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(data, &p)
+	}
+	if err != nil {
+		panic(err)
+	}
+	return p
 }
 
 const testNow = 1_800_000_000.0
@@ -553,10 +575,17 @@ func TestRound1MatchesPython(t *testing.T) {
 	}
 }
 
-func TestNormalizeWindowNaNClampsLikePython(t *testing.T) {
-	w := normalizeWindow("x", "x", "NaN", nil, nil, nil, testNow)
-	if w.UsedPercent == nil || *w.UsedPercent != 100 || *w.RemainingPercent != 0 {
-		t.Errorf("NaN usedPercent -> used=%v rem=%v, want 100/0", ptrStr(w.UsedPercent), ptrStr(w.RemainingPercent))
+func TestNormalizeWindowRefusesWhatIsNoPercentage(t *testing.T) {
+	for _, bad := range []any{true, false, "NaN", "Inf", math.NaN(), math.Inf(-1), "x", nil} {
+		for _, w := range []Window{normalizeWindow("x", "x", bad, nil, nil, nil, testNow), normalizeWindow("x", "x", nil, bad, nil, nil, testNow)} {
+			if w.UsedPercent != nil || w.RemainingPercent != nil {
+				t.Errorf("%v became used=%v left=%v", bad, ptrStr(w.UsedPercent), ptrStr(w.RemainingPercent))
+			}
+		}
+		// The other number still counts.
+		if w := normalizeWindow("x", "x", json.Number("30"), bad, nil, nil, testNow); w.RemainingPercent == nil || *w.RemainingPercent != 70 {
+			t.Errorf("%v hid the used percent: %v", bad, ptrStr(w.RemainingPercent))
+		}
 	}
 }
 
@@ -570,7 +599,7 @@ func TestLockPathMatchesPython(t *testing.T) {
 
 func TestMCPKeyOrderMatchesPython(t *testing.T) {
 	var out bytes.Buffer
-	in := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n" +
+	in := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}` + "\n" +
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}` + "\n"
 	if err := serveMCPStdio(strings.NewReader(in), &out); err != nil {
 		t.Fatal(err)
@@ -584,6 +613,17 @@ func TestMCPKeyOrderMatchesPython(t *testing.T) {
 	}
 	if !strings.Contains(lines[1], `"default":15.0`) {
 		t.Error("min_remaining_percent default should render as 15.0")
+	}
+}
+
+// The specification asks for the same version if the server knows it, and else for the server's latest.
+func TestMCPProtocolVersion(t *testing.T) {
+	for asked, want := range map[string]string{"2024-11-05": "2024-11-05", "2025-06-18": "2025-06-18", "2099-01-01": "2025-11-25", "": "2025-11-25"} {
+		body, _ := json.Marshal(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": asked}})
+		answer, _ := json.Marshal(handleMCPRequest(body))
+		if !bytes.Contains(answer, []byte(`"protocolVersion":"`+want+`"`)) {
+			t.Errorf("asked for %q, want %s: %.120s", asked, want, answer)
+		}
 	}
 }
 

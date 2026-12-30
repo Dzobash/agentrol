@@ -88,7 +88,14 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   its coding score. Install the quota tool again and restart T3 Code to use it.
 
 - The owner accepted all [known gaps](docs/known-gaps.md) on 2026-12-24.
-  A new full review is still due before the repository becomes public.
+- The tests use their own fixed routes, so `make check` also passes for somebody who lists other plans.
+  The README says how to do that, and what is missing with only two plans.
+- A job kind without any route in your setup is refused with that reason.
+- An old reading that shows a low plan counts until the reset, as the quota tool already did
+  ([ADR 0018](docs/adr/0018-review-before-going-public.md)).
+- Changes to `tools/copy_shared.py`, the Betterleaks installer, or its pinned version count as critical in a review.
+- Copies of the shared files now carry agentrol's own MIT notice.
+- A template for pull requests.
 
 - The route check is switched on: every start needs a JOB line, and the quota tool chooses plan and model. Leads start
   their own reviewers, and nobody reserves plans or writes a `Start:` line. Install the quota tool again before you use
@@ -114,3 +121,22 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
   and Codex the last lines.
 - A new coordinator that starts early asks the owner to confirm which thread is the old one. Grok needs the owner's word that Privacy Mode is on.
 - The quota gate says what counts as a start. Reviewers may start read-only helpers.
+
+### Fixed
+
+- The wizard template writes saved values to a temporary file first, so an interruption or a full disk
+  no longer destroys them. It refuses a file that Git could commit, also behind a link, and always makes
+  the file private.
+- `make copy` stops if Git ignores a new shared file in the project. Before this, the commit could miss the script of the
+  quota check. It also replaces each file in one step, and stops if Git was told to hide changes to a
+  shared file.
+- A limit that only a route check saw stays in use when its source disappears. The one exception is
+  a check during which another program holds the cache the whole time.
+- `t3-quota-mcp override <plan>` also works when that plan has only an overflow route for the job.
+- A job accepts authors from makers that your setup has no model of, and old data of a plan that you
+  removed no longer refuses a follow-up.
+- An Antigravity pool without data is listed under unknown quota, as the start check already treats it.
+- The quota tool ignores a percentage that is a boolean, NaN, or infinite, refuses a review whose `base` and `head` are the same
+  commit, says when the last refresh task ran, and answers an unknown MCP version with its latest one.
+- `make check` no longer takes default account names, such as `ubuntu`, for a user name, and finds home folders
+  whose name begins with a letter outside ASCII.

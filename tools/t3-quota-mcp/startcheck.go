@@ -85,7 +85,7 @@ type startChecker struct {
 	collect   func(providers []string) (*Report, error)
 	thread    func(id string) (provider, model string, err error)
 	scheduled func(id string) (provider, model string, err error)
-	refresh   func(target string) (minutesAgo int, ok bool) // books the one refresh task
+	refresh   func(target string) (minutesAgo int, ok bool, err error) // books the one refresh task
 }
 
 // ---------------------------------------------------------------------------
@@ -609,7 +609,10 @@ func (c *startChecker) decide(s workStart) startDecision {
 				d.Reason = worst.why + ". Send the refresh text in a call of its own."
 				return d
 			}
-			if minutes, ok := c.refresh(d.Target); !ok {
+			if minutes, ok, err := c.refresh(d.Target); err != nil {
+				d.Reason = worst.why + ". Cannot record the refresh task: check the quota cache directory. Ask the owner."
+				return d
+			} else if !ok {
 				d.Reason = fmt.Sprintf("%s, and it already got a refresh task %d minutes ago. Wait for that one, then check the quota again, or use another subscription.",
 					worst.why, minutes)
 				return d
@@ -862,34 +865,41 @@ func logStarts(harness string, now float64, all []startDecision) {
 }
 
 // bookRefresh allows one refresh task per target in refreshPauseSec, also when several
-// agents ask at the same moment. If it cannot keep count, it allows none.
-func bookRefresh(target string, clock func() float64) (minutesAgo int, ok bool) {
+// agents ask at the same moment. If it cannot keep count, it allows none and says why.
+func bookRefresh(target string, clock func() float64) (minutesAgo int, ok bool, err error) {
 	path, err := cacheFilePath()
 	if err != nil {
-		return 0, false
+		return 0, false, err
 	}
 	path = filepath.Join(filepath.Dir(path), "refreshes.json")
 	unlock, err := lockFile(path + ".lock")
 	if err != nil {
-		return 0, false
+		return 0, false, err
 	}
 	defer unlock()
 	booked := map[string]float64{}
-	if data, err := os.ReadFile(path); err == nil {
-		if json.Unmarshal(data, &booked) != nil || booked == nil {
+	raw, readErr := os.ReadFile(path)
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return 0, false, readErr // An unreadable ledger is not an empty one: booking could destroy it.
+	}
+	if readErr == nil {
+		if json.Unmarshal(raw, &booked) != nil || booked == nil {
 			booked = map[string]float64{} // A damaged file must not block every refresh.
 		}
 	}
 	now := clock() // Only now: while this waited for the lock, another agent may have booked.
 	if ago := now - booked[target]; math.Abs(ago) < refreshPauseSec {
-		return int(max(0, ago) / 60), false
+		return int(max(0, ago) / 60), false, nil
 	}
 	booked[target] = now
 	data, err := json.Marshal(booked)
-	if err != nil || os.WriteFile(path, data, 0o600) != nil {
-		return 0, false
+	if err != nil {
+		return 0, false, err
 	}
-	return 0, true
+	if err := writeFileAtomic(path, data); err != nil { // A failed write keeps the old bookings.
+		return 0, false, err
+	}
+	return 0, true, nil
 }
 
 // runStartCheck is the --start-check mode. It always exits 0 with an answer, because
@@ -901,7 +911,7 @@ func runStartCheck(harness string, in io.Reader, out io.Writer, allowLiveProbe b
 		collect:   func(p []string) (*Report, error) { return collectQuotasWithin(p, allowLiveProbe, nil, 0) },
 		thread:    t3Thread,
 		scheduled: t3ScheduledTask,
-		refresh:   func(target string) (int, bool) { return bookRefresh(target, clock) },
+		refresh:   func(target string) (int, bool, error) { return bookRefresh(target, clock) },
 	}
 	raw, err := io.ReadAll(io.LimitReader(in, maxContentLength))
 	if err != nil {

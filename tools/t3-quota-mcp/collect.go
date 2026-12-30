@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -267,6 +268,32 @@ func windowBeats(cand Window, candEpoch float64, cur Window, curEpoch float64) b
 		return cand.ID < cur.ID
 	}
 	return cand.Label < cur.Label
+}
+
+// nonFutureObservations drops readings dated beyond the clock skew, before
+// newestPerWindow merges them: a future timestamp would outrank every later
+// valid reading and hide it until the future arrives. An observation whose
+// epoch lies in the future is dropped whole — earlierObservations propagates a
+// snapshot's ObservedAt into the epoch of windows without their own
+// ObservedEpoch, so this catches a future ObservedAt too — and so is any
+// individual window whose own ObservedEpoch lies in the future.
+func nonFutureObservations(all []observation, now float64) []observation {
+	limit := now + skew.Seconds()
+	out := make([]observation, 0, len(all))
+	for _, o := range all {
+		if o.epoch > limit {
+			continue
+		}
+		kept := slices.DeleteFunc(slices.Clone(o.windows), func(w Window) bool {
+			return w.ObservedEpoch != nil && *w.ObservedEpoch > limit
+		})
+		if len(kept) == 0 && len(o.windows) > 0 {
+			continue
+		}
+		o.windows = kept
+		out = append(out, o)
+	}
+	return out
 }
 
 // newestPerWindow takes each limit (by windowMergeKey) from the best
@@ -546,7 +573,7 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 		// limit was forgotten as soon as its source stopped answering.
 		prev := state.Snapshots[provider]
 		candidates = append(candidates, earlierObservations(prev)...)
-		windows, obs, source := newestPerWindow(candidates...)
+		windows, obs, source := newestPerWindow(nonFutureObservations(candidates, now)...)
 
 		// Live CLI refresh ONLY if windows are missing or any kept window is >15m stale.
 		missingOrStale := needsLiveProbe(windows, obs, now)
@@ -572,7 +599,7 @@ func refreshProviders(needsRefresh []string, state *cacheState, allowLiveProbe b
 					notes = append(notes, errMsg)
 				} else if len(live) > 0 {
 					candidates = append(candidates, observed(live, &now, "vendor_cli"))
-					windows, obs, source = newestPerWindow(candidates...)
+					windows, obs, source = newestPerWindow(nonFutureObservations(candidates, now)...)
 					delete(state.Backoffs, provider)
 				}
 			}

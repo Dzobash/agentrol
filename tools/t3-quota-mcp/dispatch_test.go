@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -111,13 +112,17 @@ func TestDispatchAntigravityPools(t *testing.T) {
 	}
 }
 
-func TestDispatchMissingPoolCountsAsFull(t *testing.T) {
-	// Claude/GPT pool unused since its reset: no 3p-* windows at all.
+func TestDispatchMissingPoolIsUnknown(t *testing.T) {
+	// No 3p-* windows at all. The start check refuses this pool until a refresh brings its data.
 	r := dispatchFor(t, map[string]Snapshot{
 		"antigravity": {Windows: []Window{win("gemini-5h", "Session", 50, 300, future)}},
 	}, "antigravity")
-	if cg := target(t, r, "antigravity:claude-gpt"); !cg.CanStart || cg.Quota != "known" {
-		t.Errorf("missing pool should be allowed as full: %+v", cg)
+	if cg := target(t, r, "antigravity:claude-gpt"); !cg.CanStart || cg.Quota != "unknown" ||
+		slices.Contains(r.CanStart, cg.Target) || !slices.Contains(r.UnknownQuota, cg.Target) {
+		t.Errorf("missing pool should be unknown: %+v", cg)
+	}
+	if gem := target(t, r, "antigravity:gemini"); gem.Quota != "known" || !slices.Contains(r.CanStart, gem.Target) {
+		t.Errorf("the other pool changed: %+v", gem)
 	}
 }
 

@@ -39,7 +39,7 @@ Follow the rules for installs in `AGENTS.md` Sections 1 and 6, and do the [depen
 ## 3. Check it
 
 - `bash -n <script>`, and `shellcheck` if it is available
-- `git check-ignore <settings file>` confirms that the file with the secrets can never be committed. If it is not ignored, stop and ask the owner. Changing `.gitignore` is a normal reviewed change.
+- `git check-ignore <settings file>` names the file, and `git ls-files <settings file>` prints nothing. Then the file with the secrets can never be committed. Otherwise stop and ask the owner. The wizard checks this again before each value, also for the real file behind a link, and stops if Git could commit it. Changing `.gitignore` is a normal reviewed change.
 - Read through it: every planned value is asked once and saved in the planned place, and each secret name matches its use in the workflows.
 
 Do not run it. Report the run as `NOT RUN`.

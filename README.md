@@ -21,7 +21,8 @@ their weekly reset.
 Other people have also written good skills for AI agents: for reviews, finding bugs, or
 planning. But each collection comes with its own way of working, and some rules clash.
 
-agentrol brings this together. I copy the first three parts into each of my projects:
+agentrol brings this together. I copy its rules, routing, and skills into each of my projects, and install the
+tool once:
 
 - **Rules** that every agent follows, whichever company made it.
 - **Routing** that picks a model and a subscription for each task.
@@ -108,7 +109,7 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Codex | Coordinator, standard and hard engineering, reviews |
 | Google Antigravity | Coordinator, long tasks, reviews |
 | Mistral Vibe | Small tasks, writing, second opinions |
-| Grok | Research, looking for security holes, second opinions |
+| Grok, through a Cursor subscription | Research, looking for security holes, second opinions |
 
 ## Use it
 
@@ -116,13 +117,56 @@ You need [T3 Code](https://github.com/pingdotgg/t3code) and at least two AI
 subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
 
 1. Install the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code. Without it, the
-   [quota check](.agents/hooks/README.md) refuses every new task.
-2. Make your own copy of this repository, and edit the tables in `.agents/routing.md` and
-   `tools/t3-quota-mcp/routes.json` so they list only the plans you have. `make check` compares the
-   two. Then install the tool again. That copy is your master.
-3. Copy `AGENTS.md` from it into each project, and rewrite only Section 9 there. `make copy` then
+   [quota check](.agents/hooks/README.md) refuses only the start types it recognises by name.
+2. Make your own copy of this repository. That copy is your master. Make it
+   [list only the plans you have](#list-only-your-own-plans), run `make check`, and commit. Bring the
+   change to `main` of your copy and push it, because `make copy` takes `origin/main`. Without a
+   remote, add `REF=main` to that command. Then install the tool again and restart T3 Code.
+3. In each project, create a branch, copy `AGENTS.md` there, and rewrite only its Section 9. Add
+   `CLAUDE.md` and `GEMINI.md`, each with only the line `@AGENTS.md`, and commit. `make copy` then
    brings the rest, as [HOW-TO.md](HOW-TO.md#use-these-files-in-another-project) describes.
 4. Start a thread and follow [HOW-TO.md](HOW-TO.md).
+
+**Privacy:** Mistral may train on the code that its models see, unless you turn that off. Grok needs
+Privacy Mode in Cursor. Do both [settings](HOW-TO.md#one-time-setup) before the first task.
+
+`make check` warns if you have no list of personal patterns. The list is optional. The Git hooks are
+too, but once `make setup` has turned them on, every push needs Betterleaks. [CONTRIBUTING.md](CONTRIBUTING.md)
+explains both.
+
+### List only your own plans
+
+Edit the same things in two files. `make check` compares them and names the part that differs.
+
+| In `.agents/routing.md` | In `tools/t3-quota-mcp/routes.json` |
+|---|---|
+| Section 1: remove the routes you cannot use | `models` |
+| Section 2: remove the plans you do not have | `limits` and `refresh` |
+| Section 3 and [Councils](.agents/routing.md#councils): remove these routes from every row | `rows` |
+| Sentences about an overflow route, about routes without security holes, or about low-risk trial routes, may stay | Remove the routes from `overflow`, `noSecurity`, and `lowRiskOnly` |
+
+Keep a row that has no route left, with `—` in the table and `[]` in the file. The tool then refuses
+such a job and says that this setup has no route for it. You can also give the row another route of yours.
+When you add a subscription of your own, the plan and quota-target names are the ones
+`t3-quota-mcp --dispatch` prints (the Dispatch gate section of [tools/t3-quota-mcp/README.md](tools/t3-quota-mcp/README.md)),
+and the provider, model, and option IDs are the ones T3 Code's provider list offers. The quota tool
+collects quota for its five built-in plans only, so a different provider needs code in the quota tool too.
+
+**Two plans work, but some things are missing.** With only Claude and Codex, for example:
+
+- **No second opinions** (`second`), which the rules ask for on critical and security changes. Add
+  routes of both makers. The second opinion then usually comes from the same maker as the main review;
+  a same-maker second opinion cannot satisfy a council's different-maker condition
+  (`.agents/skills/council/SKILL.md`).
+- **No search for security holes** (`security-search`). A Claude route fits, because the check of the
+  findings (`security-verify`) uses Codex.
+- **Smaller councils:** two core seats and no extra ones. They can approve a change only if one of the
+  two makers wrote no part of it. An opinion council has two seats, and with fewer than three makers it
+  asks the owner to confirm first.
+- **Nothing to switch to in some rows:** `explore` has no route left (refused until you add one of
+  yours, such as `sol@high`), `build` and `bulk` have only Haiku, and `news` has only Codex.
+  `security-verify` has both `sol@high` and `opus@high`, and `authors=` removes the searcher's maker.
+  These jobs wait when that plan is low or full.
 
 ## Limits
 

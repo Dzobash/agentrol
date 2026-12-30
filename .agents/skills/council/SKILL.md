@@ -18,7 +18,8 @@ The owner's request approves these launches and the local fix commits. Run this 
 
 1. Handle known findings, run `make check`, and commit. Skip fixes to code that is about to be replaced.
 2. Set the risk level under `AGENTS.md` Section 7.
-3. Seat one route per maker as [routing: Councils](../../../.agents/routing.md#councils) describes. Tell the owner which seats run and which are missing.
+3. **If every maker of a core seat wrote part of the change,** no core seat can approve it. Ask the owner before round 1 how it can be approved, and record the answer.
+4. Seat one route per maker as [routing: Councils](../../../.agents/routing.md#councils) describes. Tell the owner which seats run and which are missing.
 
 The owner can change the size: "council, only the big three" leaves out the extra seats, and "council, everyone every round" keeps them all in every round.
 

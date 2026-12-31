@@ -86,8 +86,12 @@ func applyEvidence(j *job, trailers, paths string) string {
 	for path := range strings.SplitSeq(strings.ToLower(paths), "\x00") {
 		name := filepath.Base(path)
 		switch {
-		case strings.HasPrefix(path, ".agents/hooks/"), strings.HasPrefix(path, ".githooks/"),
-			strings.HasPrefix(path, "tools/t3-quota-mcp/"), path == "tools/check.py", path == "tools/copy_shared.py",
+		case path == ".githooks/readme.md", path == ".github/readme.md":
+			// Other Markdown here can be hook inputs or forge templates.
+			continue
+		// The shared hook README still follows the .agents/ rule (ADR 0020).
+		case strings.HasPrefix(path, ".agents/hooks/") && path != ".agents/hooks/readme.md", strings.HasPrefix(path, ".githooks/"),
+			criticalQuotaPath(path), path == "tools/check.py", path == "tools/copy_shared.py",
 			path == "tools/install_betterleaks.py", path == "tools/betterleaks.json",
 			path == ".claude/settings.json", path == ".codex/hooks.json", path == ".agents/hooks.json",
 			path == ".vibe/hooks.toml", path == ".grok/hooks/quota-start.json", path == ".cursor/hooks.json",
@@ -105,4 +109,14 @@ func applyEvidence(j *job, trailers, paths string) string {
 		}
 	}
 	return source
+}
+
+func criticalQuotaPath(path string) bool {
+	if !strings.HasPrefix(path, "tools/t3-quota-mcp/") {
+		return false
+	}
+	// Markdown and text fixtures are policy inputs. Other docs still pass
+	// through the agent-rule checks above, including nested AGENTS.md files.
+	return strings.Contains(path, "/testdata/") ||
+		(!strings.HasSuffix(path, ".md") && !strings.HasSuffix(path, ".txt"))
 }

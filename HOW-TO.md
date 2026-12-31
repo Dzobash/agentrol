@@ -2,6 +2,8 @@
 
 A short guide for you, the owner. The rules for agents are in [AGENTS.md](AGENTS.md) and [.agents/routing.md](.agents/routing.md).
 
+agentrol spreads work evenly across your AI subscriptions so none runs dry mid-day. See [README.md](README.md#why-this-project-exists) for why this project exists.
+
 ## The idea
 
 ```text
@@ -32,6 +34,8 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 3. **Say what you want.** You don't need to name models. The quota tool picks plan and model at every start, and [routing](.agents/routing.md#choosing-a-plan) explains how.
 
 **Reading the pace number:** it compares the quota left with the time left in the week. It is not the same as "most quota left". `+38` means quota will be wasted, so use this plan more. `0` is on track. `-20` means it runs out before the reset, so spare it.
+
+For why each model and effort was chosen for each job, see the [routing guide](docs/routing-guide.md).
 
 ## Example prompts
 
@@ -170,6 +174,8 @@ The quota tool chooses the model there too. If you want a certain one, start the
 
 You can also keep **one coordinator per project**, each on a different plan. Avoid two coordinators in the same project, because they would edit the same files.
 
+**Settled threads.** Agents inside a settled thread cannot start new work: no sub-agents, new threads, refreshes, or new-task sends. The start check refuses them for every model. If you see this, unsettle the thread, or start a new thread yourself.
+
 ## T3 delegation settings
 
 The coordinator sets these. You only need them if you want something different.
@@ -197,21 +203,25 @@ The tool refuses changes inside a T3 Code thread and logs change requests.
   the 5-hour window, 10% of the week). `reset` removes that setting. Setting `global` clears
   the per-plan values for that window.
 - `t3-quota-mcp cap <global|plan> <5h%> <max>` changes the low-session slot cap (default: at 40% or
-  less of the 5-hour window left, one agent at a time). `off` disables it, `reset` removes the setting.
+  less of the 5-hour window left, one agent at a time, including reviews). `off` disables it, `reset` removes the setting.
   A global change clears all plan caps. Plans without a 5-hour window, such as Cursor and Mistral Vibe, have no cap.
 - `t3-quota-mcp override weekly <plan>` lets new starts spend that plan's remaining weekly percent
   (still above 0%) until its next known reset, including the reset date you entered for Mistral
   Vibe. It never bypasses 0% weekly, an active lockout, or the 5-hour floor, and
   `t3-quota-mcp override weekly <plan> clear` removes it. This is separate from `t3-quota-mcp override <plan>` above, which prefers one start
   for 15 minutes.
+- `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>` enters the used percent and reset date that
+  Mistral Vibe does not report. `t3-quota-mcp mistral` shows the entry and its age;
+  `t3-quota-mcp mistral clear` removes it.
 
-The settings live in `~/.config/t3-quota-mcp/settings.json` (or `$XDG_CONFIG_HOME/t3-quota-mcp/`)
+Floors, caps, and weekly overrides live in `$XDG_CONFIG_HOME/t3-quota-mcp/settings.json` (fallback `~/.config/t3-quota-mcp/settings.json`)
 and are read fresh on every call, so no restart is needed. A malformed file blocks new starts
-until you fix it. Full reference: [tools/t3-quota-mcp/README.md](tools/t3-quota-mcp/README.md#owner-controls).
+until you fix it. Mistral's hand-entered numbers live separately in `mistral.json` next to the
+quota cache and never block starts when missing or stale. Full reference: [tools/t3-quota-mcp/README.md](tools/t3-quota-mcp/README.md#owner-controls).
 
 ## When a plan runs low
 
-Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week (built-in defaults; you can change them, see [Owner quota controls](#owner-quota-controls)). If another plan reaches it, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
+Each plan has a **soft stop** at 15% of the 5-hour window or 10% of the week (built-in defaults; you can change them, see [Owner quota controls](#owner-quota-controls)). Separately, at 40% or less of the 5-hour window only one agent runs per plan at a time (see the `cap` command under [Owner quota controls](#owner-quota-controls)). If another plan reaches its soft stop, the quota tool simply uses the remaining plans. If the **coordinator's own plan** reaches it:
 
 - Work that already started may finish, even below the floor. Nothing is cut off.
 - The coordinator starts no **new** tasks. It writes a handoff file, tells you its name, and waits until the running tasks are finished.

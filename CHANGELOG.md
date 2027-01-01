@@ -80,6 +80,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- The repository is public, so the rule to keep it private is gone from `AGENTS.md`.
+  [ADR 0023](docs/adr/0023-github-settings-after-going-public.md) records the GitHub settings.
+
 - The documents that people open start with a short, plain TL;DR. `README.md` shows the setup steps
   earlier, explains the agent rules in plain words, and warns that the quota check also runs in a
   fresh copy. `HOW-TO.md` starts with the one-time setup. `CONTRIBUTING.md` no longer asks for the whole

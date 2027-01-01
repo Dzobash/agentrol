@@ -103,7 +103,7 @@ set, `AGENTROL_PERSONAL_PATTERNS` does so only here. See [ADR 0015](docs/adr/001
 ## Checks on GitHub
 
 On pull requests and pushes to `main`, [CI](.github/workflows/ci.yml) runs two jobs.
-Both become required when `main` is protected.
+Both must pass before a merge.
 
 - **make check** runs the same command as step 3. Keep the local hooks enabled.
   They also check commit messages and outgoing commits.

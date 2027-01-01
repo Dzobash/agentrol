@@ -31,3 +31,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0020](0020-tighter-high-risk-definition.md) | Tighter high-risk definition, safe-part handover, and routing refinements | Accepted |
 | [0021](0021-low-session-one-slot-cap.md) | One slot when a 5-hour session runs low | Accepted |
 | [0022](0022-owner-configurable-quota-controls.md) | Owner-configurable quota controls | Accepted |
+| [0023](0023-github-settings-after-going-public.md) | GitHub settings after going public | Accepted |

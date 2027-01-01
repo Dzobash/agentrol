@@ -2,6 +2,9 @@
 
 Status: Accepted by the owner on 2026-12-24
 
+Note (2027-01-02): the repository is public. [ADR 0023](0023-github-settings-after-going-public.md) records
+the settings that were pending here.
+
 ## Context
 
 Contributors can open a pull request without installing our hooks. A secret added

@@ -1,5 +1,8 @@
 # Decisions
 
+> **TL;DR:** Why things are the way they are, one page per decision. Nothing here is needed to use
+> the project.
+
 One decision per file: context, decision, other options, and consequences. An accepted
 decision is not rewritten. A new one replaces it. *Proposed* means the owner has not
 decided yet. New decisions start from the [template](template.md).

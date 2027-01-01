@@ -1,8 +1,13 @@
 # Benchmark reference
 
+> **TL;DR:** Test scores that helped choose the models. They're a snapshot and get outdated quickly.
+
 For changing the routing tables, not for daily routing. Checked 2026-12-22, or as noted.
 API prices only hint at how fast a subscription drains. See
 [`.agents/routing.md`](../.agents/routing.md) for the routing tables themselves.
+
+A name such as `neon@high` is a model's short name and its effort. The
+[model catalog](../.agents/routing.md#1-model-catalog) lists every short name.
 
 **[CursorBench 4.1](https://cursor.com/cursorbench)** (score, cost per task):
 

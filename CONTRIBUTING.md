@@ -1,6 +1,16 @@
 # Contributing
 
-Read [AGENTS.md](AGENTS.md) and the [decisions](docs/adr/README.md) first.
+> **TL;DR:** Small fixes and questions are welcome, and you don't need an AI subscription. Fork the
+> project, make your change, run `make check`, and open a pull request. Found only a typo? An issue
+> is fine too.
+
+Changing the rules, the routing, or the tool? Then read [AGENTS.md](AGENTS.md) and the
+[decisions](docs/adr/README.md) first. For a small fix, the steps below are enough.
+
+**Is the name you log in to your computer with also a word in this project, such as `claude`?** The
+checks refuse that name to protect your privacy, so here they would block every commit. Only in this
+case, put `LOGNAME=you` in front of the command, as in `LOGNAME=you make check`, and do the same for
+`git commit` and `git push`. The checks then no longer look for your user name. Everything else is still checked.
 
 1. Run `make setup` once. It turns on the Git hooks:
    - `pre-commit` checks the content staged in the index;
@@ -25,7 +35,7 @@ Read [AGENTS.md](AGENTS.md) and the [decisions](docs/adr/README.md) first.
    - the logo files;
    - the quota tool (`gofmt`, `go vet`, and its tests).
 4. Get a review of the exact commit before a push, as [AGENTS.md](AGENTS.md#7-review) describes.
-   Without an AI reviewer, push to your fork and leave that part of the pull request empty. The
+   Without an AI reviewer, push to your fork and leave "Local review" in the pull request empty. The
    maintainer gets the review.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/),

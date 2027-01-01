@@ -1,8 +1,13 @@
 # How to work with the coordinator
 
-A short guide for you, the owner. The rules for agents are in [AGENTS.md](AGENTS.md) and [.agents/routing.md](.agents/routing.md).
+> **TL;DR:** You talk to one agent, the coordinator. It shows you a plan, hands out the work, gets it
+> checked, normally by a model from another company, and asks before it publishes anything. First
+> time here? Do the [one-time setup](#one-time-setup), [start a session](#start-a-working-session),
+> then copy an [example prompt](#example-prompts).
 
-agentrol spreads work evenly across your AI subscriptions so none runs dry mid-day. See [README.md](README.md#why-this-project-exists) for why this project exists.
+In this guide and in the rules for agents, "the owner" means you: the person who runs the agents and pays for the plans. The rules for agents are in [AGENTS.md](AGENTS.md) and [.agents/routing.md](.agents/routing.md).
+
+agentrol spreads work evenly across your AI subscriptions and aims to keep any of them from running dry mid-day. See [README.md](README.md#why-this-project-exists) for why this project exists.
 
 ## The idea
 
@@ -15,6 +20,20 @@ You
 ```
 
 You talk to **one** thread. It plans and hands out the work. Each task lead reports back once, when its task is finished, so the main thread stays small and uses less quota.
+
+## One-time setup
+
+Do this before your first session. Skip the lines about plans you don't have. A few lines also say what to repeat later.
+
+- [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents use Grok also in private projects, so tell them if you turn this off.
+- [ ] **Mistral, training:** Mistral may train on what its models see in Vibe, also in private projects, unless you turn that off. In Mistral's Admin panel, select **Vibe** under **Manage**. Under **Privacy**, turn off **Allow your interactions to be used to train our models** ([source](https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training)). Mistral Studio and the API have their own switch.
+- [ ] **Mistral, quota:** it reports no quota. Now and then, read the used percent and the reset date on Mistral's page and type `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>`. Dispatch and routing use it for up to 7 days or until reset.
+- [ ] **Old skills:** if you installed the [tstack](https://github.com/t3dotgg/tstack) skills for yourself before, remove those personal copies. In Claude Code a personal skill wins over the project's skill with the same name, and the `full-send` from tstack merges by itself.
+- [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
+- [ ] **Quota check:** it refuses new work on a subscription that is too low, or on another plan or model than the quota tool chooses. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex, Mistral Vibe, and Grok, as [this table](.agents/hooks/README.md) shows. Codex and Grok need this in the main folder of every project. Vibe also needs `~/.t3/worktrees`, because agents often work there. Until then these three skip it.
+
+- [ ] **Leak check:** run `make setup` and `make install-betterleaks` in this repository. Without Betterleaks every push is blocked, also the pushes of agents. Run the second command again when a push asks for it.
+- [ ] **Your personal words:** list your real name, private domains, and device names in `~/.config/repository-privacy/personal-patterns.txt`, as [this example](CONTRIBUTING.md#personal-patterns) shows. Commits and pushes with one of them are then blocked, and the message never shows the word. If you already have this file for another project, it works here without a change. Write the list yourself in an editor. Agents may not open it, so never paste it into a chat.
 
 ## Start a working session
 
@@ -246,18 +265,6 @@ ollama run gemma4:e4b
 ```
 
 Don't use it for code. In a small test its code was wrong while its own tests passed. Agents never use local models on their own.
-
-## One-time setup
-
-- [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents use Grok also in private projects, so tell them if you turn this off.
-- [ ] **Mistral, training:** Mistral may train on what its models see in Vibe, also in private projects, unless you turn that off. In Mistral's Admin panel, select **Vibe** under **Manage**. Under **Privacy**, turn off **Allow your interactions to be used to train our models** ([source](https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training)). Mistral Studio and the API have their own switch.
-- [ ] **Mistral, quota:** it reports no quota. Now and then, read the used percent and the reset date on Mistral's page and type `t3-quota-mcp mistral <used percent> <YYYY-MM-DD>`. Dispatch and routing use it for up to 7 days or until reset.
-- [ ] **Old skills:** if you installed the [tstack](https://github.com/t3dotgg/tstack) skills for yourself before, remove those personal copies. In Claude Code a personal skill wins over the project's skill with the same name, and the `full-send` from tstack merges by itself.
-- [ ] **Quota tool:** build it and add it to T3 Code as described in [its README](tools/t3-quota-mcp/README.md). Restart T3 Code after every update of the tool.
-- [ ] **Quota check:** it refuses new work on a subscription that is too low, or on another plan or model than the quota tool chooses. Install the tool with `make -C tools/t3-quota-mcp install`, and again after every update. Then trust the check once in Codex, Mistral Vibe, and Grok, as [this table](.agents/hooks/README.md) shows. Codex and Grok need this in the main folder of every project. Vibe also needs `~/.t3/worktrees`, because agents often work there. Until then these three skip it.
-
-- [ ] **Leak check:** run `make setup` and `make install-betterleaks` in this repository. Without Betterleaks every push is blocked, also the pushes of agents. Run the second command again when a push asks for it.
-- [ ] **Your personal words:** list your real name, private domains, and device names in `~/.config/repository-privacy/personal-patterns.txt`, as [this example](CONTRIBUTING.md#personal-patterns) shows. Commits and pushes with one of them are then blocked, and the message never shows the word. If you already have this file for another project, it works here without a change. Write the list yourself in an editor. Agents may not open it, so never paste it into a chat.
 
 ## Use these files in another project
 

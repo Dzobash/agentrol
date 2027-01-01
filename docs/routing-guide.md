@@ -1,8 +1,14 @@
 # Routing guide
 
+> **TL;DR:** Which AI model gets which job, and why. You only need this if you want to change it.
+
 How each route is used, why each model and effort was chosen, and how to design your own
 routing rules. The authoritative sources are [`tools/t3-quota-mcp/routes.json`](../tools/t3-quota-mcp/routes.json)
 and [`.agents/routing.md`](../.agents/routing.md); this guide explains the reasoning behind them.
+
+**Reading the names:** `opus@medium` means the model with the short name `opus`, set to `medium`
+effort. More effort means more thinking and more quota. The
+[model catalog](../.agents/routing.md#1-model-catalog) lists every short name.
 
 ---
 

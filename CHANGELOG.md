@@ -80,6 +80,12 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- The documents that people open start with a short, plain TL;DR. `README.md` shows the setup steps
+  earlier, explains the agent rules in plain words, and warns that the quota check also runs in a
+  fresh copy. `HOW-TO.md` starts with the one-time setup. `CONTRIBUTING.md` no longer asks for the whole
+  rulebook before a small fix, and says what to do when the checks block your user name. `SECURITY.md`
+  names only GitHub's private report, and the documents list no longer shows the Kimi investigation.
+
 - Pre-public agent-facing documentation refresh and `AGENTS.md` startup trim (#14):
   - Documented the settled-thread guard, fail-closed `T3CODE_THREAD_ID` rule, and missing/failing-tool
     fallback gap in `.agents/hooks/README.md`

@@ -171,6 +171,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Fixed
 
+- The private-data check no longer gets extremely slow on some long image names. It still accepts and
+  refuses the same names.
+
 - Plain Markdown and text documentation in the quota tool and the READMEs in
   `.githooks/` and `.github/` no longer raise review risk on their own.
   The shared `.agents/hooks/README.md` requires high risk like other agent rules.

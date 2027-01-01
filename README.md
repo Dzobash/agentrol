@@ -36,7 +36,7 @@ It also brings these together:
 ## How it works
 
 You talk to one agent, the coordinator. It hands each task to an agent on the plan
-that has the most to spare, and a model from another company reviews the result.
+that has the most to spare, and normally a model from another company reviews the result.
 
 ```text
 You
@@ -76,15 +76,17 @@ subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
    brings the rest, as [HOW-TO.md](HOW-TO.md#use-these-files-in-another-project) describes.
 4. Start a thread and follow [HOW-TO.md](HOW-TO.md).
 
-**If your agent suddenly can't start other agents:** the settings in this repository turn on a quota
-check in several AI tools, also in a fresh copy. Without the quota tool, that check refuses most
-attempts to start another agent. This is on purpose, and other work goes on as usual. With the tool installed (step 1), agents that
-follow these rules can start others again.
-
-**Not used to Git?** Once step 1 is done, ask an agent to do steps 2 and 3 with you.
-
 **Privacy:** Mistral may train on the code that its models see, unless you turn that off. Grok needs
 Privacy Mode in Cursor. Do both [settings](HOW-TO.md#one-time-setup) before the first task.
+
+**If your agent suddenly can't start other agents:** the settings in this repository turn on a quota
+check in several AI tools, also in a fresh copy. Without the quota tool, that check refuses most
+attempts to start another agent. This is on purpose. With the tool installed (step 1), agents can
+start others through T3 Code, as these rules describe. The sub-agents built into each AI tool stay
+blocked, with [one exception](.agents/hooks/README.md).
+
+**Not used to Git?** After step 1 and the privacy settings, ask an agent to help with steps 2 and 3.
+Installing the tool again and restarting T3 Code stay your job.
 
 `make check` warns if you have no list of personal patterns. The list is optional. The Git hooks are
 too, but once `make setup` has turned them on, every push needs Betterleaks. [CONTRIBUTING.md](CONTRIBUTING.md)
@@ -96,7 +98,8 @@ explains both.
 
 - show a plan first, and wait for an OK before they change anything;
 - work on a separate branch, and run all checks;
-- get every change reviewed by a model from another company;
+- get every change reviewed, normally by a model from another company. If none is free, a fresh
+  session of the same company may review smaller changes;
 - keep passwords and personal data out of everything they write;
 - ask before they publish, and leave the final merge to you.
 

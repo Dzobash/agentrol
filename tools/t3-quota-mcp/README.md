@@ -1,8 +1,9 @@
 # t3-quota-mcp
 
-> **TL;DR:** This small program shows how much of each AI subscription is left and helps agents
-> decide where to start new work. It runs only when called, and reads usage data that T3 Code and
-> your AI tools already keep on your computer.
+> **TL;DR:** This small program shows how much of your AI subscriptions is left, where that is known,
+> and helps agents decide where to start new work. It runs only when called, and reads usage data that
+> T3 Code and your AI tools already keep on your computer. If that is old, it asks some of those tools
+> for fresh numbers.
 
 It covers the AI coding tools ("harnesses") that T3 Code can use
 (Claude, Codex, Antigravity, Grok, OpenCode, Mistral Vibe, Cursor, Muse).

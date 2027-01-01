@@ -1,12 +1,13 @@
 # How to work with the coordinator
 
 > **TL;DR:** You talk to one agent, the coordinator. It shows you a plan, hands out the work, gets it
-> checked by a model from another company, and asks before it publishes anything. First time here?
-> Do the [one-time setup](#one-time-setup), then copy an [example prompt](#example-prompts).
+> checked, normally by a model from another company, and asks before it publishes anything. First
+> time here? Do the [one-time setup](#one-time-setup), [start a session](#start-a-working-session),
+> then copy an [example prompt](#example-prompts).
 
-"The owner" in these documents means you: the person who runs the agents and pays for the plans. The rules for agents are in [AGENTS.md](AGENTS.md) and [.agents/routing.md](.agents/routing.md).
+In this guide and in the rules for agents, "the owner" means you: the person who runs the agents and pays for the plans. The rules for agents are in [AGENTS.md](AGENTS.md) and [.agents/routing.md](.agents/routing.md).
 
-agentrol spreads work evenly across your AI subscriptions, so that they last through the day. See [README.md](README.md#why-this-project-exists) for why this project exists.
+agentrol spreads work evenly across your AI subscriptions and aims to keep any of them from running dry mid-day. See [README.md](README.md#why-this-project-exists) for why this project exists.
 
 ## The idea
 
@@ -22,7 +23,7 @@ You talk to **one** thread. It plans and hands out the work. Each task lead repo
 
 ## One-time setup
 
-Do this once. Skip the lines about plans you don't have.
+Do this before your first session. Skip the lines about plans you don't have. A few lines also say what to repeat later.
 
 - [ ] **Grok:** in Cursor, press Ctrl+Shift+J, open **General**, and turn **Privacy Mode** on (no training). Use the same account in T3 Code. Agents use Grok also in private projects, so tell them if you turn this off.
 - [ ] **Mistral, training:** Mistral may train on what its models see in Vibe, also in private projects, unless you turn that off. In Mistral's Admin panel, select **Vibe** under **Manage**. Under **Privacy**, turn off **Allow your interactions to be used to train our models** ([source](https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training)). Mistral Studio and the API have their own switch.

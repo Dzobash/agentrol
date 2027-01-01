@@ -99,7 +99,7 @@ explains both.
 - show a plan first, and wait for an OK before they change anything;
 - work on a separate branch, and run all checks;
 - get every change reviewed, normally by a model from another company. If none is free, a fresh
-  session of the same company may review smaller changes;
+  session of the same company may review lower-risk changes;
 - keep passwords and personal data out of everything they write;
 - ask before they publish, and leave the final merge to you.
 

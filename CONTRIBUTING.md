@@ -8,10 +8,9 @@ Changing the rules, the routing, or the tool? Then read [AGENTS.md](AGENTS.md) a
 [decisions](docs/adr/README.md) first. For a small fix, the steps below are enough.
 
 **Is the name you log in to your computer with also a word in this project, such as `claude`?** The
-checks refuse that name to protect your privacy, so here they would block every commit. Then skip
-step 1, or undo it with `git config --unset core.hooksPath`. Without the hooks, nothing stops private
-data before it reaches your public fork. So run `make check` before every push, and fix every line that is
-not about "your user name". GitHub runs the same check under another name.
+checks refuse that name to protect your privacy, so here they would block every commit. Only in this
+case, put `LOGNAME=you` in front of the command, as in `LOGNAME=you make check`, and do the same for
+`git commit` and `git push`. The checks then no longer look for your user name. Everything else is still checked.
 
 1. Run `make setup` once. It turns on the Git hooks:
    - `pre-commit` checks the content staged in the index;
@@ -106,7 +105,7 @@ set, `AGENTROL_PERSONAL_PATTERNS` does so only here. See [ADR 0015](docs/adr/001
 On pull requests and pushes to `main`, [CI](.github/workflows/ci.yml) runs two jobs.
 Both become required when `main` is protected.
 
-- **make check** runs the same command as step 3. Keep the local hooks enabled if you can.
+- **make check** runs the same command as step 3. Keep the local hooks enabled.
   They also check commit messages and outgoing commits.
 - **Betterleaks** scans the checked-out files and the full Git history without
   sending credentials to providers. The log hides findings. If the check fails,

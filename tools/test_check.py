@@ -1155,10 +1155,19 @@ class PatternsTest(unittest.TestCase):
                             self.assertIn(expected, check.check_private(sample), f"{expected}: {prefix}{sep}...{sep}end")
 
     def test_image_scale_names_are_allowed(self):
-        for good in ("icon@2x.png", "logo@2x-dark.png", "logo@2x_dark.png", "logo@3x-v2.webp", "hero@1x.jpg", "mark@2x.SVG"):
+        for good in ("icon@2x.png", "logo@2x-dark.png", "logo@2x_dark.png", "logo@3x-v2.webp", "hero@1x.jpg", "mark@2x.SVG",
+                     "logo@2x--dark.png", "logo@2x-dark-v2.png", "logo@2x-dark_v2-b_c.png", "logo@2x_-dark.png"):
             self.assertEqual(check.check_private(good), [], good)
-        for bad in ("al" + "ice@" + "2x.com", "al" + "ice@" + "2x-dark.com", "al" + "ice@" + "12x.png", "al" + "ice@" + "2x.png.test", "al" + "ice@" + "2y.png"):
+        for bad in ("al" + "ice@" + "2x.com", "al" + "ice@" + "2x-dark.com", "al" + "ice@" + "12x.png", "al" + "ice@" + "2x.png.test", "al" + "ice@" + "2y.png",
+                    "al" + "ice@" + "2x-.png", "al" + "ice@" + "2x_.png", "al" + "ice@" + "2x-a__b.png"):
             self.assertIn("email address", check.check_private(bad), bad)
+
+    def test_a_long_image_name_is_checked_quickly(self):
+        # Long enough to take seconds with a pattern that can read it in many ways, but too short to hang the tests.
+        name = "al" + "ice@" + "2x-" + "-" * 38 + ".zz"
+        start = time.process_time()
+        self.assertIn("email address", check.check_private(name))
+        self.assertLess(time.process_time() - start, 1)
 
     def test_home_folder_path_styles(self):
         priv = "er" + "in"

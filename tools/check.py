@@ -38,7 +38,8 @@ HOME_PATH = re.compile(
 SAFE_EMAIL = re.compile(
     r"^(noreply@.+|git@(github\.com|gitlab\.com|codeberg\.org)|.+@(.+\.)?(example\.(com|org|net)|users\.noreply\.github\.com))$"
 )
-IMAGE_SCALE = re.compile(r"@\dx(?:[-_][A-Za-z0-9-]+)*\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp|tiff?)$", re.I)
+# "-" also stands inside a part, so only "_" may start another one. Two ways to read the same text get extremely slow.
+IMAGE_SCALE = re.compile(r"@\dx(?:-[A-Za-z0-9-]+)?(?:_[A-Za-z0-9-]+)*\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp|tiff?)$", re.I)
 DOC_NETS = [ipaddress.ip_network(n) for n in ("0.0.0.0/32", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "127.0.0.0/8")]
 DOC6_NET = ipaddress.ip_network("2001:db8::/32")
 SAFE6 = (ipaddress.IPv6Address("::"), ipaddress.IPv6Address("::1"))

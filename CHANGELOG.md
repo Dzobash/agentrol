@@ -6,6 +6,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Added
 
+- A short, plain TL;DR at the top of the documents that people open. `README.md` shows the setup steps
+  earlier, explains the agent rules in plain words, and warns that the quota check also runs in a
+  fresh copy. `HOW-TO.md` starts with the one-time setup, and `CONTRIBUTING.md` no longer asks for the
+  whole rulebook before a small fix.
+
 - Pre-public human-facing documentation refresh: `README.md` and `tools/t3-quota-mcp/README.md`
   restructured into a human-friendly upper part and a technical lower part, a new
   [benchmark reference](docs/benchmarks.md) and [routing guide](docs/routing-guide.md),

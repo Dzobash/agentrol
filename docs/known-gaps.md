@@ -1,5 +1,7 @@
 # Known gaps
 
+> **TL;DR:** Rare cases that our checks miss or block by mistake. Most people can skip this page.
+
 On 2026-12-24 the owner accepted all four missed cases, three false alarms, five quota
 tool limitations and the need to run `make setup` in each clone
 ([ADR 0014](adr/0014-public-ci.md)). These limitations still apply. Accepted decisions

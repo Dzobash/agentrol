@@ -1,6 +1,10 @@
 # t3-quota-mcp
 
-On-demand quota & usage inspector for the agent harnesses used by T3 Code
+> **TL;DR:** This small program shows how much of each AI subscription is left and helps agents
+> decide where to start new work. It runs only when called, and reads usage data that T3 Code and
+> your AI tools already keep on your computer.
+
+It covers the AI coding tools ("harnesses") that T3 Code can use
 (Claude, Codex, Antigravity, Grok, OpenCode, Mistral Vibe, Cursor, Muse).
 The [routing rules](../../.agents/routing.md) use it to decide where a new task may start.
 
@@ -9,7 +13,7 @@ It runs **only on demand**: there is no daemon, no cron job and no polling loop.
 | Mode | What it does |
 |---|---|
 | CLI | Prints a JSON snapshot (or a routing recommendation) and exits |
-| MCP (`--mcp`) | JSON-RPC 2.0 MCP server over stdio, with tools `get_provider_quotas`, `recommend_available_providers`, `check_dispatch_eligibility` and `choose_route` |
+| MCP (`--mcp`) | For agents. MCP is the usual way to give agents extra tools. JSON-RPC 2.0 server over stdio, with tools `get_provider_quotas`, `recommend_available_providers`, `check_dispatch_eligibility` and `choose_route` |
 | Start check (`--start-check`) | Runs before an agent's tool call and refuses a start on a subscription that is too low ([details](#start-check---start-check)). With `--route` it also [chooses the route](#job-routing) |
 
 ---

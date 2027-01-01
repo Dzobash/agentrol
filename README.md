@@ -12,32 +12,26 @@
   My rules, model routing, and skills for AI coding agents that share the work and check each other.
 </p>
 
+> **TL;DR:** agentrol is my personal setup for letting several AI coding agents share work and
+> check each other, so one subscription doesn't run out while the others sit unused. It's for
+> people who use [T3 Code](https://github.com/pingdotgg/t3code) with at least two AI subscriptions.
+> With only one you don't need it, but you're welcome to read the rules or borrow a skill. It's a
+> young spare-time project, so expect to adapt it.
+
 ## Why this project exists
 
 I use [T3 Code](https://github.com/pingdotgg/t3code) to code with AI agents. It works well
 when you have large AI plans, but on smaller, budget subscriptions one long session can
 empty a plan by noon while the others sit unused until their weekly reset.
 
-agentrol exists to spread the work evenly across the plans you already pay for, with
-routing and quota guardrails, so none runs dry mid-day and none resets half-unused.
+agentrol spreads the work evenly across the plans you already pay for. It aims to keep any
+plan from running dry mid-day or resetting half-unused, with routing and quota limits.
 It also brings these together:
 
 - **Rules** that every agent follows, whichever company made it.
 - **Routing** that picks a model and a subscription for each task.
 - **Skills** for work that comes back often, many of them adapted from other people.
 - **A small tool** that shows agents how much quota is left.
-
-From my own experience on entry-level plans, here is how I rank the plans for quality
-and budget value:
-
-1. **Anthropic (Claude)** — top overall quality.
-2. **Google (Gemini / Antigravity)** — strong balance of capability and quota.
-3. **Mistral (Mistral Vibe)** — best budget workhorse: for the lowest price, it delivers
-   far more everyday coding, docs, and exploration mileage.
-
-OpenAI (Codex) at the lowest tier has strong models (great for reviews), but on the
-entry-level plan it runs out too fast to be a daily coding workhorse. On a small budget,
-Mistral gives much better value as a workhorse.
 
 ## How it works
 
@@ -65,6 +59,48 @@ You
 You can see these limits with `t3-quota-mcp status`, tune the floors and the low-session
 cap with `floor` and `cap`, and lift a plan's weekly floor until its reset with
 `override weekly`.
+
+## Use it
+
+You need [T3 Code](https://github.com/pingdotgg/t3code) and at least two AI
+subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
+
+1. Install the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code. Without it, the
+   [quota check](.agents/hooks/README.md) refuses only the start types it recognises by name.
+2. Make your own copy of this repository. That copy is your master. Make it
+   [list only the plans you have](#customizing-plans--routes), run `make check`, and commit. Bring the
+   change to `main` of your copy and push it, because `make copy` takes `origin/main`. Without a
+   remote, add `REF=main` to that command. Then install the tool again and restart T3 Code.
+3. In each project, create a branch, copy `AGENTS.md` there, and rewrite only its Section 9. Add
+   `CLAUDE.md` and `GEMINI.md`, each with only the line `@AGENTS.md`, and commit. `make copy` then
+   brings the rest, as [HOW-TO.md](HOW-TO.md#use-these-files-in-another-project) describes.
+4. Start a thread and follow [HOW-TO.md](HOW-TO.md).
+
+**If your agent suddenly can't start other agents:** the settings in this repository turn on a quota
+check in several AI tools, also in a fresh copy. Without the quota tool, that check refuses most
+attempts to start another agent. This is on purpose, and other work goes on as usual. With the tool installed (step 1), agents that
+follow these rules can start others again.
+
+**Not used to Git?** Once step 1 is done, ask an agent to do steps 2 and 3 with you.
+
+**Privacy:** Mistral may train on the code that its models see, unless you turn that off. Grok needs
+Privacy Mode in Cursor. Do both [settings](HOW-TO.md#one-time-setup) before the first task.
+
+`make check` warns if you have no list of personal patterns. The list is optional. The Git hooks are
+too, but once `make setup` has turned them on, every push needs Betterleaks. [CONTRIBUTING.md](CONTRIBUTING.md)
+explains both.
+
+## The rules in plain words
+
+[AGENTS.md](AGENTS.md) is written for AI agents. In short, it tells them to:
+
+- show a plan first, and wait for an OK before they change anything;
+- work on a separate branch, and run all checks;
+- get every change reviewed by a model from another company;
+- keep passwords and personal data out of everything they write;
+- ask before they publish, and leave the final merge to you.
+
+If you want an agent to do more alone, you say so for that one task.
 
 ## What is in here
 
@@ -127,28 +163,17 @@ This is what I use. The exact models are in the [routing tables](.agents/routing
 | Mistral Vibe | Everyday coding and builds, docs, exploration, second opinions |
 | Grok, through a Cursor subscription | Research, looking for security holes, second opinions |
 
-## Use it
+This is only my opinion, from using entry-level plans until December 2026. I rank them like this
+for quality and value:
 
-You need [T3 Code](https://github.com/pingdotgg/t3code) and at least two AI
-subscriptions that work with it. The quota tool needs Go 1.26 or newer to build.
+1. **Anthropic (Claude)** — top overall quality.
+2. **Google (Gemini / Antigravity)** — strong balance of capability and quota.
+3. **Mistral (Mistral Vibe)** — best budget workhorse: for the lowest price, it delivers
+   far more everyday coding, docs, and exploration mileage.
 
-1. Install the [quota tool](tools/t3-quota-mcp/README.md) and add it to T3 Code. Without it, the
-   [quota check](.agents/hooks/README.md) refuses only the start types it recognises by name.
-2. Make your own copy of this repository. That copy is your master. Make it
-   [list only the plans you have](#customizing-plans--routes), run `make check`, and commit. Bring the
-   change to `main` of your copy and push it, because `make copy` takes `origin/main`. Without a
-   remote, add `REF=main` to that command. Then install the tool again and restart T3 Code.
-3. In each project, create a branch, copy `AGENTS.md` there, and rewrite only its Section 9. Add
-   `CLAUDE.md` and `GEMINI.md`, each with only the line `@AGENTS.md`, and commit. `make copy` then
-   brings the rest, as [HOW-TO.md](HOW-TO.md#use-these-files-in-another-project) describes.
-4. Start a thread and follow [HOW-TO.md](HOW-TO.md).
-
-**Privacy:** Mistral may train on the code that its models see, unless you turn that off. Grok needs
-Privacy Mode in Cursor. Do both [settings](HOW-TO.md#one-time-setup) before the first task.
-
-`make check` warns if you have no list of personal patterns. The list is optional. The Git hooks are
-too, but once `make setup` has turned them on, every push needs Betterleaks. [CONTRIBUTING.md](CONTRIBUTING.md)
-explains both.
+For me, OpenAI (Codex) at the lowest tier has strong models (great for reviews), but on the
+entry-level plan it runs out too fast to be a daily coding workhorse. On a small budget,
+Mistral gives much better value as a workhorse.
 
 ## Limits
 

@@ -2,7 +2,7 @@
 """Checks links, private data, and logo files. Uses only the standard library.
 
 Modes:
-  no arguments       the files in the working tree ("make check")
+  no arguments       the files in the working tree ("make check", and last in the pre-push hook)
   --staged           the content staged in the Git index (pre-commit hook)
   --pre-push         every outgoing commit, refs read from stdin (pre-push hook)
   --commit-msg FILE  a commit message (commit-msg hook)

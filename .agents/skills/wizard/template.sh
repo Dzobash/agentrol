@@ -180,7 +180,7 @@ ask() {
   current=$(_existing "$key") || existing_rc=$?
   # Readline needs the colour codes wrapped in \001..\002 to place the cursor.
   p="  $s$BOLD$e$prompt$s$RESET$e "
-  [[ -n "$current" ]] && p+="$s$DIM$e[Enter keeps current]$s$RESET$e "
+  [[ -n "$current" ]] && p+="$s$DIM${e}[Enter keeps current]$s$RESET$e "
   while :; do
     input=""
     read -e -r -p "$p" input || rc=1

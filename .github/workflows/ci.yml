@@ -29,6 +29,57 @@ jobs:
         run: python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'
       - run: make check
 
+  shell:
+    name: Shell scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ShellCheck is part of the Ubuntu 24.04 image (ADR 0025).
+      - run: shellcheck --version
+      - run: make check-shell
+
+  macos:
+    name: Quota tool on macOS
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: make check-tool
+
+  # Many tests need sh and Unix file modes, so Windows only compiles everything and starts the tool (ADR 0025).
+  windows:
+    name: Quota tool on Windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0' # as in the Makefile of the tool
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/t3-quota-mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: go vet ./...
+      - run: go test -c -o "$RUNNER_TEMP/tests.exe" .
+      - run: go build -o "$RUNNER_TEMP/t3-quota-mcp.exe" .
+      - run: '"$RUNNER_TEMP/t3-quota-mcp.exe" --version'
+      - run: '"$RUNNER_TEMP/t3-quota-mcp.exe" --dispatch --no-live-probe'
+
   scan:
     name: Betterleaks
     runs-on: ubuntu-24.04

@@ -41,6 +41,6 @@ patterns are in [ADR 0015](adr/0015-local-leak-scan.md#consequences).
 - One T3 Code thread without readable data keeps a known lockout until its planned end,
   even if the lockout was lifted earlier.
 - Names of limits from other tools are shown as they are.
-- On Windows, replacing an older backup of a broken cache file may fail. Only Linux is tested.
+- On Windows, replacing an older backup of a broken cache file may fail. No test runs on Windows.
 - When `t3-quota-mcp` is missing, too old, or fails, the fallback in `.agents/hooks/quota-start.sh`
   refuses only the start types it recognises by name.

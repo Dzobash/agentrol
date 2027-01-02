@@ -187,8 +187,8 @@ Mistral gives much better value as a workhorse.
 - The quota tool reads files that T3 Code and the AI tools keep on your computer.
   An update of those programs can break it. Some plans, such as Mistral, report no quota.
 - Agents inside a settled thread cannot start new work. Unsettle the thread or start a new thread yourself.
-- Tested on Linux only. The quota tool also builds and runs on macOS. On Windows, file locking
-  works only within one process and route mode is off.
+- Used on Linux only. GitHub also runs the quota tool's tests on macOS, but only builds and starts the
+  tool on Windows. There, file locking works only within one process and route mode is off.
 
 ---
 

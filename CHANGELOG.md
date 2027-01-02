@@ -80,6 +80,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- A push no longer runs the test suites on your computer. GitHub runs them on every pull request and
+  refuses a merge without them. The scans for private data and keys still run before every push
+  ([ADR 0024](docs/adr/0024-test-suites-run-on-github.md)).
+
 - The repository is public, so the rule to keep it private is gone from `AGENTS.md`.
   [ADR 0023](docs/adr/0023-github-settings-after-going-public.md) records the GitHub settings.
 

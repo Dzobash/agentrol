@@ -146,7 +146,7 @@ For every plan:
 - **Design:** validate inputs at boundaries; separate pure logic from I/O adapters.
 - **Tests:** every bug fix needs a test that fails without it. In projects with requirement IDs (e.g. an optional `docs/requirements.md`) or ADRs, name tests after the ID, and explain *why* in comments that cite `(REQ-ID, ADR NNNN)`.
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `ci:`, `chore:`); end AI-authored commits with `Co-Authored-By:` naming the exact author model (from your brief, or search [routing §1](.agents/routing.md#1-model-catalog) for your model ID's last column without reading the whole file).
-- **`make check` is the gate** (local, hooks, CI); never skip or weaken it. Mark unrun checks **`NOT RUN`** with a reason. Never claim live container, deploy, restore, or hardware results from static checks or fakes.
+- **`make check` is the gate** (local and CI, and in hooks where the project runs it there); never skip or weaken it. Mark unrun checks **`NOT RUN`** with a reason. Never claim live container, deploy, restore, or hardware results from static checks or fakes.
 - **Docs:** update affected docs, `CHANGELOG.md` (`Unreleased`), architecture docs, and manual tests with the code; add text diagrams where helpful.
 - **Metadata cleanup:** explicit owner OK required; keep originals in `.tmp/metadata-backup/`.
 

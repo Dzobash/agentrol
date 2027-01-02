@@ -69,8 +69,8 @@ SCANNER = SANDBOX / "fake-betterleaks"
 SCANNER.write_text(FAKE_SCANNER)
 SCANNER.chmod(0o755)
 
-# A minimal Makefile so the copied pre-push hook ("exec make check") works.
-TEMP_MAKEFILE = "check: check-docs\n\ncheck-docs:\n\tpython3 tools/check.py\n"
+# No hook may run the test suites (ADR 0024), so every push that works here also proves that.
+TEMP_MAKEFILE = "check:\n\t@echo full check started\n\t@exit 1\n"
 
 
 def clean_env(extra=None):
@@ -490,6 +490,20 @@ class PushTest(RepoTest):
         blob_push = git(self.repo, "push", "origin", "blob-tag")
         self.assertNotEqual(blob_push.returncode, 0)
         self.assertIn("does not point to a commit", self.output(blob_push))
+
+    def test_push_checks_the_working_tree_but_runs_no_test_suite(self):
+        # The quick check stays in the hook, because it takes a second. The suites run on GitHub (ADR 0024).
+        self.start()
+        (self.repo / "note.md").write_text("clean\n")
+        self.assertEqual(self.commit("docs: add a note").returncode, 0)
+        (self.repo / "note.md").write_text("[gone](missing.md)\n")
+        push = git(self.repo, "push", "origin", "main")
+        self.assertNotEqual(push.returncode, 0)
+        self.assertIn("note.md: broken link", self.output(push))
+        (self.repo / "note.md").write_text("clean\n")
+        push = git(self.repo, "push", "origin", "main")
+        self.assertEqual(push.returncode, 0, self.output(push))
+        self.assertNotIn("full check started", self.output(push))
 
     def test_malformed_pre_push_line_is_refused(self):
         for line in ("only two\n", "one two three four five\n"):

@@ -15,7 +15,8 @@ case, put `LOGNAME=you` in front of the command, as in `LOGNAME=you make check`,
 1. Run `make setup` once. It turns on the Git hooks:
    - `pre-commit` checks the content staged in the index;
    - `commit-msg` checks the subject and the whole message;
-   - `pre-push` checks every outgoing commit, scans it with Betterleaks, and runs `make check`.
+   - `pre-push` checks every outgoing commit, scans it with Betterleaks, and checks links and private
+     data in your files. It does not run the tests, so do step 3 yourself.
 
    Then run `make install-betterleaks` once (Linux on x64). It downloads the pinned release,
    compares its checksum, and puts the program in `~/.local/bin`, which must be in your
@@ -105,8 +106,8 @@ set, `AGENTROL_PERSONAL_PATTERNS` does so only here. See [ADR 0015](docs/adr/001
 On pull requests and pushes to `main`, [CI](.github/workflows/ci.yml) runs two jobs.
 Both must pass before a merge.
 
-- **make check** runs the same command as step 3. Keep the local hooks enabled.
-  They also check commit messages and outgoing commits.
+- **make check** runs the same command as step 3, with all tests. Keep the local hooks enabled.
+  They find private data and keys before a push, when it is not too late.
 - **Betterleaks** scans the checked-out files and the full Git history without
   sending credentials to providers. The log hides findings. If the check fails,
   investigate privately and follow [SECURITY.md](SECURITY.md) for a real leak.

@@ -32,3 +32,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0021](0021-low-session-one-slot-cap.md) | One slot when a 5-hour session runs low | Accepted |
 | [0022](0022-owner-configurable-quota-controls.md) | Owner-configurable quota controls | Accepted |
 | [0023](0023-github-settings-after-going-public.md) | GitHub settings after going public | Accepted |
+| [0024](0024-test-suites-run-on-github.md) | The test suites run on GitHub, not before every push | Accepted |

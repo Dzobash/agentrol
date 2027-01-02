@@ -1,6 +1,6 @@
 .PHONY: check check-docs check-tool copy copy-try setup install-betterleaks
 
-check: check-docs check-tool ## Everything. Same command locally and in the Git hooks
+check: check-docs check-tool ## Everything. Same command locally and on GitHub
 
 check-docs: ## Links, private data, logo files, and the tests of the checks
 	python3 tools/test_check.py

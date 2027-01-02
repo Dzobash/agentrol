@@ -211,8 +211,8 @@ commit A → full independent local review on A → CHANGES → fix in commit B 
 - **Docs index:** [README.md](README.md), [HOW-TO.md](HOW-TO.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/README.md](docs/README.md), [docs/adr/](docs/adr/README.md), [docs/brand.md](docs/brand.md)
 - **Master copies:** Sections 1–8, [`.agents/routing.md`](.agents/routing.md), `.agents/publishing.md`, `.agents/dependencies.md`, `.agents/skills/`, `.agents/hooks/`, `.claude/skills/`, and agent-tool quota-check entries are shared with other projects; change them here first and keep them project-neutral.
 - **License:** MIT ([ADR 0003](docs/adr/0003-licence.md))
-- **Verification commands (allowed in [Section 1](#1-boundaries)):** gate `make check`; extras `make check-docs`, `make check-tool`; CI runs `make check` and `Betterleaks` (both required once `main` is protected).
+- **Verification commands (allowed in [Section 1](#1-boundaries)):** gate `make check`; extras `make check-docs`, `make check-tool`; CI runs `make check` and `Betterleaks` (both required before a merge, [ADR 0023](docs/adr/0023-github-settings-after-going-public.md)).
 - **Live-setup / hardware targets ([Section 5](#5-set-up--delegation)):** none. Quota tests use synthetic data; running the tool reads real usage data, so never copy its output into commits, issues, or PRs.
 - **Containers:** no container runner here (`make container-run` does not exist); ask the owner if needed.
 - **Off-limits reference paths (never read, edit, or stage unless named in chat):** `design/` *(if present)*
-- **Active temporary gates:** The owner accepted [the known gaps](docs/known-gaps.md). Keep the repo private until a new full review after the CI change merges says `APPROVE` ([ADR 0018](docs/adr/0018-review-before-going-public.md) says whose approval counts).
+- **Active temporary gates:** none. This repository is public, and the owner accepted [the known gaps](docs/known-gaps.md).

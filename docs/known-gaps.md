@@ -26,7 +26,8 @@ Added on 2026-12-26, also a false alarm: the check and the hooks refuse the user
 computer wherever it stands as a word, also in the author and committer lines of a commit. Names of
 3 characters or fewer and common default system account names (such as `ubuntu`, `admin`, `debian`)
 are already excluded, while other names longer than 3 characters (such as `matt` or `claude`) still
-trigger it. A contributor with such a user name cannot pass `make check` or push with the hooks on.
+trigger it. A contributor with such a user name cannot pass `make check` or push with the hooks on
+without the workaround in [CONTRIBUTING.md](../CONTRIBUTING.md).
 CI runs under another name.
 
 The hooks work only after `make setup` in each clone. A push then also needs the pinned

@@ -29,9 +29,16 @@ the shell scripts, although one of them decides whether an agent may start. GitH
 - **[ShellCheck](https://github.com/koalaman/shellcheck):** active, license GPLv3. Latest
   [release](https://github.com/koalaman/shellcheck/releases): v0.12.0 of 2026-12-02. The
   [Ubuntu 24.04 image](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) has the
-  Ubuntu package 0.9.0-1, and we use that one. The project publishes
-  [no advisories](https://github.com/koalaman/shellcheck/security), and GitHub's advisory database lists none for the
-  program itself. It has no security policy. It only reads our scripts here, on a machine without secrets.
+  [Ubuntu package 0.9.0-1](https://packages.ubuntu.com/noble/shellcheck), and we use that one.
+  - **Maintainer:** Vidar Holen, who also publishes it on [Hackage](https://hackage.haskell.org/package/ShellCheck). Volunteers of
+    Ubuntu and Debian maintain the package.
+  - **Verification:** `apt` checks the [signature and checksums](https://manpages.ubuntu.com/manpages/noble/man8/apt-secure.8.html)
+    of Ubuntu packages. GitHub builds the image, so we trust GitHub for it, as for everything else on that machine.
+  - **Known vulnerabilities:** none found for the program itself in its [own advisories](https://github.com/koalaman/shellcheck/security),
+    GitHub's advisory database, [Ubuntu](https://ubuntu.com/security/cves?package=shellcheck),
+    [Debian](https://security-tracker.debian.org/tracker/source-package/shellcheck), and [OSV](https://osv.dev/list?q=shellcheck).
+    The search of NVD did not load, so it was not checked.
+  - **Security contact:** the project names none. It only reads our scripts here, on a machine without secrets.
 - **[GitHub's machines](https://github.com/actions/runner-images):** `macos-26` and `windows-2025` are fixed names, not
   "latest", and neither is announced as ending. `macos-15` ends in 2027.
 - The actions are the same as before, at the same commits.

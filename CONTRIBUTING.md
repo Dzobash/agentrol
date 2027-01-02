@@ -104,7 +104,7 @@ set, `AGENTROL_PERSONAL_PATTERNS` does so only here. See [ADR 0015](docs/adr/001
 ## Checks on GitHub
 
 On pull requests and pushes to `main`, [CI](.github/workflows/ci.yml) runs five jobs.
-The first two must pass before a merge.
+**make check** and **Betterleaks** must pass before a merge.
 
 - **make check** runs the same command as step 3, with all tests. Keep the local hooks enabled.
   They find private data and keys before a push, when it is not too late.

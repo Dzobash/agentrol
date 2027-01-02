@@ -60,6 +60,8 @@ jobs:
     name: Quota tool on Windows
     runs-on: windows-2025
     timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0' # as in the Makefile of the tool
     defaults:
       run:
         shell: bash
@@ -73,6 +75,7 @@ jobs:
           go-version: '1.26.x'
           cache: false
       - run: go vet ./...
+      - run: go test -c -o "$RUNNER_TEMP/tests.exe" .
       - run: go build -o "$RUNNER_TEMP/t3-quota-mcp.exe" .
       - run: '"$RUNNER_TEMP/t3-quota-mcp.exe" --version'
       - run: '"$RUNNER_TEMP/t3-quota-mcp.exe" --dispatch --no-live-probe'

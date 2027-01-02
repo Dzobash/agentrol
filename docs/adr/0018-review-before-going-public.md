@@ -12,6 +12,9 @@ pre-public review the owner accepts `APPROVE` from the two available core seats 
 all four extra seats (DeepSeek, GLM, Mistral 5, and Grok — including two uninvolved makers, DeepSeek
 and xAI/Grok), all in fresh sessions on the same final commit, in place of waiting for Claude Opus.
 
+Note (2027-01-02): the repository is public, so the exception for that one review is over. The rule about
+readings still applies.
+
 ## Context
 
 **The review.** The whole project gets a full review before the repository becomes public. An approval normally has to

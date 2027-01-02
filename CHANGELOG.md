@@ -80,6 +80,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/). There is no r
 
 ### Changed
 
+- GitHub also checks the shell scripts with ShellCheck, runs the quota tool's tests on macOS, and builds
+  and starts the tool on Windows ([ADR 0025](docs/adr/0025-more-checks-on-github.md)).
+
 - A push no longer runs the test suites on your computer. GitHub runs them on every pull request and
   refuses a merge without them. The scans for private data and keys still run before every push
   ([ADR 0024](docs/adr/0024-test-suites-run-on-github.md)).

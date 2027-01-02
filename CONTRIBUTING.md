@@ -103,14 +103,18 @@ set, `AGENTROL_PERSONAL_PATTERNS` does so only here. See [ADR 0015](docs/adr/001
 
 ## Checks on GitHub
 
-On pull requests and pushes to `main`, [CI](.github/workflows/ci.yml) runs two jobs.
-Both must pass before a merge.
+On pull requests and pushes to `main`, [CI](.github/workflows/ci.yml) runs five jobs.
+The first two must pass before a merge.
 
 - **make check** runs the same command as step 3, with all tests. Keep the local hooks enabled.
   They find private data and keys before a push, when it is not too late.
 - **Betterleaks** scans the checked-out files and the full Git history without
   sending credentials to providers. The log hides findings. If the check fails,
   investigate privately and follow [SECURITY.md](SECURITY.md) for a real leak.
+- **Shell scripts** looks for mistakes with [ShellCheck](https://www.shellcheck.net/). With ShellCheck
+  installed, `make check-shell` does the same on your computer.
+- **Quota tool on macOS** runs the tests of the quota tool.
+- **Quota tool on Windows** only compiles the tool and its tests, and starts it.
 
 [Dependabot](.github/dependabot.yml) proposes monthly updates for GitHub Actions
 and the quota tool's Go dependencies. Update the Betterleaks version and checksum

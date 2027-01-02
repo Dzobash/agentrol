@@ -1,4 +1,4 @@
-.PHONY: check check-docs check-tool copy copy-try setup install-betterleaks
+.PHONY: check check-docs check-tool check-shell copy copy-try setup install-betterleaks
 
 check: check-docs check-tool ## Everything. Same command locally and on GitHub
 
@@ -12,6 +12,9 @@ check-docs: ## Links, private data, logo files, and the tests of the checks
 
 check-tool: ## Quota tool: gofmt, vet, and tests
 	$(MAKE) --no-print-directory -C tools/t3-quota-mcp vet test
+
+check-shell: ## Shell scripts, with ShellCheck. Not part of check, because not everyone has it. GitHub runs it
+	git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 shellcheck --severity=warning
 
 # The shell reads these values from the environment, so it never runs their content as code.
 # Make would expand a dollar sign itself, so it is refused.

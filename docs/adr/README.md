@@ -33,3 +33,4 @@ decided yet. New decisions start from the [template](template.md).
 | [0022](0022-owner-configurable-quota-controls.md) | Owner-configurable quota controls | Accepted |
 | [0023](0023-github-settings-after-going-public.md) | GitHub settings after going public | Accepted |
 | [0024](0024-test-suites-run-on-github.md) | The test suites run on GitHub, not before every push | Accepted |
+| [0025](0025-more-checks-on-github.md) | Check shell scripts, macOS, and Windows on GitHub | Accepted |
